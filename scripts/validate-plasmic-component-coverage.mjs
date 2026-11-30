@@ -115,10 +115,19 @@ function validateRulesManifest(resources, directory, indexed) {
   for (const key of listed.keys()) assert(indexed.has(key), `rules.json lists an unindexed registration: ${key}`);
 }
 
+export function registerStyleStubs(requireFn) {
+  for (const ext of [".css", ".less", ".scss", ".sass"]) {
+    requireFn.extensions[ext] = (mod) => {
+      mod.exports = {};
+    };
+  }
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const require = createRequire(import.meta.url);
   require("tsx/cjs");
+  registerStyleStubs(require);
   const { componentChildren } = require(path.join(repo, "plasmicpkgs/antd6/src/componentSections.ts"));
   const owners = Object.fromEntries(Object.entries(componentChildren).map(([name, child]) => [name, child.parent]));
   Object.assign(owners, {

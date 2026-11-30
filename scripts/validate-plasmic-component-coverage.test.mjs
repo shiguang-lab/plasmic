@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { validateComponentReferences } from "./validate-plasmic-component-coverage.mjs";
+import { registerStyleStubs, validateComponentReferences } from "./validate-plasmic-component-coverage.mjs";
 
 const root = "references/libraries/antd_v6";
 const registrations = [
@@ -68,4 +68,14 @@ test("plan decisions resolve and validate their composition document", () => {
   // A documented row without a rules.json declaration would never be scaffolded or enforced.
   const undeclared = composition.content.replace('| Decide. |\n', '| Decide. |\n| `plasmic-antd6-form` | `labelCol` | Measure. |\n');
   assert.throws(() => check([...fixture(), { ...composition, content: undeclared }, rules]), /not declared in rules.json/);
+});
+
+test("registerStyleStubs exports an empty object for stylesheet extensions", () => {
+  const fakeRequire = { extensions: {} };
+  registerStyleStubs(fakeRequire);
+  for (const ext of [".css", ".less", ".scss", ".sass"]) {
+    const mod = { exports: null };
+    fakeRequire.extensions[ext](mod);
+    assert.deepEqual(mod.exports, {});
+  }
 });
