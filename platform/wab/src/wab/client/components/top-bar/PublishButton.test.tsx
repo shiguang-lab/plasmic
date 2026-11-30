@@ -33,11 +33,17 @@ beforeEach(async () => {
     projectMetadataStore: createStore(() => ({ id: "template", name: "Template" })),
     versionHistory: {
       store: createStore(() => ({ releases: [], currentRevisionNum: 1 })),
+      refreshReleases: vi.fn().mockResolvedValue(undefined),
     },
     uiEnvironment: { store: createStore(() => ({ branchId: null })) },
     save: vi.fn().mockResolvedValue(undefined),
     hasUnsavedChanges: () => false,
-    appCtx: { api: { publishDesignTemplate: vi.fn().mockResolvedValue({}) } },
+    appCtx: {
+      api: {
+        publishDesignTemplate: vi.fn().mockResolvedValue({}),
+        getProjectRevWithoutData: vi.fn(),
+      },
+    },
   };
   state.success.mockReset();
   state.error.mockReset();
@@ -58,6 +64,11 @@ it("uses the standard Publish icon for templates and saves before publishing", a
   expect(state.studio.appCtx.api.publishDesignTemplate).toHaveBeenCalledWith(
     "template",
   );
+  expect(
+    state.studio.appCtx.api.publishDesignTemplate.mock.invocationCallOrder[0],
+  ).toBeLessThan(
+    state.studio.versionHistory.refreshReleases.mock.invocationCallOrder[0],
+  );
   expect(state.setShowPublishModal).not.toHaveBeenCalled();
 });
 it("does not publish stale saved content when saving fails or remains incomplete", async () => {
@@ -66,4 +77,40 @@ it("does not publish stale saved content when saving fails or remains incomplete
   fireEvent.click(screen.getByRole("button", { name: "Publish" }));
   await waitFor(() => expect(state.error).toHaveBeenCalled());
   expect(state.studio.appCtx.api.publishDesignTemplate).not.toHaveBeenCalled();
+});
+it("clears the unpublished badge after publishing a template", async () => {
+  state.studio.versionHistory.store.setState({
+    releases: [{ id: "rel-1", revisionId: "rev-1", branchId: null }],
+    currentRevisionNum: 2,
+  });
+  state.studio.appCtx.api.getProjectRevWithoutData.mockImplementation(
+    async (_projectId: string, revId: string) => ({
+      rev: { revision: revId === "rev-2" ? 2 : 1 },
+    }),
+  );
+  state.studio.versionHistory.refreshReleases.mockImplementation(async () => {
+    state.studio.versionHistory.store.setState({
+      releases: [{ id: "rel-2", revisionId: "rev-2", branchId: null }],
+    });
+  });
+
+  const { container } = render(<PublishButton enable />);
+  await waitFor(() =>
+    expect(container.querySelector(".editor-publish-badge")).toBeTruthy(),
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+  await waitFor(() => expect(state.success).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(container.querySelector(".editor-publish-badge")).toBeNull(),
+  );
+});
+it("still reports template publish success if refreshing releases fails", async () => {
+  state.studio.versionHistory.refreshReleases.mockRejectedValue(
+    new Error("Network error"),
+  );
+  render(<PublishButton enable />);
+  fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+  await waitFor(() => expect(state.success).toHaveBeenCalled());
+  expect(state.error).not.toHaveBeenCalled();
 });

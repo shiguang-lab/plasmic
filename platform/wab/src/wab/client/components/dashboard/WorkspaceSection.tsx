@@ -423,9 +423,7 @@ function WorkspaceSection_(
           }}
           noProjects={!projects.length && (!showTabs || openTab === "projects")}
           noProjectsText={noProjectsText}
-          canUseCms={
-            !showTabs && (appCtx.appConfig.content || databases.length > 0)
-          }
+          canUseCms={false}
           canUseCmsAndDataSources={showTabs ? openTab : undefined}
           // If empty, just show default contents (No CMSes indicator)
           databases={databasesList.length > 0 ? databasesList : undefined}

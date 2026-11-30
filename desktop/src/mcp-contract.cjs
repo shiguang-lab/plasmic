@@ -238,7 +238,7 @@ const tools = [
   {
     name: "list_templates",
     description:
-      "List published Template Center templates with their templateId, name, description, kind, device, category, published version and libraries. Filter optionally by query, kind, device or category. Does not open, navigate or save.",
+      "List published Template Center templates with their templateId, name, description, kind, device, category, published version and libraries. Filter optionally by query, kind, device or category. Prefer search_templates for Page/Section-level semantic search and read_template for zero-switch inspection. Does not open, navigate or save.",
     inputSchema: object({
       query: { ...resourceName, maxLength: 200 },
       kind: { type: "string", enum: ["page", "section"] },
@@ -247,8 +247,34 @@ const tools = [
     }),
   },
   {
+    name: "search_templates",
+    description:
+      "Search published Template Center Pages and Sections by semantic intent and keywords (hybrid vector + lexical search) across desktop, mobile and responsive templates. Filter by device, kind, category or libraries. Returns ranked Page/Section matches with templateId, componentUuid, frameSize, usedComponents and descriptions without opening, navigating or saving. Follow with read_template to inspect matched Pages/Sections before composing.",
+    inputSchema: object({
+      query: { ...resourceName, maxLength: 200 },
+      kind: { type: "string", enum: ["page", "section"] },
+      device: { type: "string", enum: ["mobile", "desktop", "responsive"] },
+      category: { ...resourceName, maxLength: 80 },
+      libraries: { type: "array", items: { ...resourceName, maxLength: 120 }, maxItems: 20 },
+      limit: { type: "integer", minimum: 1, maximum: 30 },
+    }),
+  },
+  {
+    name: "read_template",
+    description:
+      "Read a published Template Center template's Page/Section directory or full models (baseVariantTplTree, pageMeta, frameSize, usedComponents, props, states, interactions, libraries) directly from the server without opening, navigating or saving the active Studio project. Omit componentUuids and names to list all Pages and Sections inside the template; pass componentUuids or names to read full composition models.",
+    inputSchema: {
+      ...object({
+        templateId: resourceId,
+        componentUuids: { type: "array", items: { ...resourceName, maxLength: 120 }, minItems: 1, maxItems: 10 },
+        names: { type: "array", items: { ...resourceName, maxLength: 120 }, minItems: 1, maxItems: 10 },
+      }),
+      required: ["templateId"],
+    },
+  },
+  {
     name: "open_template",
-    description: "Open the latest published version of a Template Center template in its read-only Studio canvas. Use list_templates to discover templateId values. Saves the current editable project before navigation. Returns the loaded template ID, name and version. Use execute read and get_screenshot to inspect its current Pages.",
+    description: "Open the latest published version of a Template Center template in its read-only Studio canvas when visual pixel screenshots or Studio preview inspection are needed. Prefer read_template for model inspection without switching canvases. Saves the current editable project before navigation. Returns the loaded template ID, name and version.",
     inputSchema: { ...object({ templateId: resourceId }), required: ["templateId"] },
   },
   {
@@ -577,11 +603,11 @@ const batchTool = tools.find(tool => tool.name === "execute_batch");
 const reviewedMutations = [...batchTool.inputSchema.properties.operations.items.properties.name.enum, "installLibrary", "upgradeLibrary", "importWebPage"];
 batchTool.inputSchema.properties.reviewContext = reviewContextSchema;
 batchTool.inputSchema.required.push("reviewContext");
-batchTool.description += " Supply one reviewContext with purpose describing the whole batch and customOnly:true ONLY when the user explicitly requires implementing all affected functionality without existing registered components; otherwise always pass false. The editor derives affected regions; do not repeat reviewContext inside operations. Component suggestions are advisory; custom UI remains allowed. Batches containing createComponent or insertHtml require checking Template Center (list_templates, and open_template for Overseas admin pages/layout) first in this session.";
+batchTool.description += " Supply one reviewContext with purpose describing the whole batch and customOnly:true ONLY when the user explicitly requires implementing all affected functionality without existing registered components; otherwise always pass false. The editor derives affected regions; do not repeat reviewContext inside operations. Component suggestions are advisory; custom UI remains allowed. Batches containing createComponent or insertHtml require checking Template Center (search_templates/list_templates and read_template/open_template for matched or mobile/Overseas templates) first in this session.";
 const executeTool = tools.find(tool => tool.name === "execute");
 executeTool.inputSchema.properties.input = { type: "object", properties: { reviewContext: reviewContextSchema }, additionalProperties: true };
 executeTool.inputSchema.allOf = [{ if: { properties: { name: { enum: reviewedMutations } }, required: ["name"] }, then: { required: ["input"], properties: { input: { required: ["reviewContext"] } } } }];
-executeTool.description += " Design mutations require input.reviewContext:{purpose:<functional description>}, with customOnly:true ONLY when the user explicitly requires implementing the affected functionality without existing registered components; otherwise always pass false. Describe behavior and explicit constraints naturally. Read the native input contract; ordinary feature requests are not exemptions. Styles/text and existing registered components are programmatically checked before model retrieval. createComponent and insertHtml require checking Template Center (list_templates, and open_template for Overseas admin pages/layout) first in this session.";
+executeTool.description += " Design mutations require input.reviewContext:{purpose:<functional description>}, with customOnly:true ONLY when the user explicitly requires implementing the affected functionality without existing registered components; otherwise always pass false. Describe behavior and explicit constraints naturally. Read the native input contract; ordinary feature requests are not exemptions. Styles/text and existing registered components are programmatically checked before model retrieval. createComponent and insertHtml require checking Template Center (search_templates/list_templates and read_template/open_template for matched or mobile/Overseas templates) first in this session.";
 const toolNames = new Set(tools.map((tool) => tool.name));
 function assertToolRouting(method, input = {}) {
   let message, recovery;

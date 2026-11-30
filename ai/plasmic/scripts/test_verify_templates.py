@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from verify_templates import capture, check_page, OVERSEAS_TEMPLATE_ID, FULL_FIELDS
+from verify_templates import capture, capture_via_read_template, check_page, OVERSEAS_TEMPLATE_ID, FULL_FIELDS
 
 
 class SourceDesktop:
@@ -276,6 +276,64 @@ class TemplateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Imported project not found'):
             capture(desktop, 'unavailable', ['TabbedList'])
         self.assertEqual({call[0] for call in desktop.calls}, {'get_app_state', 'read'})
+
+    def test_read_template_evidence_passes_without_canvas_switch(self):
+        class ReadTemplateDesktop:
+            def __init__(self):
+                self.calls = []
+
+            def call(self, method, values):
+                self.calls.append((method, values))
+                if method == 'get_app_state':
+                    return {'buildId': 'build-1', 'projectId': 'biz-active'}
+                if method == 'read_template':
+                    return {
+                        'templateId': values['templateId'],
+                        'version': '5.0.0',
+                        'pages': [{
+                            'uuid': 'orders-uuid',
+                            'name': '订单列表',
+                            'type': 'page',
+                            'baseVariantTplTree': '<div>Orders</div>',
+                            'props': [], 'states': [], 'interactions': [], 'variants': [], 'variantGroups': [],
+                        }],
+                        'sections': [],
+                    }
+                raise AssertionError('Unexpected call: ' + method)
+
+        desktop = ReadTemplateDesktop()
+        data = capture_via_read_template(desktop, OVERSEAS_TEMPLATE_ID, ['订单列表'])
+        self.assertEqual([c[0] for c in desktop.calls], ['get_app_state', 'read_template'])
+        raw = json.dumps(data).encode('utf-8')
+        self.file.write_bytes(raw)
+        plan = {
+            'templates': [{
+                'sourceProjectId': OVERSEAS_TEMPLATE_ID,
+                'componentName': '订单列表',
+                'mode': 'reference',
+                'adaptation': 'Reuse list table layout',
+                'evidence': {'path': str(self.file), 'sha256': hashlib.sha256(raw).hexdigest()},
+            }],
+        }
+        result = check_page(plan, overseas=True)
+        self.assertTrue(result['passed'], result)
+        self.assertEqual(result['sources'][0]['sourceMode'], 'read_template')
+        self.assertIn('visual screenshot (captured via read_template without canvas switch)', result['notChecked'])
+
+        # Incomplete read_template model (<plasmic-node-ref) or mismatched projectId must fail.
+        bad = copy.deepcopy(data)
+        bad['pages'][0]['baseVariantTplTree'] = '<plasmic-node-ref id="x"/>'
+        bad_raw = json.dumps(bad).encode('utf-8')
+        self.file.write_bytes(bad_raw)
+        plan['templates'][0]['evidence']['sha256'] = hashlib.sha256(bad_raw).hexdigest()
+        self.assertFalse(check_page(plan, overseas=True)['passed'])
+
+        wrong_proj = copy.deepcopy(data)
+        wrong_proj['sourceProjectId'] = 'other'
+        wrong_raw = json.dumps(wrong_proj).encode('utf-8')
+        self.file.write_bytes(wrong_raw)
+        plan['templates'][0]['evidence']['sha256'] = hashlib.sha256(wrong_raw).hexdigest()
+        self.assertFalse(check_page(plan, overseas=True)['passed'])
 
 
 if __name__ == '__main__':

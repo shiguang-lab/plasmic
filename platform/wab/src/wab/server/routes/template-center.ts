@@ -18,6 +18,7 @@ import {
   serializePreviewPublication,
 } from "@/wab/server/routes/preview-publications";
 import { getCurrentModelVersion } from "@/wab/server/routes/projects";
+import { broadcastProjectsMessage } from "@/wab/server/socket-util";
 import { getUser, superDbMgr } from "@/wab/server/routes/util";
 import { BadRequestError, ForbiddenError } from "@/wab/shared/ApiErrors/errors";
 import { getArenaFrames } from "@/wab/shared/Arenas";
@@ -30,10 +31,49 @@ import type {
   TemplateCenterResponse,
   TemplateMetadata,
 } from "@/wab/shared/template-center";
+import { TemplateSearchService } from "@/wab/server/template-center/template-search";
 import { TplMgr } from "@/wab/shared/TplMgr";
 import type { Request, Response } from "express-serve-static-core";
+import { omit } from "lodash";
 import type { EntityManager } from "typeorm";
 import { z } from "zod";
+
+let searchService: TemplateSearchService | null = null;
+function getTemplateSearchService() {
+  return (searchService ??= new TemplateSearchService());
+}
+function invalidateTemplateSearch(templateId: string) {
+  searchService?.invalidate(templateId);
+}
+
+const searchSchema = z
+  .object({
+    query: z.string().trim().max(200).optional(),
+    kind: z.enum(["page", "section"]).optional(),
+    device: z.enum(["mobile", "desktop", "responsive"]).optional(),
+    category: z.string().trim().max(80).optional(),
+    libraries: z.array(z.string().trim().min(1).max(120)).max(20).optional(),
+    limit: z.number().int().min(1).max(30).optional(),
+  })
+  .strict();
+
+function readQueryList(value: unknown): string[] | undefined {
+  if (typeof value === "string") {
+    const items = value
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return items.length ? items : undefined;
+  }
+  if (Array.isArray(value)) {
+    const items = value
+      .flatMap((v) => (typeof v === "string" ? v.split(",") : []))
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return items.length ? items : undefined;
+  }
+  return undefined;
+}
 
 const metadataSchema = z
   .object({
@@ -107,6 +147,44 @@ export async function listDesignTemplates(req: Request, res: Response) {
     templates: records.map((record) => serialize(record, canManage)),
     canManage,
   } satisfies TemplateCenterResponse);
+}
+
+export async function searchDesignTemplates(req: Request, res: Response) {
+  getUser(req);
+  const parsed = searchSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    throw new BadRequestError("Invalid template search parameters");
+  }
+  const abort = new AbortController();
+  const close = () => abort.abort();
+  res.once("close", close);
+  try {
+    const result = await getTemplateSearchService().search(
+      superDbMgr(req),
+      parsed.data,
+      AbortSignal.any([abort.signal, AbortSignal.timeout(5000)]),
+    );
+    res.setHeader("Cache-Control", "no-store");
+    res.json(result);
+  } finally {
+    res.off("close", close);
+  }
+}
+
+export async function getPublishedDesignTemplateReference(
+  req: Request,
+  res: Response,
+) {
+  getUser(req);
+  const componentUuids = readQueryList(req.query.componentUuids);
+  const names = readQueryList(req.query.names);
+  const result = await getTemplateSearchService().readReference(
+    superDbMgr(req),
+    req.params.templateId,
+    { componentUuids, names },
+  );
+  res.setHeader("Cache-Control", "no-store");
+  res.json(result);
 }
 
 export async function getPublishedDesignTemplateStudio(
@@ -248,6 +326,7 @@ export async function updateDesignTemplate(req: Request, res: Response) {
     template.metadata = metadata;
     await em.update(Project, template.projectId, { name: metadata.name });
   });
+  invalidateTemplateSearch(record.projectId);
   res.json({ template: serialize(record, true) });
 }
 
@@ -283,6 +362,7 @@ export async function publishDesignTemplate(req: Request, res: Response) {
     );
     return {
       previousVersion: template.published?.version,
+      pkgVersion,
       version: pkgVersion.version,
       entryPath,
       libraries: [...new Set(site.projectDependencies.map((dep) => dep.name))],
@@ -321,7 +401,16 @@ export async function publishDesignTemplate(req: Request, res: Response) {
     },
     req.noTxMgr,
   );
+  invalidateTemplateSearch(record.projectId);
   res.json({ template: serialize(record, true) });
+  await broadcastProjectsMessage({
+    room: `projects/${record.projectId}`,
+    type: "publish",
+    message: {
+      projectId: record.projectId,
+      ...omit(prepared.pkgVersion, "model"),
+    },
+  });
 }
 
 export async function unpublishDesignTemplate(req: Request, res: Response) {
@@ -333,6 +422,7 @@ export async function unpublishDesignTemplate(req: Request, res: Response) {
       { enabled: false, bundle: null },
     );
   });
+  invalidateTemplateSearch(record.projectId);
   res.json({ template: serialize(record, true) });
 }
 

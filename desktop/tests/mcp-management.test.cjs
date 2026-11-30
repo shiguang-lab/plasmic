@@ -85,6 +85,9 @@ test("management tools expose strict MCP schemas and forward valid calls through
     const valid = [
       ["list_templates", {}],
       ["list_templates", { query: "海外", kind: "page", device: "desktop", category: "Admin" }],
+      ["search_templates", { query: "借款审批列表", kind: "page", device: "mobile", libraries: ["@shiguang-lab/plasmic-material-ui"], limit: 5 }],
+      ["read_template", { templateId: "published" }],
+      ["read_template", { templateId: "published", componentUuids: ["page1"], names: ["HomePage"] }],
       ["open_template", { templateId: "published" }],
       ["preview", { action: "back" }],
       ["preview", { action: "forward" }],
@@ -197,6 +200,12 @@ test("management tools expose strict MCP schemas and forward valid calls through
       ["list_templates", { kind: "component" }],
       ["list_templates", { device: "tablet" }],
       ["list_templates", { view: "full" }],
+      ["search_templates", { query: "   " }],
+      ["search_templates", { limit: 0 }],
+      ["search_templates", { libraries: [""] }],
+      ["read_template", {}],
+      ["read_template", { templateId: "../draft" }],
+      ["read_template", { templateId: "published", componentUuids: [] }],
       ["open_template", { templateId: "../draft" }],
       ["open_template", { projectId: "wrong-parameter" }],
       ["get_project", { projectId: "project", view: "full" }],
@@ -215,7 +224,7 @@ test("management tools expose strict MCP schemas and forward valid calls through
       const result = await client.callTool({ name, arguments: input });
       assert.equal(result.isError, true, name);
     }
-    for (const name of ["list_orgs", "list_projects", "create_project", "get_workspace", "get_project", "rename_project", "move_project", "clone_project", "open_design", "list_templates", "open_template"]) {
+    for (const name of ["list_orgs", "list_projects", "create_project", "get_workspace", "get_project", "rename_project", "move_project", "clone_project", "open_design", "list_templates", "search_templates", "read_template", "open_template"]) {
       const input = { name: "Draft", projectId: "project" };
       const result = await client.callTool({ name: "execute", arguments: { name, input } });
       assert.equal(result.isError, true);

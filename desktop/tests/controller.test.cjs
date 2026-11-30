@@ -397,7 +397,7 @@ test("template write gate blocks createComponent and insertHtml before list_temp
   // Unchecked session cannot create components/pages or insert markup.
   await assert.rejects(
     controller.dispatch("execute", { name: "createComponent", input: { name: "Orders", type: "page" } }, callerA),
-    (err) => err.context?.code === "TEMPLATE_CHECK_REQUIRED" && err.context?.operationExecuted === false && err.context?.recovery?.[0]?.tool === "list_templates",
+    (err) => err.context?.code === "TEMPLATE_CHECK_REQUIRED" && err.context?.operationExecuted === false && err.context?.recovery?.[0]?.tool === "search_templates",
   );
   await assert.rejects(
     controller.dispatch("execute_batch", { operations: [{ name: "insertHtml", input: { componentUuid: "p", html: "<div/>" } }], reviewContext: { purpose: "Add box" } }, callerA),
@@ -537,7 +537,262 @@ test("open_template loads the published canvas even from its own draft", async (
   assert.deepEqual(loads, [origin + "/projects/template?publishedTemplate=true"]);
   assert.equal(saves, 1);
   context.canEdit = true;
-  await assert.rejects(controller.dispatch("open_template", { templateId }), /read-only template/);
+  assert.rejects(controller.dispatch("open_template", { templateId }), /read-only template/);
+});
+
+test("search_templates and read_template enforce mobile & match-inspection gates without saving or navigating", async (t) => {
+  const origin = "https://studio.example";
+  const mobileTemplateId = "mobileLoanTpl1";
+  const overseasId = "pDf4kvKBxRRLAHnjbGRwGu";
+  const editorCalls = [];
+  const controller = new DesktopController(() => studioFixture({
+    isDestroyed: () => false,
+    webContents: { getURL: () => origin + "/projects/mobileBiz", send: () => {} },
+  }), { studioOrigin: origin });
+  t.after(() => controller.close());
+  let stateCalls = 0;
+  controller.state = async () => {
+    stateCalls++;
+    return {
+      ready: true,
+      projectId: "mobileBiz",
+      url: origin + "/projects/mobileBiz",
+      editorContext: { projectId: "mobileBiz", mode: "edit", canEdit: true },
+    };
+  };
+  controller.requestStudio = async (path, body, _opts, method) => {
+    if (path === "/api/v1/template-center/search") {
+      assert.equal(method, "POST");
+      const matches = body.device === "mobile"
+        ? [{
+            templateId: mobileTemplateId,
+            templateName: "移动端金融模版",
+            componentUuid: "loan-progress-uuid",
+            name: "借款审批进度",
+            kind: "page",
+            device: "mobile",
+            frameSize: { width: 390, height: 844 },
+            matchedBy: ["embedding"],
+            similarity: 0.89,
+          }]
+        : [];
+      return {
+        status: "completed",
+        indexed: 2,
+        total: 2,
+        matches,
+        templates: [
+          {
+            id: mobileTemplateId,
+            metadata: { name: "移动端金融模版", description: "Mobile", kind: "page", device: "mobile", category: "Finance" },
+            published: { version: "2", publishedAt: "2026-11-29T00:00:00Z", libraries: ["@shiguang-lab/plasmic-material-ui"] },
+          },
+          {
+            id: overseasId,
+            metadata: { name: "海外 O 端", description: "Admin", kind: "page", device: "desktop", category: "Admin" },
+            published: { version: "5", publishedAt: "2026-11-20T00:00:00Z", libraries: ["@shiguang-lab/plasmic-overseas"] },
+          },
+        ],
+      };
+    }
+    if (path.startsWith(`/api/v1/template-center/${mobileTemplateId}/reference`)) {
+      return {
+        templateId: mobileTemplateId,
+        name: "移动端金融模版",
+        version: "2",
+        device: "mobile",
+        pages: [{ uuid: "loan-progress-uuid", name: "借款审批进度", baseVariantTplTree: "<div/>" }],
+        sections: [],
+      };
+    }
+    if (path.startsWith(`/api/v1/template-center/${overseasId}/reference`)) {
+      return {
+        templateId: overseasId,
+        name: "海外 O 端",
+        version: "5",
+        device: "desktop",
+        pages: [{ uuid: "orders-uuid", name: "订单列表", baseVariantTplTree: "<div/>" }],
+        sections: [],
+      };
+    }
+    throw new Error("Unexpected studio request: " + path);
+  };
+  controller.editor = async (name, input) => {
+    editorCalls.push({ name, input });
+    if (name === "read") {
+      return {
+        results: [{
+          id: "mobileBiz",
+          importedProjects: [],
+          pageFrames: [{ width: 390, height: 844 }],
+        }],
+      };
+    }
+    return { ok: true };
+  };
+
+  const caller = { id: "mobile-agent" };
+  // Desktop-only search does not satisfy a mobile project when mobile templates exist.
+  await controller.dispatch("search_templates", { query: "admin list", device: "desktop" }, caller);
+  assert.equal(stateCalls, 0);
+  await assert.rejects(
+    controller.dispatch("execute", { name: "createComponent", input: { name: "LoanPage", type: "page", preset: "iPhone 14 & 15 Pro" } }, caller),
+    (err) => err.context?.code === "MOBILE_TEMPLATE_CHECK_REQUIRED" && err.context?.recovery?.[0]?.tool === "search_templates",
+  );
+
+  // Mobile search returns a strong match; creation is blocked until read_template inspects it.
+  const callsBeforeSearch = stateCalls;
+  const searchRes = await controller.dispatch("search_templates", { query: "借款进度", device: "mobile" }, caller);
+  assert.equal(stateCalls, callsBeforeSearch);
+  assert.equal(searchRes.matches[0].name, "借款审批进度");
+  await assert.rejects(
+    controller.dispatch("execute", { name: "createComponent", input: { name: "LoanPage", type: "page", preset: "iPhone 14 & 15 Pro" } }, caller),
+    (err) => err.context?.code === "TEMPLATE_INSPECT_REQUIRED" && err.context?.recovery?.[0]?.tool === "read_template",
+  );
+
+  // Calling read_template directory-only does not yet satisfy inspection; reading the page model does.
+  let callsBeforeRead = stateCalls;
+  await controller.dispatch("read_template", { templateId: mobileTemplateId }, caller);
+  assert.equal(stateCalls, callsBeforeRead);
+  await assert.rejects(
+    controller.dispatch("execute", { name: "createComponent", input: { name: "LoanPage", type: "page", preset: "iPhone 14 & 15 Pro" } }, caller),
+    (err) => err.context?.code === "TEMPLATE_INSPECT_REQUIRED",
+  );
+  callsBeforeRead = stateCalls;
+  await controller.dispatch("read_template", { templateId: mobileTemplateId, componentUuids: ["loan-progress-uuid"] }, caller);
+  assert.equal(stateCalls, callsBeforeRead);
+  await controller.dispatch("execute", { name: "createComponent", input: { name: "LoanPage", type: "page", preset: "iPhone 14 & 15 Pro" } }, caller);
+  assert.ok(editorCalls.some((c) => c.name === "createComponent"));
+
+  // Zero-switch read_template on Overseas also satisfies OVERSEAS_TEMPLATE_REQUIRED.
+  await assert.rejects(
+    controller.dispatch("execute", { name: "insertHtml", input: { componentUuid: "p", html: '<plasmic-component data-plasmic-component="plasmic-overseas-app-shell"></plasmic-component>' } }, caller),
+    (err) => err.context?.code === "OVERSEAS_TEMPLATE_REQUIRED",
+  );
+  await controller.dispatch("read_template", { templateId: overseasId, componentUuids: ["orders-uuid"] }, caller);
+  await controller.dispatch("execute", { name: "insertHtml", input: { componentUuid: "p", html: '<plasmic-component data-plasmic-component="plasmic-overseas-app-shell"></plasmic-component>' } }, caller);
+});
+
+test("multi-page template gate enforces per-page inspection, canvas mobile detection, search gate, and 404 fallback", async (t) => {
+  const origin = "https://studio.example";
+  const overseasId = "pDf4kvKBxRRLAHnjbGRwGu";
+  const mobileTemplateId = "mobileTpl2";
+  let searchMode = "live";
+  const controller = new DesktopController(() => studioFixture({
+    isDestroyed: () => false,
+    webContents: { getURL: () => origin + "/projects/biz2", send: () => {} },
+  }), { studioOrigin: origin });
+  t.after(() => controller.close());
+  controller.state = async () => ({
+    ready: true,
+    projectId: "biz2",
+    url: origin + "/projects/biz2",
+    editorContext: { projectId: "biz2", mode: "edit", canEdit: true },
+  });
+  const templates = [
+    {
+      id: overseasId,
+      metadata: { name: "海外 O 端", description: "Admin", kind: "page", device: "desktop", category: "Admin" },
+      published: { version: "5", publishedAt: "2026-11-20T00:00:00Z", libraries: ["@shiguang-lab/plasmic-overseas"] },
+    },
+    {
+      id: mobileTemplateId,
+      metadata: { name: "移动端基础模板", description: "Mobile pages", kind: "page", device: "mobile", category: "Consumer" },
+      published: { version: "1", publishedAt: "2026-11-25T00:00:00Z", libraries: ["@shiguang-lab/plasmic-material-ui"] },
+    },
+  ];
+  controller.requestStudio = async (path, body) => {
+    if (path === "/api/v1/template-center/search") {
+      if (searchMode === "404") {
+        throw Object.assign(new Error("NAS request failed: HTTP 404"), { status: 404 });
+      }
+      const match = /form|表单/.test(String(body?.query || ""))
+        ? { templateId: overseasId, componentUuid: "form-uuid", name: "新增表单页", kind: "page", device: "desktop", matchedBy: ["keyword"], similarity: 0.85 }
+        : { templateId: overseasId, componentUuid: "orders-uuid", name: "订单列表页", kind: "page", device: "desktop", matchedBy: ["keyword"], similarity: 0.85 };
+      return { status: "completed", indexed: 2, total: 2, matches: body?.device === "mobile" ? [] : [match], templates };
+    }
+    if (path === "/api/v1/template-center") {
+      return { templates };
+    }
+    if (path.startsWith(`/api/v1/template-center/${overseasId}/reference`)) {
+      const isForm = path.includes("form-uuid");
+      return {
+        templateId: overseasId,
+        version: "5",
+        device: "desktop",
+        pages: [{ uuid: isForm ? "form-uuid" : "orders-uuid", name: isForm ? "新增表单页" : "订单列表页", baseVariantTplTree: "<div/>" }],
+        sections: [],
+      };
+    }
+    throw new Error("Unexpected path: " + path);
+  };
+  controller.editor = async (name) => {
+    if (name === "read") {
+      // Mobile frame detected via canvases rather than pageFrames.
+      return { results: [{ id: "biz2", canvases: [{ name: "MobileFlow", frames: [{ width: 390, height: 844 }] }] }] };
+    }
+    return { ok: true };
+  };
+
+  // Blind list_templates({}) blocks createComponent(type:"page") when published templates exist.
+  const blindCaller = { id: "blind-caller" };
+  await controller.dispatch("list_templates", {}, blindCaller);
+  await assert.rejects(
+    controller.dispatch("execute", { name: "createComponent", input: { name: "NewPage", type: "page" } }, blindCaller),
+    (err) => err.context?.code === "TEMPLATE_SEARCH_REQUIRED" && err.context?.recovery?.[0]?.tool === "search_templates",
+  );
+
+  // Mobile project detected from canvases triggers MOBILE_TEMPLATE_CHECK_REQUIRED when searching desktop only.
+  const multiCaller = { id: "multi-page-caller" };
+  await controller.dispatch("execute", { name: "read", input: { collection: "canvases" } }, multiCaller);
+  await controller.dispatch("search_templates", { query: "订单列表", device: "desktop" }, multiCaller);
+  await assert.rejects(
+    controller.dispatch("execute", { name: "insertHtml", input: { componentUuid: "p", html: "<div/>" } }, multiCaller),
+    (err) => err.context?.code === "MOBILE_TEMPLATE_CHECK_REQUIRED",
+  );
+  // Searching mobile satisfies the mobile check (returns [] matches here).
+  await controller.dispatch("search_templates", { query: "移动端自定义", device: "mobile" }, multiCaller);
+
+  // Page 1 inspection does not bypass Page 2 inspection in the same multi-page template.
+  await controller.dispatch("search_templates", { query: "订单列表", device: "desktop" }, multiCaller);
+  await controller.dispatch("read_template", { templateId: overseasId, componentUuids: ["orders-uuid"] }, multiCaller);
+  await controller.dispatch("execute", { name: "createComponent", input: { name: "OrdersList", type: "page" } }, multiCaller);
+
+  await controller.dispatch("search_templates", { query: "新增表单", device: "desktop" }, multiCaller);
+  await assert.rejects(
+    controller.dispatch("execute", { name: "createComponent", input: { name: "OrdersForm", type: "page" } }, multiCaller),
+    (err) => err.context?.code === "TEMPLATE_INSPECT_REQUIRED" && err.context?.recovery?.[0]?.arguments?.componentUuids?.[0] === "form-uuid",
+  );
+  await controller.dispatch("read_template", { templateId: overseasId, componentUuids: ["form-uuid"] }, multiCaller);
+  await controller.dispatch("execute", { name: "createComponent", input: { name: "OrdersForm", type: "page" } }, multiCaller);
+
+  // Rollout fallback: 404 from /template-center/search falls back to GET /template-center.
+  searchMode = "404";
+  const fallbackRes = await controller.dispatch("search_templates", { query: "mobile", device: "mobile" }, { id: "fallback-caller" });
+  assert.equal(fallbackRes.status, "fallback-catalog");
+  assert.deepEqual(fallbackRes.matches, []);
+  assert.deepEqual(fallbackRes.templates.map((item) => item.templateId), [mobileTemplateId]);
+
+  // Empty matches with fallbackMatches forwards hints without forcing TEMPLATE_INSPECT_REQUIRED.
+  searchMode = "live";
+  controller.requestStudio = async (path) => {
+    if (path === "/api/v1/template-center/search") {
+      return {
+        status: "completed",
+        indexed: 1,
+        total: 1,
+        matches: [],
+        fallbackMatches: [{ templateId: mobileTemplateId, componentUuid: "loan-uuid", name: "借款进度", device: "mobile", matchedBy: [] }],
+        templates: [templates[1]],
+      };
+    }
+    throw new Error("Unexpected path: " + path);
+  };
+  const weakCaller = { id: "weak-fallback-caller" };
+  const weakRes = await controller.dispatch("search_templates", { query: "完全不匹配", device: "mobile" }, weakCaller);
+  assert.equal(weakRes.matches.length, 0);
+  assert.equal(weakRes.fallbackMatches.length, 1);
+  await controller.dispatch("execute", { name: "createComponent", input: { name: "CustomMobile", type: "page", preset: "iPhone 14 & 15 Pro" } }, weakCaller);
 });
 
 test("reference navigation checks editor context after a queued Preview transition", async (t) => {

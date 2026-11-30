@@ -1072,6 +1072,8 @@ export function addMainAppServerRoutes(
    * Primary app routes.
    */
   app.get("/api/v1/template-center", withNext(templateCenter.listDesignTemplates));
+  app.post("/api/v1/template-center/search", withNext(templateCenter.searchDesignTemplates));
+  app.get("/api/v1/template-center/:templateId/reference", withNext(templateCenter.getPublishedDesignTemplateReference));
   app.get("/api/v1/template-center/:templateId/studio", withDependencyModelResources(templateCenter.getPublishedDesignTemplateStudio));
   app.post("/api/v1/template-center", adminOnly, withNext(templateCenter.createDesignTemplate));
   app.put("/api/v1/template-center/:templateId", adminOnly, withNext(templateCenter.updateDesignTemplate));

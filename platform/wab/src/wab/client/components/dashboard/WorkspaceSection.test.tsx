@@ -313,3 +313,17 @@ it("offers CMS and integrations through the top data creation menu", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+it("hides the inline workspace CMS section on organization pages and navigates to the workspace data sources tab from the menu", async () => {
+  const { history } = setup(false, true);
+  await waitFor(() => expect(mocks.listDataSources).toHaveBeenCalled());
+  expect(screen.queryByText("Workspace CMSs")).toBeNull();
+  expect(screen.queryByText("This workspace has no CMSs.")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Data sources" }),
+  );
+  expect(history.location.pathname).toBe("/workspaces/personal");
+  expect(history.location.hash).toBe("#tab=dataSources");
+});

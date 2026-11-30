@@ -2,7 +2,7 @@
 
 ## Read and target
 
-Resolve the [project](desktop-management.md); identify with actual model/client and skill plasmic. Edits require canEdit. Check Template Center with `list_templates` (and `open_template` for matching published templates, mandatory `pDf4kvKBxRRLAHnjbGRwGu` for Overseas/Antd6 admin pages) under [template center](template-center.md); Desktop MCP enforces this check before `createComponent` or `insertHtml`. Run workflow preflight before content writes. get_build_info gives provenance.
+Resolve the [project](desktop-management.md); identify with actual model/client and skill plasmic. Edits require canEdit. Check Template Center with `search_templates` / `list_templates` and inspect matching Pages/Sections with `read_template` (zero canvas switch; use `open_template` when visual screenshots are needed; mandatory `pDf4kvKBxRRLAHnjbGRwGu` inspection for Overseas/Antd6 admin pages and `device: "mobile"` checks for mobile pages) under [template center](template-center.md); Desktop MCP enforces this check before `createComponent` or `insertHtml`. Run workflow preflight before content writes. get_build_info gives provenance.
 
 Call top-level tools directly using tools/list schemas. get_app_state({view:"tools"}) lists availableEditorTools; only these belong in toolNames. Request their contracts, then execute {name,input}. Native executeBatch points to MCP execute_batch. get_screenshot, snapshot_layout and get_app_state are MCP tools, not operation names. schemaView:full adds output schemas. Status omits contracts; ready means model availability. Unknown names are not loading delays. See [routing](desktop-transports.md) and [examples](desktop-examples.md).
 

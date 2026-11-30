@@ -100,6 +100,40 @@ def capture(desktop, project_id, names=()):
             'screenshotCount': len(data.get('screenshots', {}))}
 
 
+def capture_via_read_template(desktop, project_id, names=()):
+    before = desktop.call('get_app_state', {})
+    if not before.get('buildId'):
+        raise ValueError('Desktop buildId is required')
+    unique_names = list(dict.fromkeys(names)) if names else []
+    payload = {'templateId': project_id, **({'names': unique_names} if unique_names else {})}
+    response = desktop.call('read_template', payload)
+    if response.get('templateId') != project_id or not isinstance(response.get('version'), str) or not response['version'].strip():
+        raise ValueError('Invalid read_template response for ' + project_id)
+    pages = response.get('pages') if isinstance(response.get('pages'), list) else []
+    sections = response.get('sections') if isinstance(response.get('sections'), list) else []
+    if unique_names:
+        pool = pages if project_id == OVERSEAS_TEMPLATE_ID else [*pages, *sections]
+        for name in unique_names:
+            matches = [item for item in pool if isinstance(item, dict) and item.get('name') == name]
+            if len(matches) != 1:
+                raise ValueError('Exactly one live template definition required: ' + name)
+            model = matches[0]
+            if (not model.get('uuid') or not isinstance(model.get('baseVariantTplTree'), str)
+                    or not model['baseVariantTplTree'].strip() or '<plasmic-node-ref' in model['baseVariantTplTree']
+                    or any(not isinstance(model.get(key), list) for key in FULL_FIELDS - {'baseVariantTplTree'})):
+                raise ValueError('Template read is incomplete: ' + name)
+    return {
+        'sourceMode': 'read_template',
+        'sourceProjectId': project_id,
+        'sourceVersion': response['version'],
+        'pages': pages,
+        **({'sections': sections} if sections else {}),
+        'collectedAt': datetime.now(timezone.utc).isoformat(),
+        'buildId': before['buildId'],
+        'screenshotCount': 0,
+    }
+
+
 def capture_models(desktop, project_id, names, published):
     screenshots = {}
     # fromProject resolves only the open source or an existing dependency.
@@ -194,6 +228,32 @@ def check_page(plan, *, overseas=False):
             if hashlib.sha256(raw).hexdigest() != evidence.get('sha256'):
                 raise ValueError('Template capture changed; reread and review the source')
             data = json.loads(raw)
+            if data.get('sourceMode') == 'read_template':
+                if (data.get('sourceProjectId') != item['sourceProjectId']
+                        or not data.get('buildId')
+                        or not isinstance(data.get('sourceVersion'), str)
+                        or not data['sourceVersion'].strip()
+                        or item['mode'] != 'reference'):
+                    raise ValueError('Valid read_template source evidence with mode:reference required')
+                valid_types = ('page',) if (overseas or item['sourceProjectId'] == OVERSEAS_TEMPLATE_ID) else ('page', 'component')
+                name = item['componentName']
+                pages = data.get('pages') if isinstance(data.get('pages'), list) else []
+                sections = data.get('sections') if isinstance(data.get('sections'), list) else []
+                pool = pages if (overseas or item['sourceProjectId'] == OVERSEAS_TEMPLATE_ID) else [*pages, *sections]
+                matches = [entry for entry in pool if isinstance(entry, dict) and entry.get('name') == name]
+                if len(matches) != 1:
+                    raise ValueError('Exactly one live template definition required: ' + name)
+                model = matches[0]
+                if (not model.get('uuid') or model.get('type') not in valid_types
+                        or not isinstance(model.get('baseVariantTplTree'), str)
+                        or not model['baseVariantTplTree'].strip()
+                        or '<plasmic-node-ref' in model['baseVariantTplTree']
+                        or any(not isinstance(model.get(key), list) for key in FULL_FIELDS - {'baseVariantTplTree'})):
+                    raise ValueError('Template read is incomplete: ' + name)
+                records.append({'sourceProjectId': item['sourceProjectId'], 'sourceVersion': data.get('sourceVersion'),
+                                'models': [{'name': name, 'uuid': model['uuid']}], 'sourceRead': 'passed',
+                                'sourceMode': 'read_template', 'plannedMode': 'reference', 'actualReuse': 'unverified'})
+                continue
             before = data.get('before', {})
             if (data.get('sourceProjectId') != item['sourceProjectId'] or not data.get('buildId')
                     or not before.get('projectId') or not before.get('sessionId')
@@ -228,9 +288,12 @@ def check_page(plan, *, overseas=False):
                             'actualReuse': 'unverified'})
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
             errors.append(str(error))
+    not_checked = ['source interpretation', 'actual template insertion/detachment', 'adaptation quality']
+    if any(record.get('sourceMode') == 'read_template' for record in records):
+        not_checked.append('visual screenshot (captured via read_template without canvas switch)')
     return {'passed': not errors, 'errors': errors, 'sources': records,
             **({'reviewedCandidates': reason} if overseas and reason else {}),
-            'notChecked': ['source interpretation', 'actual template insertion/detachment', 'adaptation quality']}
+            'notChecked': not_checked}
 
 
 def main():
@@ -238,19 +301,28 @@ def main():
     parser.add_argument('--profile', type=Path, required=True)
     parser.add_argument('--source-project-id', required=True)
     parser.add_argument('--names', nargs='+', help='Capture only these selected or ambiguous candidates; omit for the published Page descriptions')
+    parser.add_argument('--read-template', action='store_true', help='Capture via server-side read_template without switching canvases')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     try:
         from verify_all import Desktop
-        data = capture(Desktop(args.profile), args.source_project_id, args.names)
+        desktop = Desktop(args.profile)
+        data = (capture_via_read_template(desktop, args.source_project_id, args.names)
+                if args.read_template else capture(desktop, args.source_project_id, args.names))
         raw = (json.dumps(data, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
         with args.output.open('xb') as stream:
             stream.write(raw)
+        if data.get('sourceMode') == 'read_template' and not args.names:
+            summary = {'pageCount': len(data.get('pages', [])), 'next': 'Read the descriptions in the output file'}
+        elif data.get('sourceMode') == 'read_template':
+            names = [entry.get('name') for entry in [*data.get('pages', []), *data.get('sections', [])] if isinstance(entry, dict)]
+            summary = {'components': names}
+        else:
+            summary = ({'pageCount': len(data['pages']), 'next': 'Read the descriptions in the output file'}
+                       if 'pages' in data else {'components': list(data['fullReads'])})
         print(json.dumps({'path': str(args.output.resolve()), 'sha256': hashlib.sha256(raw).hexdigest(),
                           'sourceProjectId': data['sourceProjectId'], 'sourceVersion': data['sourceVersion'],
-                          'screenshotCount': data['screenshotCount'],
-                          **({'pageCount': len(data['pages']), 'next': 'Read the descriptions in the output file'}
-                             if 'pages' in data else {'components': list(data['fullReads'])})}, ensure_ascii=False))
+                          'screenshotCount': data['screenshotCount'], **summary}, ensure_ascii=False))
     except (OSError, ValueError, KeyError, TypeError) as error:
         print(json.dumps({'passed': False, 'error': str(error),
               'next': 'Open the published template or the intended source, then retry; the collector navigates only between artboards in the open publication'}, ensure_ascii=False))

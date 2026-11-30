@@ -1,16 +1,15 @@
 # Template Center reference workflow
 
-Before drafting detailed component plans or writing to a design canvas, check published Template Center templates through Desktop MCP `list_templates`. It returns each published template's `templateId`, `name`, `description`, `kind`, `device`, `category`, `version` and `libraries` without navigating or saving the active editor. Desktop MCP enforces this check before `createComponent` or `insertHtml` (including inside `execute_batch`), and requires opening `pDf4kvKBxRRLAHnjbGRwGu` via `open_template` before creating Overseas admin Pages or inserting `plasmic-overseas-*` layout components.
+Before drafting detailed component plans or writing to a design canvas, search published Template Center Pages and Sections through Desktop MCP `search_templates({ query, device, libraries, kind })` (or `list_templates` for the project-level catalog). `search_templates` runs server-side hybrid vector + keyword retrieval at the individual **Page and Section** level across desktop, mobile and responsive templates, returning `templateId`, `componentUuid`, `name`, `description`, `device`, `frameSize`, `usedComponents` and `libraries` without navigating or saving the active editor. Follow with `read_template({ templateId, componentUuids })` to read full template structures (`baseVariantTplTree`, `props`, `states`, `interactions`, `pageMeta`) directly from the server with **zero canvas switch and zero autosave**. Desktop MCP enforces checking templates (`search_templates`/`list_templates`), inspecting strong matches or mobile/responsive templates (`read_template`/`open_template`), and inspecting `pDf4kvKBxRRLAHnjbGRwGu` before `createComponent` or `insertHtml` (including inside `execute_batch`).
 
-For Overseas/Antd6 admin Pages and regions, use the published Template Center canvas **海外 O 端** (`templateId`: `pDf4kvKBxRRLAHnjbGRwGu`). For other libraries, devices or non-admin tasks, match candidates from `list_templates` by business scenario, `kind`, `device` and `libraries`. Page types, ASCII skeletons (`references/design/page-types.md`) and library indexes are starting structural guides; they never replace checking `list_templates` and inspecting matching live Template Center artboards.
+For Overseas/Antd6 admin Pages and regions, use the published Template Center canvas **海外 O 端** (`templateId`: `pDf4kvKBxRRLAHnjbGRwGu`). For mobile, responsive and other libraries/non-admin tasks, call `search_templates` with `device: "mobile"` (or `"desktop"` / `"responsive"`) and the task scenario `query` + `libraries`. Page types, ASCII skeletons (`references/design/page-types.md`) and library indexes are fallback structural guides only when `search_templates` + `read_template` confirm no matching template exists; they never replace checking Template Center.
 
-## Read and compose through public tools
+## Read and compose without switching canvases
 
-1. Discover candidates first with `list_templates({query?, kind?, device?, category?})`. Do this before planning component details, and preferably after resolving the destination project identity but before opening or mutating it (to avoid unnecessary mid-task project switches and autosaves). If an editable project is already open, retain its `projectId`, branch, Page and editor view using `get_app_state` and `get_editor_view`; opening another canvas saves the current editable project, so respect the task's save scope.
-2. When a published template matches (or is mandatory for Overseas/Antd6 admin design), call Desktop MCP `open_template({"templateId": "..."})`. Record its actual `version`. An unavailable publication or failed read leaves the reference unverified.
-3. Collect the Page descriptions once for the current publication using `verify_templates.py` below. Read each Page's name and `pageMeta.description`. Match the business task, the region that owns the controls or data, and relevant interactions.
-4. For a clear match, capture only the chosen Page and view the image for layout reference. For an unresolved choice, identify the distinguishing question and capture just the candidates that can answer it. Compare their models and images; reuse the selected image from that comparison. A clearly unrelated description can be ruled out immediately. If all relevant descriptions rule out the required behavior, return directly with zero screenshots. Missing or vague descriptions leave a plausible candidate unresolved and warrant focused inspection.
-5. Open or return to the destination business project with `open_design`, restore its Page and view when resuming an existing canvas, and confirm `projectId`, branch and `canEdit`. Discover the registered components for the required roles, read their Props, Slots and events, and compose on that canvas.
+1. Discover Page/Section candidates first with `search_templates({ query, device, kind?, category?, libraries? })`. Always pass the target `device` (`"mobile"` for Phone/Tablet designs, `"desktop"` for PC) and a concise natural-language scenario `query` (e.g. `"借款申请进度 步骤条"`, `"订单条件筛选分页列表"`).
+2. Inspect matched candidates directly via `read_template({ templateId, componentUuids })` (or omit `componentUuids` to list all Pages and Sections in a template first). This reads `baseVariantTplTree`, `pageMeta`, `frameSize`, `usedComponents`, `props`, `states` and `interactions` without leaving or saving the active business project.
+3. Only when visual pixel comparison on the rendered template canvas is genuinely needed (or when collecting published canvas screenshots for `verify_templates.py`), call Desktop MCP `open_template({ "templateId": "..." })`. Note that `open_template` saves the current editable project before navigating; retain its `projectId`, branch, Page and view with `get_app_state` and `get_editor_view`, capture only the chosen or ambiguous artboards with `verify_templates.py`, then return via `open_design`.
+4. If `search_templates` returns empty or weak matches for a narrow query, retry once with broader scenario wording or omit `query` with `device` to scan available Pages/Sections for that form factor before concluding no template fits.
 
 ## Select by scenario
 
@@ -20,7 +19,16 @@ When maintaining a template, use its Page settings description as a short, self-
 
 ## Source evidence before composition
 
-Collect the text inventory on the read-only published canvas. This command pages through metadata and records its publication version with zero screenshots:
+Collect the published template directory or selected Page/Section models without switching canvases using `--read-template` (uses server-side `read_template` with zero autosave or window navigation):
+
+```sh
+python3 RESOURCE_ROOT/scripts/verify_templates.py --profile DESKTOP_PROFILE \
+  --source-project-id TEMPLATE_ID --read-template --output /absolute/task/page-descriptions.json
+python3 RESOURCE_ROOT/scripts/verify_templates.py --profile DESKTOP_PROFILE \
+  --source-project-id TEMPLATE_ID --read-template --names "Selected Page" --output /absolute/task/template-model.json
+```
+
+When visual pixel screenshots on the read-only published canvas are needed (after `open_template`), omit `--read-template` to collect metadata and/or capture rendered screenshots with `--names`:
 
 ```sh
 python3 RESOURCE_ROOT/scripts/verify_templates.py --profile DESKTOP_PROFILE \
@@ -29,7 +37,7 @@ python3 RESOURCE_ROOT/scripts/verify_templates.py --profile DESKTOP_PROFILE \
 
 For Overseas/Antd6 admin Pages and regions, `TEMPLATE_ID` is `pDf4kvKBxRRLAHnjbGRwGu`.
 
-Only when a visual reference or comparison is needed, run the same command with `--names` and a new output path. Pass one selected Page name or just the names still in contention. Each specified Page is read in full, navigated to by its UUID and captured using its returned `frameUuid` with `liveCanvas:true`. Read the relevant nested definitions when needed. Reuse captures from the same publication within the task.
+Only when a visual reference or comparison is needed, pass `--names` without `--read-template` and a new output path. Pass one selected Page name or just the names still in contention. Each specified Page is read in full, navigated to by its UUID and captured using its returned `frameUuid` with `liveCanvas:true`. Read the relevant nested definitions when needed. Reuse captures from the same publication within the task.
 
 Record the selected Page name, `sourceProjectId`, `mode:"reference"`, adaptation, capture path and SHA-256 in `templates`. For an unmatched Overseas region, keep the closest reviewed names and their specific gaps as `[{componentName, missing}]` in `templatesNotApplicable`; for non-Overseas or non-admin Pages without a matching Template Center template, record either the reviewed candidate list `[{componentName, missing}]` or a nonempty mismatch reason string noting the `list_templates` check in `templatesNotApplicable` with `templates:[]`. A failed publication read leaves the decision unresolved.
 

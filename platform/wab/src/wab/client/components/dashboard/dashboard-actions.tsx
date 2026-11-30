@@ -251,6 +251,16 @@ export function WorkspaceMenu(props: WorkspaceMenuProps) {
       <Menu.Item key="share" onClick={onShare}>
         <UiText message="Share" />
       </Menu.Item>
+      <Menu.Item
+        key="dataSources"
+        onClick={() => {
+          history.push(
+            `${APP_ROUTES.workspace.fill({ workspaceId: workspace.id })}#tab=dataSources`,
+          );
+        }}
+      >
+        <UiText message="Data sources" />
+      </Menu.Item>
       {accessLevelRank(teamAccessLevel) >= accessLevelRank("editor") &&
         workspace.team.featureTier?.editContentCreatorMode && (
           <Menu.Item

@@ -30,7 +30,7 @@ Choose the target device form factor (Desktop, Phone, Tablet, or responsive mult
 
 ## Resolve templates and contracts
 
-For Template Center discovery and Overseas/Antd6 admin Pages or regions, follow the [published reference workflow](../template-center.md#read-and-compose-through-public-tools) to check `list_templates`, match live descriptions and inspect the selected or ambiguous artboards. Other libraries use their own compatible references.
+For Template Center discovery and Overseas/Antd6 admin Pages or regions, follow the [published reference workflow](../template-center.md#read-and-compose-without-switching-canvases) to call `search_templates` / `list_templates`, match live descriptions and inspect the selected or ambiguous artboards via `read_template` (or `open_template` for visual capture). Other libraries use their own compatible references.
 
 Match both the Page and its individual regions by scenario and interaction scope. Compare the draft with the live template's layout, Slots and destination component capabilities, then retain or revise the structure with a concrete reason. For an editor with live preview, a form region may reuse the form template's inspected structure even when no complete editor-preview template exists. A catalog template is not a match solely because it also has two columns. Record selections and adaptations in the existing `templates` entries; do not duplicate template identities in the structure decision.
 

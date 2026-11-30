@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   deleted: false,
   version: 0,
   snapshot: vi.fn(),
+  broadcast: vi.fn(),
   queries: [] as string[],
   em: undefined as any,
 }));
@@ -23,6 +24,9 @@ vi.mock("@/wab/server/entities/CustomEntities", () => ({
 }));
 vi.mock("@/wab/server/entities/Entities", () => ({ Project: class {} }));
 vi.mock("@/wab/server/routes/projects", () => ({}));
+vi.mock("@/wab/server/socket-util", () => ({
+  broadcastProjectsMessage: state.broadcast,
+}));
 vi.mock("@/wab/server/db/BundleMigrator", () => ({}));
 vi.mock("@/wab/server/db/DbBundleLoader", () => ({
   unbundleProjectFromData: async () => ({
@@ -36,9 +40,18 @@ vi.mock("@/wab/server/db/DbMgr", () => ({
     constructor(private em: any) {}
     getEntMgr = () => this.em;
     getLatestProjectRev = async () => ({ revision: 3 });
-    publishProject = async () => ({
-      pkgVersion: { version: `1.0.${++state.version}` },
-    });
+    publishProject = async () => {
+      const version = `1.0.${++state.version}`;
+      return {
+        pkgVersion: {
+          id: `pkgv-${state.version}`,
+          pkgId: "pkg",
+          version,
+          revisionId: "rev-3",
+          model: "{}",
+        },
+      };
+    };
     getPkgByProjectId = async () => ({ id: "pkg" });
     getLatestPkgVersionNumber = async () => `1.0.${state.version}`;
     createProjectAndSaveRev = async () => ({ project: { id: "template" } });
@@ -89,6 +102,7 @@ beforeEach(() => {
   state.deleted = false;
   state.version = 0;
   state.queries = [];
+  state.broadcast.mockReset();
   state.snapshot
     .mockReset()
     .mockImplementation(async (_mgr, _req, _id, _path, version) => {
@@ -204,6 +218,19 @@ it("hides unpublished canvases and exposes saved metadata without publishing a n
   });
   expect(state.version).toBe(1);
   expect(state.snapshot).toHaveBeenCalledTimes(1);
+  expect(state.broadcast).toHaveBeenCalledTimes(1);
+  expect(state.broadcast).toHaveBeenCalledWith({
+    room: "projects/template",
+    type: "publish",
+    message: {
+      projectId: "template",
+      id: "pkgv-1",
+      pkgId: "pkg",
+      version: "1.0.1",
+      revisionId: "rev-3",
+    },
+  });
+  expect(state.broadcast.mock.calls[0][0].message).not.toHaveProperty("model");
   await publishDesignTemplate(req(), res());
   expect(state.record.published).toMatchObject({
     version: "1.0.2",
@@ -234,10 +261,12 @@ it("keeps the previous reference available if code generation fails", async () =
     published: state.record.published,
     preview: state.preview,
   });
+  state.broadcast.mockClear();
   state.snapshot.mockRejectedValue(new Error("Code generation failed"));
   await expect(publishDesignTemplate(req(), res())).rejects.toThrow(
     "Code generation failed",
   );
+  expect(state.broadcast).not.toHaveBeenCalled();
   expect(state.record.published).toEqual(before.published);
   expect(state.preview).toEqual(before.preview);
 });

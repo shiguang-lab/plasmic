@@ -1,22 +1,18 @@
 import { getUser, userDbMgr } from "@/wab/server/routes/util";
 import { BadRequestError, ForbiddenError } from "@/wab/shared/ApiErrors/errors";
 import type { Request, Response } from "express-serve-static-core";
-import os from "os";
-import path from "path";
 
 const {
-  ComponentEmbedding,
-} = require("../component-reuse/component-embedding.cjs");
+  getSharedComponentEmbedding,
+  getVectorCacheDirectory,
+} = require("../component-reuse/shared-embedding.cjs");
 const {
   ComponentSearchService,
 } = require("../component-reuse/search-service.cjs");
 const { hash } = require("../component-reuse/component-reuse.cjs");
 const service = new ComponentSearchService(
-  process.env.COMPONENT_VECTOR_CACHE ||
-    path.join(os.homedir(), ".cache/plasmic/component-vectors"),
-  new ComponentEmbedding(
-    process.env.COMPONENT_MODEL_DIRECTORY || "/opt/plasmic-component-search",
-  ),
+  getVectorCacheDirectory(),
+  getSharedComponentEmbedding(),
 );
 
 export async function prepareComponentSearch() {

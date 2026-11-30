@@ -186,6 +186,9 @@ export function PublishButton(props: PublishButtonProps) {
                   await studioCtx.appCtx.api.publishDesignTemplate(
                     studioCtx.siteInfo.id,
                   );
+                  await studioCtx.versionHistory
+                    .refreshReleases()
+                    .catch(() => undefined);
                   void message.success(t("Template published"));
                 }
               } catch (error) {

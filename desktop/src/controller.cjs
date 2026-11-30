@@ -90,7 +90,19 @@ class DesktopController {
     const key = caller?.id || "default";
     let state = this.templateGates.get(key);
     if (!state) {
-      state = { listed: false, publishedIds: new Set(), openedIds: new Set(), overseasProjectIds: new Set() };
+      state = {
+        listed: false,
+        searched: false,
+        listedDevices: new Set(),
+        publishedIds: new Set(),
+        mobileTemplateIds: new Set(),
+        openedIds: new Set(),
+        inspectedIds: new Set(),
+        inspectedPages: new Set(),
+        recommendedMatches: [],
+        overseasProjectIds: new Set(),
+        mobileProjectIds: new Set(),
+      };
       this.templateGates.set(key, state);
     }
     return state;
@@ -99,7 +111,12 @@ class DesktopController {
     const gate = this.templateState();
     gate.listed = true;
     for (const entry of entries) {
-      if (entry && entry.published && entry.id) gate.publishedIds.add(entry.id);
+      if (!entry || !entry.published || !entry.id) continue;
+      gate.publishedIds.add(entry.id);
+      const device = entry.metadata?.device;
+      if (device === "mobile" || device === "responsive") {
+        gate.mobileTemplateIds.add(entry.id);
+      }
     }
     return gate;
   }
@@ -120,26 +137,117 @@ class DesktopController {
       if (importsOverseas || usesOverseas) {
         gate.overseasProjectIds.add(targetId);
       }
+      const hasMobilePageFrame = Array.isArray(item.pageFrames) && item.pageFrames.some((frame) =>
+        typeof frame?.width === "number" && frame.width > 0 && frame.width <= 500);
+      const hasMobileCanvasFrame = Array.isArray(item.canvases) && item.canvases.some((canvas) =>
+        Array.isArray(canvas?.frames) && canvas.frames.some((frame) =>
+          typeof frame?.width === "number" && frame.width > 0 && frame.width <= 500));
+      if (hasMobilePageFrame || hasMobileCanvasFrame) {
+        gate.mobileProjectIds.add(targetId);
+      }
     }
   }
   assertTemplateGate(operations, projectId) {
     const gated = operations.filter((op) => op && TEMPLATE_GATED_MUTATIONS.has(op.name));
     if (!gated.length) return;
     const gate = this.templateState();
-    if (!gate.listed && gate.openedIds.size === 0) {
+    const isMobileMutation = Boolean(projectId && gate.mobileProjectIds.has(projectId))
+      || gated.some((op) => op.name === "createComponent"
+        && /iphone|android|phone|mobile|pixel|galaxy/i.test(String(op.input?.preset || "")));
+    if (!gate.listed && gate.openedIds.size === 0 && gate.inspectedIds.size === 0) {
       throw Object.assign(
-        new Error("Check Template Center first with list_templates before creating components/pages or inserting markup (see references/template-center.md). The requested operation was not executed."),
-        { context: { code: "TEMPLATE_CHECK_REQUIRED", operationExecuted: false, recovery: [{ tool: "list_templates", arguments: {} }] } },
+        new Error("Check Template Center first with search_templates or list_templates before creating components/pages or inserting markup (see references/template-center.md). The requested operation was not executed."),
+        {
+          context: {
+            code: "TEMPLATE_CHECK_REQUIRED",
+            operationExecuted: false,
+            recovery: [
+              { tool: "search_templates", arguments: { query: "<page or section scenario>", device: isMobileMutation ? "mobile" : "desktop" } },
+              { tool: "list_templates", arguments: {} },
+            ],
+          },
+        },
+      );
+    }
+    if (
+      isMobileMutation &&
+      gate.mobileTemplateIds.size > 0 &&
+      !gate.listedDevices.has("mobile") &&
+      !gate.listedDevices.has("responsive") &&
+      ![...gate.mobileTemplateIds].some((id) => gate.inspectedIds.has(id) || gate.openedIds.has(id))
+    ) {
+      throw Object.assign(
+        new Error("Search or inspect published mobile/responsive Template Center templates before creating mobile pages or inserting markup. The requested operation was not executed."),
+        {
+          context: {
+            code: "MOBILE_TEMPLATE_CHECK_REQUIRED",
+            operationExecuted: false,
+            recovery: [{ tool: "search_templates", arguments: { query: "<mobile page scenario>", device: "mobile" } }],
+          },
+        },
+      );
+    }
+    if (
+      gate.recommendedMatches.length > 0 &&
+      !gate.recommendedMatches.some((match) =>
+        gate.inspectedPages.has(`${match.templateId}:${match.componentUuid}`) ||
+        gate.openedIds.has(match.templateId),
+      )
+    ) {
+      const top = gate.recommendedMatches[0];
+      throw Object.assign(
+        new Error(`Inspect a matched Template Center Page/Section (e.g. "${top.name}" in ${top.templateId}) with read_template before creating components/pages or inserting markup. The requested operation was not executed.`),
+        {
+          context: {
+            code: "TEMPLATE_INSPECT_REQUIRED",
+            operationExecuted: false,
+            recovery: [{ tool: "read_template", arguments: { templateId: top.templateId, componentUuids: [top.componentUuid] } }],
+          },
+        },
       );
     }
     const insertsOverseas = gated.some((op) =>
       op.name === "insertHtml" && typeof op.input?.html === "string" && op.input.html.includes("plasmic-overseas-"));
     const createsOverseasPage = Boolean(projectId && gate.overseasProjectIds.has(projectId))
       && gated.some((op) => op.name === "createComponent" && (op.input?.type === undefined || op.input.type === "page"));
-    if ((insertsOverseas || createsOverseasPage) && gate.publishedIds.has(OVERSEAS_TEMPLATE_ID) && !gate.openedIds.has(OVERSEAS_TEMPLATE_ID)) {
+    if (
+      (insertsOverseas || createsOverseasPage) &&
+      gate.publishedIds.has(OVERSEAS_TEMPLATE_ID) &&
+      !gate.openedIds.has(OVERSEAS_TEMPLATE_ID) &&
+      !gate.inspectedIds.has(OVERSEAS_TEMPLATE_ID)
+    ) {
       throw Object.assign(
-        new Error(`Inspect the published 海外 O 端 Template Center canvas (${OVERSEAS_TEMPLATE_ID}) with open_template before creating Overseas admin pages or inserting Overseas layout components (see references/template-center.md). The requested operation was not executed.`),
-        { context: { code: "OVERSEAS_TEMPLATE_REQUIRED", operationExecuted: false, recovery: [{ tool: "open_template", arguments: { templateId: OVERSEAS_TEMPLATE_ID } }] } },
+        new Error(`Inspect the published 海外 O 端 Template Center canvas (${OVERSEAS_TEMPLATE_ID}) with read_template or open_template before creating Overseas admin pages or inserting Overseas layout components (see references/template-center.md). The requested operation was not executed.`),
+        {
+          context: {
+            code: "OVERSEAS_TEMPLATE_REQUIRED",
+            operationExecuted: false,
+            recovery: [
+              { tool: "open_template", arguments: { templateId: OVERSEAS_TEMPLATE_ID } },
+              { tool: "read_template", arguments: { templateId: OVERSEAS_TEMPLATE_ID } },
+            ],
+          },
+        },
+      );
+    }
+    const createsPage = gated.some((op) =>
+      op.name === "createComponent" && (op.input?.type === undefined || op.input.type === "page"));
+    if (
+      createsPage &&
+      gate.publishedIds.size > 0 &&
+      !gate.searched &&
+      gate.inspectedIds.size === 0 &&
+      gate.openedIds.size === 0
+    ) {
+      throw Object.assign(
+        new Error("Search Template Center with search_templates before creating a new page when published templates exist (see references/template-center.md). The requested operation was not executed."),
+        {
+          context: {
+            code: "TEMPLATE_SEARCH_REQUIRED",
+            operationExecuted: false,
+            recovery: [{ tool: "search_templates", arguments: { query: "<page scenario>", device: isMobileMutation ? "mobile" : "desktop" } }],
+          },
+        },
       );
     }
   }
@@ -296,15 +404,18 @@ class DesktopController {
       },
     );
     if (!response.ok) {
-      throw new Error(
-        "NAS request failed: HTTP " +
-          response.status +
-          (response.status === 401 ||
-          (response.status >= 300 && response.status < 400)
-            ? "; sign in to Plasmic first"
-            : response.status === 403
-              ? "; access denied"
-              : ""),
+      throw Object.assign(
+        new Error(
+          "NAS request failed: HTTP " +
+            response.status +
+            (response.status === 401 ||
+            (response.status >= 300 && response.status < 400)
+              ? "; sign in to Plasmic first"
+              : response.status === 403
+                ? "; access denied"
+                : ""),
+        ),
+        { status: response.status },
       );
     }
     return response.json();
@@ -418,6 +529,8 @@ class DesktopController {
         "list_workspaces",
         "list_projects",
         "list_templates",
+        "search_templates",
+        "read_template",
         "search_stock_images",
         "generate_image",
       ].includes(method) ||
@@ -456,7 +569,7 @@ class DesktopController {
     if (!input || typeof input !== "object" || Array.isArray(input)) {
       throw new Error("Arguments must be an object");
     }
-    if (["get_org", "list_orgs", "create_org", "create_workspace", "get_workspace", "list_workspaces", "create_project", "get_project", "list_projects", "list_templates", "rename_project", "move_project", "clone_project"].includes(method)
+    if (["get_org", "list_orgs", "create_org", "create_workspace", "get_workspace", "list_workspaces", "create_project", "get_project", "list_projects", "list_templates", "search_templates", "read_template", "rename_project", "move_project", "clone_project"].includes(method)
       && Object.hasOwn(input, "view")) {
       throw new Error("Management tools return resource identities only; view is not supported");
     }
@@ -761,7 +874,8 @@ class DesktopController {
       }
       const catalog = await this.requestStudio("/api/v1/template-center");
       const allEntries = Array.isArray(catalog?.templates) ? catalog.templates : [];
-      this.recordPublishedTemplates(allEntries);
+      const gate = this.recordPublishedTemplates(allEntries);
+      if (input.device) gate.listedDevices.add(input.device);
       const templates = allEntries
         .filter((entry) => entry && entry.published)
         .filter((entry) => {
@@ -796,6 +910,161 @@ class DesktopController {
           libraries: Array.isArray(entry.published?.libraries) ? entry.published.libraries : [],
         }));
       return { templates };
+    }
+    if (method === "search_templates") {
+      const query =
+        input.query === undefined ? undefined : resourceName(input.query);
+      const category =
+        input.category === undefined ? undefined : resourceName(input.category);
+      if (input.kind !== undefined && !["page", "section"].includes(input.kind)) {
+        throw new Error("Invalid template kind");
+      }
+      if (
+        input.device !== undefined &&
+        !["mobile", "desktop", "responsive"].includes(input.device)
+      ) {
+        throw new Error("Invalid template device");
+      }
+      if (
+        input.libraries !== undefined &&
+        (!Array.isArray(input.libraries) || input.libraries.some((lib) => typeof lib !== "string" || !lib.trim()))
+      ) {
+        throw new Error("Invalid template libraries");
+      }
+      if (
+        input.limit !== undefined &&
+        (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 30)
+      ) {
+        throw new Error("Invalid template limit");
+      }
+      const body = {
+        ...(query !== undefined ? { query } : {}),
+        ...(input.kind !== undefined ? { kind: input.kind } : {}),
+        ...(input.device !== undefined ? { device: input.device } : {}),
+        ...(category !== undefined ? { category } : {}),
+        ...(input.libraries !== undefined ? { libraries: input.libraries.map((lib) => lib.trim()) } : {}),
+        ...(input.limit !== undefined ? { limit: input.limit } : {}),
+      };
+      let result;
+      let fallback = false;
+      try {
+        result = await this.requestStudio("/api/v1/template-center/search", body, undefined, "POST");
+      } catch (error) {
+        if (
+          error?.status === 404 ||
+          error?.status === 405 ||
+          error?.status === 501 ||
+          /HTTP (404|405|501)\b/.test(String(error?.message || ""))
+        ) {
+          fallback = true;
+          result = await this.requestStudio("/api/v1/template-center");
+        } else {
+          throw error;
+        }
+      }
+      const allEntries = Array.isArray(result?.templates) ? result.templates : [];
+      const gate = this.recordPublishedTemplates(allEntries);
+      gate.searched = true;
+      if (input.device) gate.listedDevices.add(input.device);
+      const mapTemplate = (entry) => ({
+        templateId: entry.id,
+        name: entry.metadata?.name ?? null,
+        description: entry.metadata?.description ?? "",
+        kind: entry.metadata?.kind ?? null,
+        device: entry.metadata?.device ?? null,
+        category: entry.metadata?.category ?? "",
+        version: entry.published?.version ?? null,
+        publishedAt: entry.published?.publishedAt ?? null,
+        libraries: Array.isArray(entry.published?.libraries) ? entry.published.libraries : [],
+      });
+      if (fallback) {
+        const lowerQuery = query?.toLowerCase();
+        const lowerCategory = category?.toLowerCase();
+        const templates = allEntries
+          .filter((entry) => entry && entry.published)
+          .filter((entry) => {
+            const meta = entry.metadata || {};
+            if (input.kind && meta.kind !== input.kind) return false;
+            if (input.device) {
+              if (input.device === "mobile" && meta.device !== "mobile" && meta.device !== "responsive") return false;
+              if (input.device === "desktop" && meta.device !== "desktop" && meta.device !== "responsive") return false;
+              if (input.device === "responsive" && meta.device !== "responsive") return false;
+            }
+            if (lowerCategory !== undefined && String(meta.category || "").toLowerCase() !== lowerCategory) return false;
+            if (lowerQuery !== undefined) {
+              const haystack = [
+                entry.id,
+                meta.name,
+                meta.description,
+                meta.category,
+                ...(Array.isArray(entry.published?.libraries) ? entry.published.libraries : []),
+              ]
+                .filter(Boolean)
+                .join("\n")
+                .toLowerCase();
+              if (!haystack.includes(lowerQuery)) return false;
+            }
+            return true;
+          })
+          .map(mapTemplate);
+        gate.recommendedMatches = [];
+        return {
+          status: "fallback-catalog",
+          indexed: 0,
+          total: templates.length,
+          matches: [],
+          templates,
+        };
+      }
+      const matches = Array.isArray(result?.matches) ? result.matches : [];
+      gate.recommendedMatches = matches
+        .filter((match) => match && match.templateId && match.componentUuid && (!query || (Array.isArray(match.matchedBy) && match.matchedBy.length > 0) || (typeof match.similarity === "number" && match.similarity >= 0.65)))
+        .slice(0, 5);
+      return {
+        status: result?.status ?? "completed",
+        indexed: result?.indexed ?? matches.length,
+        total: result?.total ?? matches.length,
+        matches,
+        ...(Array.isArray(result?.fallbackMatches) && result.fallbackMatches.length ? { fallbackMatches: result.fallbackMatches } : {}),
+        templates: allEntries
+          .filter((entry) => entry && entry.published)
+          .map(mapTemplate),
+      };
+    }
+    if (method === "read_template") {
+      const { templateId } = input;
+      validateResourceId(templateId, "templateId");
+      const validateList = (value, label) => {
+        if (value === undefined) return undefined;
+        if (!Array.isArray(value) || value.length === 0 || value.length > 10 || value.some((v) => typeof v !== "string" || !v.trim())) {
+          throw new Error("Invalid " + label);
+        }
+        return value.map((v) => v.trim());
+      };
+      const componentUuids = validateList(input.componentUuids, "componentUuids");
+      const names = validateList(input.names, "names");
+      const url = new URL("/api/v1/template-center/" + templateId + "/reference", this.config.studioOrigin);
+      if (componentUuids) url.searchParams.set("componentUuids", componentUuids.join(","));
+      if (names) url.searchParams.set("names", names.join(","));
+      const reference = await this.requestStudio(url.pathname + url.search);
+      const gate = this.templateState();
+      gate.listed = true;
+      gate.publishedIds.add(templateId);
+      if (reference?.device === "mobile" || reference?.device === "responsive") {
+        gate.mobileTemplateIds.add(templateId);
+      }
+      if (componentUuids || names) {
+        gate.inspectedIds.add(templateId);
+        for (const item of [...(reference?.pages || []), ...(reference?.sections || [])]) {
+          if (item && typeof item.uuid === "string" && item.uuid) {
+            gate.inspectedPages.add(`${templateId}:${item.uuid}`);
+          }
+        }
+        for (const uuid of componentUuids || []) {
+          gate.inspectedPages.add(`${templateId}:${uuid}`);
+        }
+      }
+      return reference;
     }
     if (method === "open_template") {
       const { templateId } = input;
