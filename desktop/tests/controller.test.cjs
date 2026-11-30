@@ -795,6 +795,68 @@ test("multi-page template gate enforces per-page inspection, canvas mobile detec
   await controller.dispatch("execute", { name: "createComponent", input: { name: "CustomMobile", type: "page", preset: "iPhone 14 & 15 Pro" } }, weakCaller);
 });
 
+test("cross-device search_templates calls isolate recommended matches per target device", async (t) => {
+  const origin = "https://studio.example";
+  const overseasId = "pDf4kvKBxRRLAHnjbGRwGu";
+  const mobileTemplateId = "41BhAspXGVYUH1MVpybnow";
+  const controller = new DesktopController(() => studioFixture({
+    isDestroyed: () => false,
+    webContents: { getURL: () => origin + "/projects/dual", send: () => {} },
+  }), { studioOrigin: origin });
+  t.after(() => controller.close());
+  controller.state = async () => ({
+    ready: true,
+    projectId: "dual",
+    url: origin + "/projects/dual",
+    editorContext: { projectId: "dual", mode: "edit", canEdit: true },
+  });
+  const templates = [
+    {
+      id: overseasId,
+      metadata: { name: "海外 O 端", description: "Admin", kind: "page", device: "desktop", category: "后台管理" },
+      published: { version: "4.0.1", publishedAt: "2026-11-20T00:00:00Z", libraries: ["@shiguang-lab/plasmic-overseas"] },
+    },
+    {
+      id: mobileTemplateId,
+      metadata: { name: "Material UI", description: "Mobile", kind: "page", device: "mobile", category: "移动端" },
+      published: { version: "2.1.1", publishedAt: "2026-11-30T00:00:00Z", libraries: ["@shiguang-lab/plasmic-material-ui"] },
+    },
+  ];
+  controller.requestStudio = async (path, body) => {
+    if (path === "/api/v1/template-center/search") {
+      const match = body?.device === "mobile"
+        ? { templateId: mobileTemplateId, componentUuid: "loan-uuid", name: "信贷-首页", kind: "page", device: "mobile", matchedBy: ["keyword"], similarity: 0.85 }
+        : { templateId: overseasId, componentUuid: "list-uuid", name: "资源查询列表", kind: "page", device: "desktop", matchedBy: ["keyword"], similarity: 0.85 };
+      return { status: "completed", indexed: 2, total: 2, matches: [match], templates };
+    }
+    if (path.startsWith(`/api/v1/template-center/${mobileTemplateId}/reference`)) {
+      return {
+        templateId: mobileTemplateId,
+        version: "2.1.1",
+        device: "mobile",
+        pages: [{ uuid: "loan-uuid", name: "信贷-首页", baseVariantTplTree: "<div/>" }],
+        sections: [],
+      };
+    }
+    throw new Error("Unexpected path: " + path);
+  };
+  controller.editor = async () => ({ ok: true });
+
+  const caller = { id: "dual-caller" };
+  await controller.dispatch("search_templates", { query: "信贷首页", device: "mobile" }, caller);
+  await controller.dispatch("read_template", { templateId: mobileTemplateId, componentUuids: ["loan-uuid"] }, caller);
+
+  // An intervening desktop search must not overwrite the satisfied mobile bucket.
+  await controller.dispatch("search_templates", { query: "列表", device: "desktop" }, caller);
+  await controller.dispatch("execute", { name: "createComponent", input: { name: "MobileLoan", type: "page", preset: "iPhone 14 & 15 Pro" } }, caller);
+
+  // Desktop page creation still enforces reading the uninspected desktop match.
+  await assert.rejects(
+    controller.dispatch("execute", { name: "createComponent", input: { name: "DesktopList", type: "page" } }, caller),
+    (err) => err.context?.code === "TEMPLATE_INSPECT_REQUIRED" && err.context?.recovery?.[0]?.arguments?.componentUuids?.[0] === "list-uuid",
+  );
+});
+
 test("reference navigation checks editor context after a queued Preview transition", async (t) => {
   const win = { isDestroyed: () => false, webContents: { getURL: () => "https://studio.example/projects/p" } };
   const controller = new DesktopController(() => studioFixture(win), { studioOrigin: "https://studio.example" });

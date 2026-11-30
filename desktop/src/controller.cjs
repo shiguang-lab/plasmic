@@ -99,7 +99,13 @@ class DesktopController {
         openedIds: new Set(),
         inspectedIds: new Set(),
         inspectedPages: new Set(),
-        recommendedMatches: [],
+        recommendedMatchesByDevice: {
+          mobile: [],
+          desktop: [],
+          responsive: [],
+          all: [],
+        },
+        lastRecommendedDevice: null,
         overseasProjectIds: new Set(),
         mobileProjectIds: new Set(),
       };
@@ -187,14 +193,23 @@ class DesktopController {
         },
       );
     }
+    const targetDevice = isMobileMutation ? "mobile" : "desktop";
+    const bucketMatches = gate.recommendedMatchesByDevice?.[targetDevice] || [];
+    const responsiveMatches = gate.recommendedMatchesByDevice?.responsive || [];
+    const deviceScopedMatches = bucketMatches.length ? bucketMatches : responsiveMatches;
+    const activeRecommended = deviceScopedMatches.length
+      ? deviceScopedMatches
+      : (gate.lastRecommendedDevice
+          ? gate.recommendedMatchesByDevice?.[gate.lastRecommendedDevice] || []
+          : []);
     if (
-      gate.recommendedMatches.length > 0 &&
-      !gate.recommendedMatches.some((match) =>
+      activeRecommended.length > 0 &&
+      !activeRecommended.some((match) =>
         gate.inspectedPages.has(`${match.templateId}:${match.componentUuid}`) ||
         gate.openedIds.has(match.templateId),
       )
     ) {
-      const top = gate.recommendedMatches[0];
+      const top = activeRecommended[0];
       throw Object.assign(
         new Error(`Inspect a matched Template Center Page/Section (e.g. "${top.name}" in ${top.templateId}) with read_template before creating components/pages or inserting markup. The requested operation was not executed.`),
         {
@@ -1007,7 +1022,8 @@ class DesktopController {
             return true;
           })
           .map(mapTemplate);
-        gate.recommendedMatches = [];
+        const deviceBucket = input.device || "all";
+        gate.recommendedMatchesByDevice[deviceBucket] = [];
         return {
           status: "fallback-catalog",
           indexed: 0,
@@ -1017,9 +1033,16 @@ class DesktopController {
         };
       }
       const matches = Array.isArray(result?.matches) ? result.matches : [];
-      gate.recommendedMatches = matches
+      const recommended = matches
         .filter((match) => match && match.templateId && match.componentUuid && (!query || (Array.isArray(match.matchedBy) && match.matchedBy.length > 0) || (typeof match.similarity === "number" && match.similarity >= 0.65)))
         .slice(0, 5);
+      const deviceBucket = input.device || recommended[0]?.device || "all";
+      gate.recommendedMatchesByDevice[deviceBucket] = recommended;
+      if (recommended.length > 0) {
+        gate.lastRecommendedDevice = deviceBucket;
+      } else if (gate.lastRecommendedDevice === deviceBucket) {
+        gate.lastRecommendedDevice = null;
+      }
       return {
         status: result?.status ?? "completed",
         indexed: result?.indexed ?? matches.length,

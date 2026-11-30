@@ -1,0 +1,7 @@
+{
+  "en": "- Isolated per-page Template Center indexing from multi-domain project descriptions when pages already carry their own `pageMeta.description`, preventing unrelated topic matches during broad searches.\n- Scoped Desktop MCP `search_templates` inspection gates per target device (`mobile` vs `desktop`) so cross-device template lookups do not overwrite already satisfied inspections on the active platform.",
+  "zh-CN": "- 隔离多主题模板库的项目级简介与单页索引：对于已填写独立 `pageMeta.description` 的页面，不再混入整库简介中的其他业务词，消除跨领域宽泛检索的干扰召回。\n- 按目标端（移动端 / 桌面端）隔离 Desktop MCP 的 `search_templates` 门禁推荐状态，避免跨端穿插检索覆盖当前端已完成的模板检查。",
+  "zh-TW": "- 隔離多主題範本庫的專案級簡介與單頁索引：對於已填寫獨立 `pageMeta.description` 的頁面，不再混入整庫簡介中的其他業務詞，消除跨領域寬泛檢索的干擾召回。\n- 依目標端（行動端／桌面端）隔離 Desktop MCP 的 `search_templates` 閘道推薦狀態，避免跨端穿插檢索覆蓋當前端已完成的範本檢查。",
+  "ja": "- 独自の `pageMeta.description` を持つテンプレートページについて、複数ドメインを含むプロジェクト全体の概要文を単一ページ索引へ混ぜないよう分離し、幅広い検索での無関係なヒットを抑えました。\n- Desktop MCP の `search_templates` 検査ゲートを対象デバイス別（モバイル / デスクトップ）に分離し、別デバイスの参照検索で現在のプラットフォームの検証済み状態が上書きされないようにしました。",
+  "ko": "- 자체 `pageMeta.description`이 있는 템플릿 페이지는 여러 도메인이 섞인 프로젝트 수준 설명을 개별 페이지 색인에 포함하지 않도록 격리하여 포괄 검색 시 관련 없는 도메인 매칭을 방지했습니다.\n- Desktop MCP의 `search_templates` 검사 게이트를 대상 디바이스(`mobile` / `desktop`)별로 분리하여 교차 디바이스 검색 시 현재 플랫폼의 완료된 템플릿 확인 상태가 덮어쓰이지 않도록 했습니다."
+}

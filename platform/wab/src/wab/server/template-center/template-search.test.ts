@@ -563,4 +563,86 @@ describe("TemplateSearchService", () => {
       service.close();
     }
   });
+
+  it("does not leak multi-domain project description into pages that have their own description", async () => {
+    const dir = await makeTempDir();
+    const site = createSite();
+    const tplMgr = new TplMgr({ site });
+    const loanPage = tplMgr.addComponent({
+      type: ComponentType.Page,
+      name: "信贷-借款试算",
+      pageMeta: {
+        path: "/calculator",
+        description: "移动端借款试算与分期计算器页，包含额度滑块与3/6/12期分期切换。",
+      },
+    });
+    const bankPage = tplMgr.addComponent({
+      type: ComponentType.Page,
+      name: "金融-轻盈·交易回单",
+      pageMeta: {
+        path: "/finance/receipt",
+        description: "移动端银行转账交易回单详情页，展示收款人与付款方式明细。",
+      },
+    });
+    const blankPage = tplMgr.addComponent({
+      type: ComponentType.Page,
+      name: "未命名概览页",
+      pageMeta: {
+        path: "/overview",
+        description: "",
+      },
+    });
+    for (const arena of site.pageArenas) {
+      for (const frame of getArenaFrames(arena)) {
+        frame.width = 390;
+        frame.height = 844;
+      }
+    }
+
+    const record: any = {
+      projectId: "multi-domain-mui",
+      metadata: {
+        name: "Material UI",
+        description: "综合模板库，涵盖消费信贷借款试算以及数字银行钱包转账、交易回单与预算分析。",
+        kind: "page",
+        device: "mobile",
+        category: "移动端",
+        thumbnailUrl: "",
+      },
+      published: {
+        version: "2.1.1",
+        publishedAt: "2026-11-30T00:00:00Z",
+        previewUrl: "",
+        libraries: ["material-ui"],
+      },
+    };
+
+    const docs = extractTemplateDocuments(record, "2.1.1", site, (t) => t);
+    const loanDoc = docs.find((d) => d.componentUuid === loanPage.uuid)!;
+    const bankDoc = docs.find((d) => d.componentUuid === bankPage.uuid)!;
+    const blankDoc = docs.find((d) => d.componentUuid === blankPage.uuid)!;
+
+    expect(loanDoc.pieces[0].text).not.toContain("银行钱包转账");
+    expect(loanDoc.termCounts.get("转账")).toBeUndefined();
+    expect(loanDoc.termCounts.get("回单")).toBeUndefined();
+    expect(bankDoc.pieces[0].text).toContain("交易回单");
+    // Pages lacking their own description still fall back to project-level metadata.description.
+    expect(blankDoc.pieces[0].text).toContain("数字银行钱包");
+
+    const service = new TemplateSearchService(dir, null, {
+      listPublished: async () => [record],
+      loadSite: async () => ({ record, version: "2.1.1", site }),
+    });
+    try {
+      const bankSearch = await service.search({} as any, {
+        query: "银行 转账 交易回单",
+        device: "mobile",
+      });
+      const uuids = bankSearch.matches.map((m) => m.componentUuid);
+      expect(uuids[0]).toBe(bankPage.uuid);
+      expect(uuids).not.toContain(loanPage.uuid);
+    } finally {
+      service.close();
+    }
+  });
 });

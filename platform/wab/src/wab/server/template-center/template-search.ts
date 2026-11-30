@@ -404,7 +404,9 @@ export function extractTemplateDocuments(
 
     const overviewSection = [
       record.metadata.name,
-      record.metadata.description,
+      // Only fall back to project-level metadata description when the page/section lacks its own;
+      // embedding a multi-domain library summary into every page leaks unrelated keywords and vectors.
+      description ? "" : record.metadata.description,
       record.metadata.category,
       component.name,
       description,
