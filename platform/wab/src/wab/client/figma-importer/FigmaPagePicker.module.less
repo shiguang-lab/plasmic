@@ -1,0 +1,128 @@
+.modal {
+  :global(.ant-modal-header) {
+    margin-bottom: 6px;
+  }
+
+  :global(.ant-modal-footer) {
+    margin-top: 16px;
+  }
+}
+
+.description {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ant-color-text-secondary, #70778b);
+}
+
+.searchWrap {
+  margin-bottom: 10px;
+}
+
+.listHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--ant-color-border-secondary, #e6e8ef);
+  background: var(--ant-color-fill-alter, rgba(0, 0, 0, 0.02));
+
+  :global(.ant-checkbox-wrapper) {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ant-color-text, #252a38);
+  }
+
+  :global(.ant-checkbox + span) {
+    padding-inline: 10px 0;
+  }
+}
+
+.countBadge {
+  font-size: 12px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  color: var(--ant-color-text-secondary, #70778b);
+}
+
+.listSurface {
+  border: 1px solid var(--ant-color-border-secondary, #e6e8ef);
+  border-radius: var(--ant-border-radius, 8px);
+  background: var(--ant-color-bg-container, #ffffff);
+  overflow: hidden;
+}
+
+.listScroll {
+  max-height: min(340px, calc(100vh - 280px));
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+}
+
+.pageRow {
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+  margin-inline-start: 0 !important;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--ant-color-border-secondary, #e6e8ef);
+  background: transparent;
+  color: var(--ant-color-text, #252a38);
+  transition: background-color 140ms ease;
+  cursor: pointer;
+
+  &:last-child {
+    border-bottom: none;
+  }
+
+  &:hover {
+    background: var(--ant-color-fill-tertiary, rgba(0, 0, 0, 0.04));
+  }
+
+  :global(.ant-checkbox) {
+    align-self: flex-start;
+    margin-top: 2px;
+    flex-shrink: 0;
+  }
+
+  :global(.ant-checkbox + span) {
+    flex: 1;
+    min-width: 0;
+    padding-inline: 10px 0;
+    font-size: 13px;
+    line-height: 20px;
+    word-break: break-word;
+  }
+}
+
+.pageRowSelected {
+  background: var(--ant-color-fill-quaternary, rgba(0, 0, 0, 0.02));
+
+  &:hover {
+    background: var(--ant-color-fill-tertiary, rgba(0, 0, 0, 0.04));
+  }
+
+  .pageName {
+    font-weight: 500;
+  }
+}
+
+.pageName {
+  display: block;
+}
+
+.emptyState {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ant-color-text-secondary, #70778b);
+}
+
+.footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

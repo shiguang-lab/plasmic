@@ -1,3 +1,19 @@
+.labelContent {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+}
+
+.title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .tooltipVariantsContainer {
   border-top: 1px solid rgba(255, 255, 255, 0.2);
   margin-top: 5px;

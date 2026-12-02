@@ -172,3 +172,45 @@ it("handles worker startup errors and releases its resources", async () => {
   expect(mocks.insert).not.toHaveBeenCalled();
   expect(mocks.terminate).toHaveBeenCalledOnce();
 });
+
+it("bootstraps cross-origin pen-file workers through a same-origin blob and revokes it", async () => {
+  const createObjectURL = vi.fn(() => "blob:http://localhost/pen-worker");
+  const revokeObjectURL = vi.fn();
+  const BaseURL = URL;
+  vi.stubGlobal(
+    "URL",
+    class extends BaseURL {
+      static createObjectURL = createObjectURL;
+      static revokeObjectURL = revokeObjectURL;
+      constructor(input: string | URL, base?: string | URL) {
+        super(
+          input,
+          typeof input === "string" && input.endsWith(".worker.ts")
+            ? "https://studio.example/"
+            : base,
+        );
+      }
+    },
+  );
+  const workerCalls: unknown[][] = [];
+  vi.stubGlobal(
+    "Worker",
+    class {
+      onerror?: (event: unknown) => void;
+      onmessageerror?: () => void;
+      terminate = mocks.terminate;
+      constructor(...args: unknown[]) {
+        workerCalls.push(args);
+        mocks.worker = this;
+      }
+    },
+  );
+  await importPenFile(ctx);
+  expect(mocks.error).not.toHaveBeenCalled();
+  expect(workerCalls).toEqual([
+    ["blob:http://localhost/pen-worker", { type: "classic" }],
+  ]);
+  expect(revokeObjectURL).toHaveBeenCalledWith(
+    "blob:http://localhost/pen-worker",
+  );
+});

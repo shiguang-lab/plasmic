@@ -211,3 +211,31 @@ it("retains the header while its frame and pinned variant are removed, then read
   expect(inputs.getSnapshot()?.frameName).toContain("Restored");
   expect(publish).toHaveBeenCalledOnce();
 });
+
+it("shows ellipsis truncation on the title span and still triggers tooltip when only the title span overflows", async () => {
+  const { ctx, frame, arena } = setup();
+  const offsetSpy = vi
+    .spyOn(HTMLElement.prototype, "offsetWidth", "get")
+    .mockImplementation(function (this: HTMLElement) {
+      return this.tagName === "SPAN" ? 80 : 120;
+    });
+  const scrollSpy = vi
+    .spyOn(HTMLElement.prototype, "scrollWidth", "get")
+    .mockImplementation(function (this: HTMLElement) {
+      return this.tagName === "SPAN" ? 240 : 120;
+    });
+  try {
+    render(<CanvasHeader studioCtx={ctx} arena={arena} frame={frame} />);
+    const titleEl = screen.getByText("Customers");
+    expect(titleEl.className).toContain("title");
+    fireEvent.mouseEnter(
+      ensure(titleEl.parentElement, "Label content wrapper"),
+    );
+    expect((await screen.findByRole("tooltip")).textContent).toContain(
+      "Customers",
+    );
+  } finally {
+    offsetSpy.mockRestore();
+    scrollSpy.mockRestore();
+  }
+});

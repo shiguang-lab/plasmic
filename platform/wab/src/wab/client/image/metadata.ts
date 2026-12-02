@@ -21,7 +21,10 @@ export async function getImageSize(
         width: naturalWidth ?? width,
       });
     };
-    image.onerror = (err) => reject(err);
+    image.onerror = (err) => {
+      URL.revokeObjectURL(objectUrl);
+      reject(err);
+    };
     image.src = objectUrl;
   });
 }

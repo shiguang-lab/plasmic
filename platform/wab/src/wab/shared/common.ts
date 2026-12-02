@@ -1001,22 +1001,20 @@ export function checkUnique<T, K = T>(xs: T[], key: (x: T) => K = identity) {
   return deduped;
 }
 
-/**
- * Given a collection of names and a proposed new name, returns either the new
- * name if it's already unique among the collection, or increments the last
- * number in the name (appending one if doesn't exist), incrementing from 1
- * until it finds a unique name
- */
-export function uniqueName(
-  existingNames: string[],
+export function uniqueNameFromSet(
+  existingNormalized: Set<string>,
   base: string,
   {
     separator = " ",
     normalize = identity,
-  }: { separator?: string; normalize?: (x: string) => string } = {},
+    nextSuffixCache,
+  }: {
+    separator?: string;
+    normalize?: (x: string) => string;
+    nextSuffixCache?: Map<string, number>;
+  } = {},
 ) {
-  const existing = new Set(existingNames.map(normalize));
-  if (!existing.has(normalize(base))) {
+  if (!existingNormalized.has(normalize(base))) {
     return base;
   }
   let attempt = base;
@@ -1039,13 +1037,38 @@ export function uniqueName(
     }
   }
 
+  const cacheKey = `${base}\0${num}`;
+  const cachedNum = nextSuffixCache?.get(cacheKey);
+  if (cachedNum !== undefined && cachedNum > num) {
+    num = cachedNum;
+  }
+
   while (
-    existing.has(normalize(attempt)) ||
-    (num === 2 && existing.has(normalize(`${attempt}${separator}1`)))
+    existingNormalized.has(normalize(attempt)) ||
+    (num === 2 && existingNormalized.has(normalize(`${attempt}${separator}1`)))
   ) {
     attempt = `${base}${separator}${num++}`;
   }
+  nextSuffixCache?.set(cacheKey, num);
   return attempt;
+}
+
+/**
+ * Given a collection of names and a proposed new name, returns either the new
+ * name if it's already unique among the collection, or increments the last
+ * number in the name (appending one if doesn't exist), incrementing from 1
+ * until it finds a unique name
+ */
+export function uniqueName(
+  existingNames: string[],
+  base: string,
+  {
+    separator = " ",
+    normalize = identity,
+  }: { separator?: string; normalize?: (x: string) => string } = {},
+) {
+  const existing = new Set(existingNames.map(normalize));
+  return uniqueNameFromSet(existing, base, { separator, normalize });
 }
 
 export const xInvert = <K, V>(map: Map<K, V>) =>

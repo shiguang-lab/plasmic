@@ -7267,8 +7267,8 @@ export class StudioCtx extends WithDbCtx {
             modifiedComponentIids,
           }),
           "Saving project revision timed out",
-          // Two-minute timeout
-          120 * 1000,
+          // Five-minute timeout matching Nginx proxy_read_timeout / proxy_send_timeout
+          300 * 1000,
         );
         this.runNativeSaveCommand(() => {
         this.dbCtx().revisionNum++;

@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   pick: vi.fn(),
   uploadImages: vi.fn(),
   uploadVectors: vi.fn(),
+  createUploadCache: vi.fn(),
   denormalize: vi.fn(),
   insert: vi.fn(),
   error: vi.fn(),
@@ -18,14 +19,15 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/wab/client/figma", () => ({
   denormalizeFigmaData: mocks.denormalize,
-  insertFigmaData: mocks.insert,
+  insertFigmaPages: mocks.insert,
 }));
 vi.mock("@/wab/client/figma-importer/assets", () => ({
+  createFigmaUploadCache: mocks.createUploadCache,
   uploadFigmaImages: mocks.uploadImages,
   uploadNodeImages: mocks.uploadVectors,
 }));
 vi.mock("@/wab/client/figma-importer/FigmaPagePicker", () => ({
-  pickFigmaPage: mocks.pick,
+  pickFigmaPages: mocks.pick,
 }));
 vi.mock("@/wab/client/i18n", () => ({ getUiLocale: () => "en" }));
 vi.mock("antd", () => ({
@@ -81,9 +83,13 @@ beforeEach(() => {
     nodes: [{ type: "FRAME" }],
     imagesToRename: new Map(),
   });
+  const sharedCache = { tag: "shared-cache" };
+  mocks.createUploadCache.mockReturnValue(sharedCache);
   mocks.uploadImages.mockResolvedValue(new Map());
   mocks.uploadVectors.mockResolvedValue(new Map());
-  mocks.insert.mockResolvedValue({ handled: true, success: true });
+  mocks.insert.mockImplementation(async (_ctx, pages) =>
+    pages.map((page: { pageName: string }) => page.pageName),
+  );
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -95,10 +101,14 @@ it("imports a single page without any page or component confirmation", async () 
   expect(mocks.pick).not.toHaveBeenCalled();
   expect(mocks.convert).toHaveBeenCalledWith("0:1");
   expect(mocks.insert).toHaveBeenCalledWith(
-    expect.objectContaining({ nodes: [{ type: "FRAME" }] }),
-    { studioCtx: ctx },
-    false,
-    "Desktop",
+    ctx,
+    [
+      expect.objectContaining({
+        pageName: "Desktop",
+        figmaData: expect.objectContaining({ nodes: [{ type: "FRAME" }] }),
+      }),
+    ],
+    "Design",
   );
   expect(mocks.info).toHaveBeenCalledWith({
     content: 'Imported "Desktop" page from Figma',
@@ -107,17 +117,57 @@ it("imports a single page without any page or component confirmation", async () 
   expect(mocks.release).toHaveBeenCalledOnce();
 });
 
-it("offers pages once and imports only the selected page", async () => {
+it("offers pages once and imports only the selected pages", async () => {
   const pages = [
     { id: "0:1", name: "中文页面" },
     { id: "0:2", name: "Mobile" },
+    { id: "0:3", name: "Tablet" },
   ];
   mocks.read.mockResolvedValue(pages);
-  mocks.pick.mockResolvedValue("0:2");
+  mocks.pick.mockResolvedValue(["0:2"]);
   await importFigmaFile(ctx, file());
   expect(mocks.pick).toHaveBeenCalledExactlyOnceWith(pages);
   expect(mocks.convert).toHaveBeenCalledExactlyOnceWith("0:2");
-  expect(mocks.insert.mock.calls[0][3]).toBe("Mobile");
+  expect(mocks.insert).toHaveBeenCalledWith(
+    ctx,
+    [expect.objectContaining({ pageName: "Mobile" })],
+    "Design",
+  );
+
+  vi.clearAllMocks();
+  mocks.read.mockResolvedValue(pages);
+  mocks.pick.mockResolvedValue(["0:1", "0:3"]);
+  mocks.insert.mockImplementation(async (_ctx, selected) =>
+    selected.map((page: { pageName: string }) => page.pageName),
+  );
+  await importFigmaFile(ctx, file());
+  expect(mocks.convert).toHaveBeenNthCalledWith(1, "0:1");
+  expect(mocks.convert).toHaveBeenNthCalledWith(2, "0:3");
+  expect(mocks.createUploadCache).toHaveBeenCalledOnce();
+  expect(mocks.uploadImages).toHaveBeenNthCalledWith(
+    1,
+    { n: [{}] },
+    ctx.appCtx,
+    expect.objectContaining({ tag: "shared-cache" }),
+  );
+  expect(mocks.uploadVectors).toHaveBeenNthCalledWith(
+    2,
+    [{ type: "FRAME" }],
+    ctx.appCtx,
+    expect.objectContaining({ tag: "shared-cache" }),
+  );
+  expect(mocks.insert).toHaveBeenCalledTimes(1);
+  expect(mocks.insert).toHaveBeenCalledWith(
+    ctx,
+    [
+      expect.objectContaining({ pageName: "中文页面" }),
+      expect.objectContaining({ pageName: "Tablet" }),
+    ],
+    "Design",
+  );
+  expect(mocks.info).toHaveBeenCalledWith({
+    content: "Imported 2 pages from Figma",
+  });
 });
 
 it("cancels before uploading any resource or changing the Studio model", async () => {
@@ -232,4 +282,46 @@ it("restores canvas navigation when insertion rolls back", async () => {
     value: null,
     configurable: true,
   });
+});
+
+it("bootstraps cross-origin fig-file workers through a same-origin blob and revokes it", async () => {
+  const createObjectURL = vi.fn(() => "blob:http://localhost/fig-worker");
+  const revokeObjectURL = vi.fn();
+  const BaseURL = URL;
+  vi.stubGlobal(
+    "URL",
+    class extends BaseURL {
+      static createObjectURL = createObjectURL;
+      static revokeObjectURL = revokeObjectURL;
+      constructor(input: string | URL, base?: string | URL) {
+        super(
+          input,
+          typeof input === "string" && input.endsWith(".worker.ts")
+            ? "https://studio.example/"
+            : base,
+        );
+      }
+    },
+  );
+  const workerCalls: unknown[][] = [];
+  vi.stubGlobal(
+    "Worker",
+    class {
+      onerror?: (event: unknown) => void;
+      onmessageerror?: () => void;
+      terminate = mocks.terminate;
+      constructor(...args: unknown[]) {
+        workerCalls.push(args);
+        mocks.worker = this;
+      }
+    },
+  );
+  await importFigmaFile(ctx, file());
+  expect(mocks.error).not.toHaveBeenCalled();
+  expect(workerCalls).toEqual([
+    ["blob:http://localhost/fig-worker", { type: "classic" }],
+  ]);
+  expect(revokeObjectURL).toHaveBeenCalledWith(
+    "blob:http://localhost/fig-worker",
+  );
 });

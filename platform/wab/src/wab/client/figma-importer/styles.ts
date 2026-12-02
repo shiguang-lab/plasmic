@@ -5,11 +5,15 @@ import {
   vectorNodeTypes,
 } from "@/wab/client/figma-importer/constants";
 import {
+  DefaultFrameMixin,
   DefaultShapeMixin,
+  GeometryMixin,
   LayoutMixin,
+  RGBA,
   SceneNode,
   SolidPaint,
   TextNode,
+  TextStyleRun,
 } from "@/wab/client/figma-importer/plugin-types";
 import { Style } from "@/wab/client/figma-importer/types";
 import {
@@ -43,7 +47,6 @@ import {
   applyToPoint,
   compose,
   inverse,
-  rotate,
 } from "transformation-matrix";
 
 /**
@@ -112,12 +115,30 @@ export function filterValidCodeComponentStyles(styles: CSSProperties) {
   return omit(styles, invalidCodeComponentStyles);
 }
 
+function isAutoLayoutChild(
+  node: SceneNode & LayoutMixin,
+): node is SceneNode & LayoutMixin & { parent: DefaultFrameMixin } {
+  return Boolean(
+    node.parent &&
+      isDefaultFrameMixin(node.parent) &&
+      node.parent.layoutMode !== "NONE" &&
+      node.layoutPositioning !== "ABSOLUTE",
+  );
+}
+
+function formatScalePercent(value: number, total: number) {
+  if (total === 0) {
+    return "0%";
+  }
+  const pct = Math.round(((value / total) * 100) * 1e6) / 1e6;
+  return `${pct}%`;
+}
+
 export const styleForLayoutMixinAndConstraintMixin = (
   node: SceneNode,
 ): CSSProperties => {
   const style = flattenStyles(styleForLayoutMixin(node));
-  const parent = node.parent;
-  if (parent && isDefaultFrameMixin(parent) && parent.layoutMode !== "NONE") {
+  if (isAutoLayoutChild(node)) {
     assert(
       style.position === "relative",
       "If the parent is AutoLayout, position must be relative",
@@ -126,6 +147,7 @@ export const styleForLayoutMixinAndConstraintMixin = (
     // TODO: maybe keep some constraints?
     return style;
   }
+  const parent = node.parent;
   if (
     parent &&
     parent.type !== "DOCUMENT" &&
@@ -161,14 +183,8 @@ export const styleForLayoutMixinAndConstraintMixin = (
       case "SCALE": {
         // SCALE scales the left offset and width proportionally to
         // parent container.
-        style.left =
-          parentWidth === 0
-            ? `0%`
-            : `${truncateNumber((left / parentWidth) * 100)}%`;
-        style.width =
-          parentWidth === 0
-            ? `0%`
-            : `${truncateNumber((width / parentWidth) * 100)}%`;
+        style.left = formatScalePercent(left, parentWidth);
+        style.width = formatScalePercent(width, parentWidth);
         break;
       }
       case "STRETCH": {
@@ -194,14 +210,8 @@ export const styleForLayoutMixinAndConstraintMixin = (
         break;
       }
       case "SCALE": {
-        style.top =
-          parentHeight === 0
-            ? "0%"
-            : `${truncateNumber((top / parentHeight) * 100)}%`;
-        style.height =
-          parentHeight === 0
-            ? "0%"
-            : `${truncateNumber((height / parentHeight) * 100)}%`;
+        style.top = formatScalePercent(top, parentHeight);
+        style.height = formatScalePercent(height, parentHeight);
         break;
       }
       case "STRETCH": {
@@ -266,6 +276,18 @@ export const styleForLayoutMixin = (
     height: `${Math.ceil(node.height)}px`,
     display: "block",
   };
+  if (typeof node.minWidth === "number" && node.minWidth > 0) {
+    style.minWidth = `${node.minWidth}px`;
+  }
+  if (typeof node.minHeight === "number" && node.minHeight > 0) {
+    style.minHeight = `${node.minHeight}px`;
+  }
+  if (typeof node.maxWidth === "number" && node.maxWidth > 0) {
+    style.maxWidth = `${node.maxWidth}px`;
+  }
+  if (typeof node.maxHeight === "number" && node.maxHeight > 0) {
+    style.maxHeight = `${node.maxHeight}px`;
+  }
 
   const matrix = transformToMatrix(node.relativeTransform);
 
@@ -279,14 +301,15 @@ export const styleForLayoutMixin = (
   // If the node has a parent, position it relative to that parent otherwise we
   // let Plasmic position the layer on paste
   if (node.parent) {
-    if (isDefaultFrameMixin(node.parent) && node.parent.layoutMode !== "NONE") {
+    if (isAutoLayoutChild(node)) {
+      const parentLayoutMode = node.parent.layoutMode;
       style.position = "relative";
       if (node.layoutAlign === "STRETCH") {
         // If parent is horizontal, and node.layoutAlign === STRETCH, then we want
         // its height to stretch. So we set alignSelf to stretch, and unset the
         // pixel height set above
         style.alignSelf = "stretch";
-        style[node.parent.layoutMode === "HORIZONTAL" ? "height" : "width"] =
+        style[parentLayoutMode === "HORIZONTAL" ? "height" : "width"] =
           undefined;
       }
       if (node.layoutGrow === 1) {
@@ -294,7 +317,7 @@ export const styleForLayoutMixin = (
         // want its width to grow. So we set flexGrow to 1, and unset the pixel
         // width set above
         style.flexGrow = 1;
-        style[node.parent.layoutMode === "HORIZONTAL" ? "width" : "height"] =
+        style[parentLayoutMode === "HORIZONTAL" ? "width" : "height"] =
           undefined;
       }
       if (node.layoutSizingHorizontal === "HUG") {
@@ -392,7 +415,7 @@ export const styleForBlendMixin = (node: SceneNode): Array<Style> => {
             return {
               boxShadow: `${effect.offset.x}px ${effect.offset.y}px ${
                 effect.radius
-              }px 0px ${rgbaToString(effect.color)}`,
+              }px ${effect.spread ?? 0}px ${rgbaToString(effect.color)}`,
             };
           } else if (node.type === "TEXT") {
             return {
@@ -414,7 +437,7 @@ export const styleForBlendMixin = (node: SceneNode): Array<Style> => {
             return {
               boxShadow: `inset ${effect.offset.x}px ${effect.offset.y}px ${
                 effect.radius
-              }px 0px ${rgbaToString(effect.color)}`,
+              }px ${effect.spread ?? 0}px ${rgbaToString(effect.color)}`,
             };
           } else {
             // Not easily supported on other types of DOM nodes, so leaving this
@@ -423,7 +446,7 @@ export const styleForBlendMixin = (node: SceneNode): Array<Style> => {
           }
         }
         case "LAYER_BLUR":
-          return { filter: `blur(${effect.radius})` };
+          return { filter: `blur(${effect.radius}px)` };
       }
     }),
   ];
@@ -440,40 +463,51 @@ function shouldUseBoxShadow(node: SceneNode) {
   return node.children.every(shouldUseBoxShadow);
 }
 
-export const styleForTextNode = (node: TextNode): Style => {
-  const style: Style = {
-    fontSize: `${node.fontSize}px`,
-    textAlign: (
-      {
-        CENTER: "center",
-        LEFT: undefined, // "left" is the default
-        RIGHT: "right",
-        JUSTIFIED: "justify",
-      } as const
-    )[node.textAlignHorizontal],
-    textTransform: (
+function styleForTextProps(props: TextStyleRun["style"]): CSSProperties {
+  const style: CSSProperties = {};
+  if (props.fontSize !== undefined) {
+    style.fontSize = `${props.fontSize}px`;
+  }
+  if (props.textCase !== undefined) {
+    const textTransform = (
       {
         ORIGINAL: undefined, // "none" is the default
         UPPER: "uppercase",
         LOWER: "lowercase",
         TITLE: "capitalize",
       } as const
-    )[node.textCase || "ORIGINAL"],
-    textDecorationLine: (
+    )[props.textCase];
+    if (textTransform) {
+      style.textTransform = textTransform;
+    }
+  }
+  if (props.textDecoration !== undefined) {
+    const textDecorationLine = (
       {
         NONE: undefined, // "none" is the default
         UNDERLINE: "underline",
         STRIKETHROUGH: "line-through",
       } as const
-    )[node.textDecoration || "NONE"],
-  };
+    )[props.textDecoration];
+    if (textDecorationLine) {
+      style.textDecorationLine = textDecorationLine;
+    }
+  }
 
-  if (node.fontName) {
-    style.fontFamily = node.fontName.family;
-    const normalizedFontStyle = node.fontName.style
+  if (props.fontName) {
+    if (props.fontName.family) {
+      style.fontFamily = props.fontName.family;
+    }
+    const normalizedFontStyle = (props.fontName.style ?? "")
       .split(" ")
       .join("")
       .toLocaleLowerCase();
+    if (
+      normalizedFontStyle.includes("italic") ||
+      normalizedFontStyle.includes("oblique")
+    ) {
+      style.fontStyle = "italic";
+    }
     // https://developer.mozilla.org/en-US/docs/Web/CSS/font-weight
     if (
       normalizedFontStyle.includes("thin") ||
@@ -529,32 +563,61 @@ export const styleForTextNode = (node: TextNode): Style => {
     }
   }
 
-  if (node.letterSpacing) {
-    if (node.letterSpacing.unit === "PERCENT") {
-      style.letterSpacing = `${node.letterSpacing.value / 100}em`;
+  if (props.letterSpacing) {
+    if (props.letterSpacing.unit === "PERCENT") {
+      style.letterSpacing = `${props.letterSpacing.value / 100}em`;
     } else {
-      style.letterSpacing = `${node.letterSpacing.value}px`;
+      style.letterSpacing = `${props.letterSpacing.value}px`;
     }
   }
 
-  if (node.lineHeight) {
-    switch (node.lineHeight.unit) {
+  if (props.lineHeight) {
+    switch (props.lineHeight.unit) {
       case "PERCENT":
         // Figma may incorrectly report a percent line-height of 0. This seems
         // to happen when we are trying to import while missing the font. Using
         // a line height of 0 is rare and not recommended. Here we're setting
         // the value back to 100%.
         style.lineHeight =
-          (node.lineHeight.value === 0 ? 100 : node.lineHeight.value) / 100;
+          (props.lineHeight.value === 0 ? 100 : props.lineHeight.value) / 100;
         break;
       case "PIXELS":
-        style.lineHeight = `${node.lineHeight.value}px`;
+        style.lineHeight = `${props.lineHeight.value}px`;
         break;
       case "AUTO":
         style.lineHeight = "100%";
         break;
     }
   }
+
+  const visibleSolidFills = (props.fills || []).filter(
+    (paint): paint is SolidPaint =>
+      paint.visible !== false && paint.type === "SOLID",
+  );
+  if (visibleSolidFills.length > 0) {
+    const paint = visibleSolidFills[visibleSolidFills.length - 1];
+    style.color = rgbToString(paint.color, paint.opacity);
+  }
+  return style;
+}
+
+/** Converts a mixed-style rich text run into span CSS properties. */
+export const styleForTextRun = (
+  runStyle: TextStyleRun["style"],
+): CSSProperties => styleForTextProps(runStyle);
+
+export const styleForTextNode = (node: TextNode): Style => {
+  const style: Style = {
+    textAlign: (
+      {
+        CENTER: "center",
+        LEFT: undefined, // "left" is the default
+        RIGHT: "right",
+        JUSTIFIED: "justify",
+      } as const
+    )[node.textAlignHorizontal],
+    ...styleForTextProps(node),
+  };
 
   if (node.textAutoResize === "HEIGHT") {
     style["height"] = undefined;
@@ -563,16 +626,13 @@ export const styleForTextNode = (node: TextNode): Style => {
     style["height"] = undefined;
   }
 
-  const hasOnlySolidFills = (node.fills || [])
-    .map((paint) => paint.type === "SOLID")
-    .reduce((a, b) => a && b, true);
-  if (hasOnlySolidFills) {
-    const fills = (node.fills || []) as Array<SolidPaint>;
-    if (fills.length > 0) {
-      const paint = fills[0];
-      style.color = rgbToString(paint.color, paint.opacity);
-    }
-  } else {
+  const visibleFills = (node.fills || []).filter(
+    (paint) => paint.visible !== false,
+  );
+  if (
+    visibleFills.length > 0 &&
+    visibleFills.some((paint) => paint.type !== "SOLID")
+  ) {
     const layer = mkBackgroundLayer(
       new ColorFill({ color: rgbaToString({ r: 0, g: 0, b: 0, a: 0 }) }),
     );
@@ -583,6 +643,79 @@ export const styleForTextNode = (node: TextNode): Style => {
 
   return style;
 };
+
+const applyPaintOpacity = (color: RGBA, paintOpacity = 1): RGBA => ({
+  ...color,
+  a: (color.a ?? 1) * paintOpacity,
+});
+
+function strokeBoxShadowForPaint(
+  node: SceneNode & GeometryMixin,
+  paint: SolidPaint,
+): Style | undefined {
+  const top = node.strokeTopWeight ?? node.strokeWeight ?? 0;
+  const right = node.strokeRightWeight ?? node.strokeWeight ?? 0;
+  const bottom = node.strokeBottomWeight ?? node.strokeWeight ?? 0;
+  const left = node.strokeLeftWeight ?? node.strokeWeight ?? 0;
+  if (top === 0 && right === 0 && bottom === 0 && left === 0) {
+    return;
+  }
+  const strokeColor = rgbToString(paint.color, paint.opacity);
+  if ((node.dashPattern?.length ?? 0) > 0) {
+    const borderStyle: CSSProperties = {};
+    for (const [side, weight] of [
+      ["Top", top],
+      ["Right", right],
+      ["Bottom", bottom],
+      ["Left", left],
+    ] as const) {
+      if (weight > 0) {
+        borderStyle[`border${side}Width`] = `${weight}px`;
+        borderStyle[`border${side}Style`] = "dashed";
+        borderStyle[`border${side}Color`] = strokeColor;
+      }
+    }
+    return borderStyle;
+  }
+  const uniform = top === right && right === bottom && bottom === left;
+  if (uniform) {
+    if (node.strokeAlign === "CENTER") {
+      return {
+        outlineWidth: `${top}px`,
+        outlineStyle: "solid",
+        outlineColor: strokeColor,
+        outlineOffset: `${-top / 2}px`,
+      };
+    }
+    const weight = top;
+    const outset = `0px 0px 0px ${weight}px ${strokeColor}`;
+    const inset = `inset ${outset}`;
+    return { boxShadow: node.strokeAlign === "INSIDE" ? inset : outset };
+  }
+  const directional = (
+    inset: boolean,
+    t: number,
+    r: number,
+    b: number,
+    l: number,
+  ) => {
+    const prefix = inset ? "inset " : "";
+    return [
+      t > 0 && `${prefix}0px ${inset ? t : -t}px 0px 0px ${strokeColor}`,
+      r > 0 && `${prefix}${inset ? -r : r}px 0px 0px 0px ${strokeColor}`,
+      b > 0 && `${prefix}0px ${inset ? -b : b}px 0px 0px ${strokeColor}`,
+      l > 0 && `${prefix}${inset ? l : -l}px 0px 0px 0px ${strokeColor}`,
+    ].filter(Boolean) as string[];
+  };
+  const shadows =
+    node.strokeAlign === "CENTER"
+      ? [
+          ...directional(false, top / 2, right / 2, bottom / 2, left / 2),
+          ...directional(true, top / 2, right / 2, bottom / 2, left / 2),
+        ]
+      : directional(node.strokeAlign === "INSIDE", top, right, bottom, left);
+  return shadows.length > 0 ? { boxShadow: shadows.join(", ") } : undefined;
+}
 
 const styleForGeometryMixin = (
   node: SceneNode,
@@ -605,6 +738,22 @@ const styleForGeometryMixin = (
         }
         switch (paint.type) {
           case "GRADIENT_LINEAR": {
+            const rawStops = paint.gradientStops || [];
+            if (rawStops.length === 0) {
+              return;
+            }
+            if (rawStops.length === 1) {
+              return {
+                background: mkBackgroundLayer(
+                  new ColorFill({
+                    color: rgbaToString(
+                      applyPaintOpacity(rawStops[0].color, paint.opacity),
+                    ),
+                  }),
+                ).showCss(),
+              };
+            }
+
             // Figma stores gradient start and endpoints as an affine transform
             // applied to these original points
             const matrix = inverse(transformToMatrix(paint.gradientTransform));
@@ -623,49 +772,42 @@ const styleForGeometryMixin = (
             endPoint.x *= node.width;
             endPoint.y *= node.height;
 
-            // Calculate the angle relative to the y-axis
-            let angle = Math.atan2(
-              endPoint.x - startPoint.x,
-              endPoint.y - startPoint.y,
-            );
-            if (endPoint.y > startPoint.y) {
-              angle = Math.PI - angle;
-            }
+            // CSS linear-gradient 0deg points upward (-Y in DOM coordinates).
+            const dx = endPoint.x - startPoint.x;
+            const dy = endPoint.y - startPoint.y;
+            const angle =
+              Number.isFinite(dx) && Number.isFinite(dy)
+                ? Math.atan2(dx, -dy)
+                : 0;
+            const sin = Math.sin(angle);
+            const cos = Math.cos(angle);
 
-            // Calculate the distance between the points, as well as the length of the
-            // final CSS linear-gradient and use that to determine a scale factor
-            // https://developer.mozilla.org/en-US/docs/Web/CSS/linear-gradient
-            const length = Math.sqrt(
-              Math.pow(endPoint.x - startPoint.x, 2) +
-                Math.pow(endPoint.y - startPoint.y, 2),
-            );
             const targetLength =
-              Math.abs(node.width * Math.sin(angle)) +
-              Math.abs(node.height * Math.cos(angle));
-            const scale = length / targetLength;
+              Math.abs(node.width * sin) + Math.abs(node.height * cos);
+            const hasValidLength =
+              Number.isFinite(targetLength) && targetLength > 1e-6;
+            const project = (point: { x: number; y: number }) =>
+              hasValidLength
+                ? 0.5 +
+                  ((point.x - node.width / 2) * sin -
+                    (point.y - node.height / 2) * cos) /
+                    targetLength
+                : 0;
+            const offset = hasValidLength ? project(startPoint) : 0;
+            const scale = hasValidLength ? project(endPoint) - offset : 1;
 
-            // Calculate the offset (as a percentage of the total length of the CSS
-            // linear-gradient) of the start point in Figma to the linear-gradient
-            // start point
-            const { y: start } = applyToPoint(
-              rotate(-angle, node.width / 2, node.height / 2),
-              startPoint,
-            );
-            const targetStart = node.height / 2 + targetLength / 2;
-            const offset = Math.abs(start - targetStart) / targetLength;
-
-            // Convert to degrees so it is easier to work with in code
-            const angleDEG = truncateNumber(rad2deg(angle));
-            const stops = (paint.gradientStops || []).map(
-              ({ color, position }) =>
-                new Stop(
-                  rgbaToString(color),
-                  new Dim(
-                    `${truncateNumber((position * scale + offset) * 100)}`,
-                    "%",
-                  ),
-                ),
-            );
+            const rawAngleDeg = truncateNumber(rad2deg(angle));
+            const angleDEG = Number.isFinite(rawAngleDeg) ? rawAngleDeg : 0;
+            const stops = rawStops.map(({ color, position }) => {
+              const pct = truncateNumber(
+                ((Number.isFinite(position) ? position : 0) * scale + offset) *
+                  100,
+              );
+              return new Stop(
+                rgbaToString(applyPaintOpacity(color, paint.opacity)),
+                new Dim(`${Number.isFinite(pct) ? pct : 0}`, "%"),
+              );
+            });
             return {
               background: mkBackgroundLayer(
                 new LinearGradient({
@@ -676,19 +818,36 @@ const styleForGeometryMixin = (
               ).showCss(),
             };
           }
-          case "GRADIENT_RADIAL":
+          case "GRADIENT_RADIAL": {
+            const rawStops = paint.gradientStops || [];
+            if (rawStops.length === 0) {
+              return;
+            }
+            if (rawStops.length === 1) {
+              return {
+                background: mkBackgroundLayer(
+                  new ColorFill({
+                    color: rgbaToString(
+                      applyPaintOpacity(rawStops[0].color, paint.opacity),
+                    ),
+                  }),
+                ).showCss(),
+              };
+            }
             // TODO: Calculate a more accurate radial gradient from transform
             return {
               background: mkBackgroundLayer(
                 new RadialGradient({
                   repeating: false,
-                  stops: (paint.gradientStops || []).map(
-                    ({ color, position }) =>
-                      new Stop(
-                        rgbaToString(color),
-                        new Dim(`${truncateNumber(position * 100)}`, "%"),
-                      ),
-                  ),
+                  stops: rawStops.map(({ color, position }) => {
+                    const pct = truncateNumber(
+                      (Number.isFinite(position) ? position : 0) * 100,
+                    );
+                    return new Stop(
+                      rgbaToString(applyPaintOpacity(color, paint.opacity)),
+                      new Dim(`${Number.isFinite(pct) ? pct : 0}`, "%"),
+                    );
+                  }),
                   cx: new Dim("50", "%"),
                   cy: new Dim("50", "%"),
                   rx: new Dim("50", "%"),
@@ -696,6 +855,7 @@ const styleForGeometryMixin = (
                 }),
               ).showCss(),
             };
+          }
           case "IMAGE": {
             // ImageHash can be null (https://www.figma.com/plugin-docs/api/Paint/#imagehash)
             const asset = paint.imageHash
@@ -734,14 +894,26 @@ const styleForGeometryMixin = (
                   const p1 = applyToPoint(transform, { x: 1, y: 1 });
                   // Note this is not the native size of the image, but scaled
                   // image - you can scale image while croping it in Figma.
-                  const imageWidth = node.width / (p1.x - p0.x);
-                  const imageHeight = node.height / (p1.y - p0.y);
-                  layer.position = `${Math.round(
-                    -p0.x * imageWidth,
-                  )}px ${Math.round(-p0.y * imageHeight)}px`;
-                  layer.size = `${Math.round(imageWidth)}px ${Math.round(
-                    imageHeight,
-                  )}px`;
+                  const dx = p1.x - p0.x;
+                  const dy = p1.y - p0.y;
+                  if (
+                    !Number.isFinite(dx) ||
+                    !Number.isFinite(dy) ||
+                    Math.abs(dx) <= 1e-6 ||
+                    Math.abs(dy) <= 1e-6
+                  ) {
+                    layer.position = "center center";
+                    layer.size = "cover";
+                  } else {
+                    const imageWidth = node.width / dx;
+                    const imageHeight = node.height / dy;
+                    layer.position = `${Math.round(
+                      -p0.x * imageWidth,
+                    )}px ${Math.round(-p0.y * imageHeight)}px`;
+                    layer.size = `${Math.round(imageWidth)}px ${Math.round(
+                      imageHeight,
+                    )}px`;
+                  }
                 }
                 break;
               case "TILE":
@@ -787,23 +959,10 @@ const styleForGeometryMixin = (
       if (!paint.visible) {
         return;
       }
-      if (paint.type === "SOLID" && node.strokeWeight) {
-        const boxShadow = `0px 0px 0px ${
-          node.strokeAlign === "CENTER"
-            ? node.strokeWeight / 2
-            : node.strokeWeight
-        }px ${rgbToString(paint.color, paint.opacity)}`;
-        const insetBoxShadow = `inset ${boxShadow}`;
-        if (node.strokeAlign === "CENTER") {
-          return { boxShadow: [boxShadow, insetBoxShadow].join(", ") };
-        } else if (node.strokeAlign === "INSIDE") {
-          return { boxShadow: insetBoxShadow };
-        } else {
-          return { boxShadow };
-        }
-      } else {
-        return;
+      if (paint.type === "SOLID") {
+        return strokeBoxShadowForPaint(node, paint);
       }
+      return;
     }),
   ];
 };
@@ -826,14 +985,19 @@ export const styleForRectangleCornerMixin = (node: SceneNode): Style => {
   if (!("topLeftRadius" in node)) {
     return {};
   }
+  const hasBaseRadius =
+    "cornerRadius" in node && (node.cornerRadius ?? 0) > 0;
   const style: Style = {};
-  node.topLeftRadius && (style.borderTopLeftRadius = `${node.topLeftRadius}px`);
-  node.topRightRadius &&
-    (style.borderTopRightRadius = `${node.topRightRadius}px`);
-  node.bottomLeftRadius &&
-    (style.borderBottomLeftRadius = `${node.bottomLeftRadius}px`);
-  node.bottomRightRadius &&
-    (style.borderBottomRightRadius = `${node.bottomRightRadius}px`);
+  for (const [prop, value] of [
+    ["borderTopLeftRadius", node.topLeftRadius],
+    ["borderTopRightRadius", node.topRightRadius],
+    ["borderBottomLeftRadius", node.bottomLeftRadius],
+    ["borderBottomRightRadius", node.bottomRightRadius],
+  ] as const) {
+    if (value !== undefined && (value > 0 || hasBaseRadius)) {
+      style[prop] = `${value}px`;
+    }
+  }
   return style;
 };
 

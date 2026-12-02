@@ -108,6 +108,27 @@ it("inserts editable layers into the Studio model, survives save/reopen, and is 
   }
 });
 
+it("inserts multiple selected pages as separate frames in the arena", async () => {
+  const studioCtx = await setup();
+  await studioCtx.changeUnsafe(() => studioCtx.switchToArena(null));
+  try {
+    expect(
+      await insertFigmaData(data(), { studioCtx }, false, "Desktop", true),
+    ).toEqual({ handled: true, success: true });
+    expect(
+      await insertFigmaData(data(), { studioCtx }, false, "Mobile", true),
+    ).toEqual({ handled: true, success: true });
+    expect(
+      getArenaFrames(studioCtx.currentArena).map((frame) => frame.name),
+    ).toEqual(["Desktop", "Mobile"]);
+  } finally {
+    await act(async () => {
+      studioCtx.viewportCtx?.dispose();
+      studioCtx.dispose();
+    });
+  }
+});
+
 it("rolls back an insertion with no convertible layers, leaving no empty canvas or assets", async () => {
   const studioCtx = await setup();
   const bundler = new Bundler();

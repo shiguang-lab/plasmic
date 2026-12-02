@@ -1,17 +1,22 @@
-import { denormalizeFigmaData, insertFigmaData } from "@/wab/client/figma";
-import { pickFigmaPage } from "@/wab/client/figma-importer/FigmaPagePicker";
+import { denormalizeFigmaData, insertFigmaPages } from "@/wab/client/figma";
+import { pickFigmaPages } from "@/wab/client/figma-importer/FigmaPagePicker";
 import {
+  createFigmaUploadCache,
   uploadFigmaImages,
   uploadNodeImages,
 } from "@/wab/client/figma-importer/assets";
-import type { FigFileReader } from "@/wab/client/figma-importer/fig-file";
+import type {
+  FigFileReader,
+  FigPage,
+} from "@/wab/client/figma-importer/fig-file";
 import { getUiLocale } from "@/wab/client/i18n";
 import { translate } from "@/wab/client/i18n/locales";
+import { StudioWorker } from "@/wab/client/studio-worker";
 import type { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import { notification, message } from "antd";
 import { releaseProxy, transfer, wrap } from "comlink";
 
-/** File API and a module worker are shared by Studio in browsers and Electron. */
+/** File API and a classic worker wrapper are shared by Studio in browsers and Electron. */
 export async function importFigmaFile(studioCtx: StudioCtx, file: File) {
   if (
     !studioCtx.isAtTip ||
@@ -34,11 +39,20 @@ export async function importFigmaFile(studioCtx: StudioCtx, file: File) {
   let worker: Worker | undefined;
   let release: (() => void) | undefined;
   try {
-    worker = new Worker(new URL("./fig-file.worker.ts", import.meta.url), {
-      type: "module",
-    });
+    const created = new StudioWorker(
+      new URL("./fig-file.worker.ts", import.meta.url),
+      { type: "classic" },
+    );
+    worker = created.worker;
+    release = created.release;
     const reader = wrap<FigFileReader>(worker);
-    release = () => reader[releaseProxy]();
+    release = () => {
+      try {
+        reader[releaseProxy]();
+      } finally {
+        created.release();
+      }
+    };
     // Comlink rejects remote exceptions; also reject worker loading/runtime failures.
     let rejectWorker: (error: Error) => void;
     const failure = new Promise<never>((_, reject) => {
@@ -64,13 +78,15 @@ export async function importFigmaFile(studioCtx: StudioCtx, file: File) {
       });
       return;
     }
-    const selectedId =
-      pages.length === 1 ? pages[0].id : await pickFigmaPage(pages);
-    if (selectedId === undefined) {
+    const selectedIds =
+      pages.length === 1 ? [pages[0].id] : await pickFigmaPages(pages);
+    if (!selectedIds?.length) {
       return;
     }
-    const page = pages.find((item) => item.id === selectedId);
-    if (!page) {
+    const selectedPages = selectedIds
+      .map((id) => pages.find((item) => item.id === id))
+      .filter((item): item is FigPage => !!item);
+    if (selectedPages.length === 0) {
       return;
     }
     await studioCtx.app.withSpinner(
@@ -82,18 +98,46 @@ export async function importFigmaFile(studioCtx: StudioCtx, file: File) {
         ) {
           return;
         }
-        const data = await wait(reader.convert(page.id));
-        const { nodes, imagesToRename } = denormalizeFigmaData(data);
-        if (!nodes.length) {
+        // Convert and upload all selected pages before mutating the Studio model.
+        const uploadCache = createFigmaUploadCache();
+        const prepared: {
+          page: FigPage;
+          nodes: ReturnType<typeof denormalizeFigmaData>["nodes"];
+          imagesToRename: ReturnType<
+            typeof denormalizeFigmaData
+          >["imagesToRename"];
+          uploadedImages: Awaited<ReturnType<typeof uploadFigmaImages>>;
+          nodeImages: Awaited<ReturnType<typeof uploadNodeImages>>;
+        }[] = [];
+        for (const page of selectedPages) {
+          const data = await wait(reader.convert(page.id));
+          const { nodes, imagesToRename } = denormalizeFigmaData(data);
+          if (!nodes.length) {
+            continue;
+          }
+          const [uploadedImages, nodeImages] = await Promise.all([
+            uploadFigmaImages(data, studioCtx.appCtx, uploadCache),
+            uploadNodeImages(nodes, studioCtx.appCtx, uploadCache),
+          ]);
+          prepared.push({
+            page,
+            nodes,
+            imagesToRename,
+            uploadedImages,
+            nodeImages,
+          });
+        }
+        if (prepared.length === 0) {
           notification.error({
             message: t("Could not import Figma file"),
-            description: t("The selected Figma page has no supported layers."),
+            description: t(
+              selectedPages.length > 1
+                ? "The selected Figma pages have no supported layers."
+                : "The selected Figma page has no supported layers.",
+            ),
           });
           return;
         }
-        // Do not upload assets or mutate the project until a page is selected.
-        const uploadedImages = await uploadFigmaImages(data, studioCtx.appCtx);
-        const nodeImages = await uploadNodeImages(nodes, studioCtx.appCtx);
         if (
           !studioCtx.isAtTip ||
           !studioCtx.canEditProject() ||
@@ -102,17 +146,31 @@ export async function importFigmaFile(studioCtx: StudioCtx, file: File) {
           return;
         }
         const previousArena = studioCtx.currentArena;
+        const arenaName = file.name.replace(/\.fig$/i, "").trim() || "Figma";
         try {
-          const result = await insertFigmaData(
-            { nodes, uploadedImages, nodeImages, imagesToRename },
-            { studioCtx },
-            false,
-            page.name,
+          const importedPages = await insertFigmaPages(
+            studioCtx,
+            prepared.map((item) => ({
+              pageName: item.page.name,
+              figmaData: {
+                nodes: item.nodes,
+                uploadedImages: item.uploadedImages,
+                nodeImages: item.nodeImages,
+                imagesToRename: item.imagesToRename,
+              },
+            })),
+            arenaName,
           );
-          if (result.handled && result.success) {
+          if (importedPages.length === 1) {
             void message.success({
               content: t('Imported "{page}" page from Figma', {
-                page: page.name,
+                page: importedPages[0],
+              }),
+            });
+          } else if (importedPages.length > 1) {
+            void message.success({
+              content: t("Imported {count} pages from Figma", {
+                count: importedPages.length,
               }),
             });
           }

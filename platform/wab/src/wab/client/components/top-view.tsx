@@ -1,9 +1,9 @@
+import { BrandLoading } from "@/wab/client/components/widgets/BrandLoading";
 import {
   withProvider,
 } from "@/wab/commons/components/ContextUtil";
 import { ScreenDimmer } from "@/wab/commons/components/ScreenDimmer";
 import { ensure } from "@/wab/shared/common";
-import { Spin } from "antd";
 import cx from "classnames";
 import * as React from "react";
 import { ReactNode } from "react";
@@ -13,7 +13,12 @@ import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 
 export class App {
-  readonly store = createStore(() => ({ isDragging: false, showSpinner: false }));
+  private spinnerEntries: { label?: string }[] = [];
+  readonly store = createStore(() => ({
+    isDragging: false,
+    showSpinner: false,
+    spinnerLabel: undefined as string | undefined,
+  }));
 
   setIsDragging(isDragging: boolean) {
     if (isDragging !== this.isDragging()) {
@@ -23,14 +28,26 @@ export class App {
   isDragging() {
     return this.store.getState().isDragging;
   }
-  async withSpinner<T>(task: Promise<T>): Promise<T> {
-    const wasShowingSpinner = this.store.getState().showSpinner;
-    this.store.setState({ showSpinner: true });
+  async withSpinner<T>(task: Promise<T>, label?: string): Promise<T> {
+    const entry = { label };
+    this.spinnerEntries.push(entry);
+    this.syncSpinnerState();
     try {
       return await task;
     } finally {
-      this.store.setState({ showSpinner: wasShowingSpinner });
+      const index = this.spinnerEntries.indexOf(entry);
+      if (index !== -1) {
+        this.spinnerEntries.splice(index, 1);
+      }
+      this.syncSpinnerState();
     }
+  }
+  private syncSpinnerState() {
+    const current = this.spinnerEntries[this.spinnerEntries.length - 1];
+    this.store.setState({
+      showSpinner: this.spinnerEntries.length > 0,
+      spinnerLabel: current?.label,
+    });
   }
 }
 
@@ -40,14 +57,16 @@ type AppViewProps = {
 
 export function AppView({ contents }: AppViewProps) {
   const [app] = React.useState(() => new App());
-  const { isDragging, showSpinner } = useStore(app.store);
+  const { isDragging, showSpinner, spinnerLabel } = useStore(app.store);
   return (
     <IconContext.Provider value={{ style: { transform: "translateY(16%)" } }}>
       {providesAppContext(app)(
         <div className={cx({ app: true, "app--dragging": isDragging })}>
           {contents(app)}
           {showSpinner && createPortal(
-            <ScreenDimmer><Spin size="large" /></ScreenDimmer>,
+            <ScreenDimmer>
+              <BrandLoading label={spinnerLabel} />
+            </ScreenDimmer>,
             document.body,
           )}
         </div>,

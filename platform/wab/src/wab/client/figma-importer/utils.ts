@@ -13,6 +13,7 @@ import { FigmaData } from "@/wab/client/figma-importer/types";
 import { arrayReversed, unzip } from "@/wab/shared/collections";
 import { arrayEqIgnoreOrder, ensure } from "@/wab/shared/common";
 import { getComponentDisplayName } from "@/wab/shared/core/components";
+import { codeLit } from "@/wab/shared/core/exprs";
 import { isTplVariantable, MkTplTagOpts } from "@/wab/shared/core/tpls";
 import { Component, TplNode } from "@/wab/shared/model/classes";
 import { RSH } from "@/wab/shared/RuleSetHelpers";
@@ -140,6 +141,9 @@ export function wrapInBox(
     width: `${Math.round(bbox.width)}px`,
     height: `${Math.round(bbox.height)}px`,
   });
+  if (nodes.length > 0 && nodes.every((node) => !node.visible)) {
+    vtm.ensureBaseVariantSetting(wrapper).dataCond = codeLit(false);
+  }
 
   return wrapper;
 }

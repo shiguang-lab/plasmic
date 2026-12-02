@@ -10,6 +10,7 @@ import {
   pickPenFiles,
 } from "@/wab/client/pen-importer/PenImportPicker";
 import type { PenChoice, PenReader } from "@/wab/client/pen-importer/types";
+import { StudioWorker } from "@/wab/client/studio-worker";
 import type { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import { assert } from "@/wab/shared/common";
 import { message, notification } from "antd";
@@ -32,11 +33,20 @@ export async function importPenFile(studioCtx: StudioCtx) {
   try {
     const files = await pickPenFiles();
     if (!files?.length || !editable()) {return;}
-    worker = new Worker(new URL("./pen-file.worker.ts", import.meta.url), {
-      type: "module",
-    });
+    const created = new StudioWorker(
+      new URL("./pen-file.worker.ts", import.meta.url),
+      { type: "classic" },
+    );
+    worker = created.worker;
+    release = created.release;
     const reader = wrap<PenReader>(worker);
-    release = () => reader[releaseProxy]();
+    release = () => {
+      try {
+        reader[releaseProxy]();
+      } finally {
+        created.release();
+      }
+    };
     let rejectWorker: (error: Error) => void;
     const failure = new Promise<never>((_, reject) => {
       rejectWorker = reject;

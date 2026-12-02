@@ -30,6 +30,7 @@ import {
   styleForLayoutMixinAndConstraintMixin,
   styleForRectangleCornerMixin,
   styleForTextNode,
+  styleForTextRun,
 } from "@/wab/client/figma-importer/styles";
 import {
   FigmaClipboard,
@@ -41,6 +42,7 @@ import {
   findMappedComponent,
   getLayoutParent,
   isFigmaData,
+  rgbToString,
   transformToMatrix,
   wrapInBox,
   wrapTplNodes,
@@ -49,7 +51,14 @@ import { getUiLocale } from "@/wab/client/i18n";
 import { UiText } from "@/wab/client/i18n/UiText";
 import { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import { unwrap } from "@/wab/commons/neverthrow-utils";
-import { FrameViewMode, isMixedArena } from "@/wab/shared/Arenas";
+import {
+  deriveInitFrameSettings,
+  ensureActivatedScreenVariantsForFrameByWidth,
+  FrameViewMode,
+  getArenaFrames,
+  isMixedArena,
+} from "@/wab/shared/Arenas";
+import { DEFAULT_MARGIN_FOR_NEW_FRAMES } from "@/wab/shared/canvas-constants";
 import { extractUsedFontsFromComponents } from "@/wab/shared/codegen/fonts";
 import { toVarName } from "@/wab/shared/codegen/util";
 import {
@@ -59,7 +68,7 @@ import {
   swallow,
   swallowAsync,
   tuple,
-  uniqueName,
+  uniqueNameFromSet,
   withoutNilTuples,
 } from "@/wab/shared/common";
 import {
@@ -70,13 +79,17 @@ import {
   ComponentType,
   isContextCodeComponent,
   isReusableComponent,
+  PageComponent,
 } from "@/wab/shared/core/components";
 import { codeLit } from "@/wab/shared/core/exprs";
 import { ImageAssetType } from "@/wab/shared/core/image-asset-type";
 import { mkImageAssetRef } from "@/wab/shared/core/image-assets";
+import { getPageArena } from "@/wab/shared/core/sites";
+import { mkRuleSet } from "@/wab/shared/core/styles";
 import {
   flattenTpls,
   isTplNamable,
+  isTplTag,
   isTplVariantable,
   mkTplComponentX,
   mkTplTagX,
@@ -90,11 +103,13 @@ import {
   ImageAsset,
   RawText,
   Site,
+  StyleMarker,
   TplComponent,
   TplNode,
   TplTag,
 } from "@/wab/shared/model/classes";
 import { RSH } from "@/wab/shared/RuleSetHelpers";
+import { setPageSizeType } from "@/wab/shared/sizingutils";
 import { WaitForClipError } from "@/wab/shared/UserError";
 import { VariantTplMgr } from "@/wab/shared/VariantTplMgr";
 import { notification } from "antd";
@@ -159,6 +174,7 @@ export async function insertFigmaData(
   { studioCtx, cursorClientPt, insertRelLoc }: PasteArgs,
   replaceComponentInstances: boolean,
   newArenaName?: string,
+  createNewFrame = false,
 ): Promise<PasteResult> {
   const showFigmaError = () => {
     notification.error({
@@ -170,7 +186,7 @@ export async function insertFigmaData(
     });
   };
   const vc = studioCtx.focusedViewCtx();
-  if (vc) {
+  if (vc && !createNewFrame) {
     return {
       handled: true,
       success: unwrap(
@@ -318,6 +334,144 @@ export async function insertFigmaData(
   }
 }
 
+export type FigmaPageInput = {
+  pageName: string;
+  figmaData: FigmaClipboard;
+};
+
+/**
+ * Creates one Plasmic Page component per imported Figma page and combines all
+ * imported pages into a single MixedArena overview canvas.
+ */
+export async function insertFigmaPages(
+  studioCtx: StudioCtx,
+  pages: FigmaPageInput[],
+  arenaName: string,
+): Promise<string[]> {
+  return unwrap(
+    await studioCtx.change(() => {
+      const tplMgr = studioCtx.tplMgr();
+      const targetArena = tplMgr.addArena(arenaName);
+      const insertPt = studioCtx.currentViewportMidpt();
+      const importedPages: string[] = [];
+      let rowTop = 0;
+      let nextLeft = 0;
+
+      for (const item of pages) {
+        const page = tplMgr.addComponent({
+          name: item.pageName,
+          type: ComponentType.Page,
+        }) as PageComponent;
+        const pageArena = getPageArena(studioCtx.site, page);
+        const pageFrame = pageArena ? getArenaFrames(pageArena)[0] : undefined;
+        const frame =
+          pageFrame ??
+          tplMgr.addNewMixedArenaFrame(targetArena, page.name, page, {
+            viewMode: FrameViewMode.Stretch,
+            insertPt,
+          });
+        const vtm = new VariantTplMgr(
+          [new RootComponentVariantFrame(frame)],
+          studioCtx.site,
+          tplMgr,
+          new GlobalVariantFrame(studioCtx.site, frame),
+        );
+        const maybeNode = tplNodeFromFigmaData(
+          studioCtx,
+          vtm,
+          studioCtx.site,
+          studioCtx.siteOps(),
+          item.figmaData.nodes,
+          item.figmaData.uploadedImages,
+          item.figmaData.nodeImages,
+          item.figmaData.imagesToRename,
+          false,
+        );
+        if (!maybeNode) {
+          if (frame !== pageFrame) {
+            tplMgr.removeExistingArenaFrame(targetArena, frame, {
+              pruneUnnamedComponent: false,
+            });
+          }
+          tplMgr.removeComponent(page);
+          continue;
+        }
+        page.tplTree = maybeNode;
+        trackComponentRoot(page);
+
+        let frameWidth: number | undefined;
+        let frameHeight: number | undefined;
+        if (isTplVariantable(page.tplTree)) {
+          const rsh = RSH(
+            vtm.ensureBaseVariantSetting(page.tplTree).rs,
+            page.tplTree,
+          );
+          const widthParsed = parseCssNumericNew(rsh.get("width"));
+          const heightParsed = parseCssNumericNew(rsh.get("height"));
+          if (
+            widthParsed?.units === "px" &&
+            widthParsed.num > 0 &&
+            heightParsed?.units === "px" &&
+            heightParsed.num > 0
+          ) {
+            frameWidth = Math.round(widthParsed.num);
+            frameHeight = Math.round(heightParsed.num);
+          }
+        }
+        setPageSizeType(page, "stretch");
+
+        const derived = deriveInitFrameSettings(
+          studioCtx.site,
+          targetArena,
+          page,
+        );
+        const width = frameWidth ?? derived.width ?? 1440;
+        const height = frameHeight ?? derived.height ?? 900;
+        const mixedFrame =
+          frame === pageFrame
+            ? tplMgr.addNewMixedArenaFrame(targetArena, page.name, page, {
+                viewMode: FrameViewMode.Stretch,
+                width,
+                height,
+                insertPt,
+              })
+            : frame;
+        mixedFrame.viewMode = FrameViewMode.Stretch;
+        mixedFrame.width = width;
+        mixedFrame.height = height;
+        ensureActivatedScreenVariantsForFrameByWidth(
+          studioCtx.site,
+          mixedFrame,
+        );
+        if (importedPages.length === 0) {
+          rowTop = mixedFrame.top ?? 0;
+          nextLeft =
+            (mixedFrame.left ?? 0) +
+            mixedFrame.width +
+            DEFAULT_MARGIN_FOR_NEW_FRAMES;
+        } else {
+          mixedFrame.top = rowTop;
+          mixedFrame.left = nextLeft;
+          nextLeft += mixedFrame.width + DEFAULT_MARGIN_FOR_NEW_FRAMES;
+        }
+
+        extractUsedFontsFromComponents(studioCtx.site, [page]).forEach(
+          (usage) =>
+            studioCtx.fontManager.loadFont(studioCtx, usage.fontFamily),
+        );
+        importedPages.push(page.name);
+      }
+
+      if (importedPages.length === 0) {
+        tplMgr.removeArena(targetArena);
+        return ok(importedPages);
+      }
+      studioCtx.switchToArena(targetArena);
+      return ok(importedPages);
+    }),
+  );
+}
+
 async function readFigmaClipboard(
   sc: StudioCtx,
   clipboardText: string,
@@ -421,12 +575,14 @@ export const tplNodeFromFigmaData = (
 
 function ensureUniqueNames(node: TplNode) {
   const seenNormalized = new Set<string>();
+  const nextSuffixCache = new Map<string, number>();
   for (const descendant of flattenTpls(node)) {
     if (isTplNamable(descendant) && descendant.name) {
       let name = descendant.name;
       if (seenNormalized.has(toVarName(name))) {
-        name = uniqueName([...seenNormalized], name, {
+        name = uniqueNameFromSet(seenNormalized, name, {
           normalize: toVarName,
+          nextSuffixCache,
         });
         descendant.name = name;
       }
@@ -491,10 +647,195 @@ export const denormalizeFigmaData = (
 };
 
 /**
+ * Parses numeric `viewBox` coordinates from an SVG string when present.
+ */
+function parseSvgViewBox(svgData?: string) {
+  if (!svgData) {
+    return undefined;
+  }
+  const match = svgData.match(/viewBox\s*=\s*["']([^"']+)["']/i);
+  if (!match) {
+    return undefined;
+  }
+  const parts = match[1].trim().split(/[\s,]+/).map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) {
+    return undefined;
+  }
+  return {
+    minX: parts[0],
+    minY: parts[1],
+    width: parts[2],
+    height: parts[3],
+  };
+}
+
+/**
  * Returns whether the transform has any effect, ignoring translations.
  */
 function isIdentityTransform({ a, b, c, d }: Matrix) {
   return a === 1 && b === 0 && c === 0 && d === 1;
+}
+
+function singleOpaqueSolidColor(node: SceneNode): string | undefined {
+  if (
+    !(
+      node.type === "FRAME" ||
+      node.type === "COMPONENT" ||
+      node.type === "COMPONENT_SET" ||
+      node.type === "INSTANCE" ||
+      node.type === "RECTANGLE"
+    ) ||
+    node.visible === false ||
+    ("isMask" in node && node.isMask) ||
+    "svgData" in node ||
+    (node.opacity ?? 1) !== 1 ||
+    ("blendMode" in node &&
+      node.blendMode !== "PASS_THROUGH" &&
+      node.blendMode !== "NORMAL") ||
+    !isIdentityTransform(transformToMatrix(node.relativeTransform))
+  ) {
+    return undefined;
+  }
+  if (
+    ("strokes" in node &&
+      node.strokes?.some((stroke) => stroke.visible !== false)) ||
+    ("effects" in node &&
+      node.effects?.some((effect) => effect.visible !== false))
+  ) {
+    return undefined;
+  }
+  if ("cornerRadius" in node && (node.cornerRadius ?? 0) > 0) {
+    return undefined;
+  }
+  if (
+    "topLeftRadius" in node &&
+    ((node.topLeftRadius ?? 0) > 0 ||
+      (node.topRightRadius ?? 0) > 0 ||
+      (node.bottomLeftRadius ?? 0) > 0 ||
+      (node.bottomRightRadius ?? 0) > 0)
+  ) {
+    return undefined;
+  }
+  if (!("fills" in node) || !Array.isArray(node.fills)) {
+    return undefined;
+  }
+  const visibleFills = node.fills.filter((fill) => fill.visible !== false);
+  const topFill = visibleFills[visibleFills.length - 1];
+  if (
+    !topFill ||
+    topFill.type !== "SOLID" ||
+    (topFill.opacity ?? 1) !== 1 ||
+    ("a" in topFill.color && (topFill.color.a ?? 1) !== 1)
+  ) {
+    return undefined;
+  }
+  return rgbToString(topFill.color, 1);
+}
+
+/**
+ * Prevent Chromium fractional-scale anti-aliasing seams between vertically
+ * abutting layers whose adjacent edges share the exact same opaque solid color
+ * over a contrasting container fill.
+ */
+function fixAbuttingEdgeSeams(
+  parent: SceneNode,
+  children: ReadonlyArray<SceneNode>,
+  tplChildren: ReadonlyArray<TplNode | undefined>,
+  vtm: VariantTplMgr,
+) {
+  if ("layoutMode" in parent && parent.layoutMode !== "NONE") {
+    return;
+  }
+  const parentColor = singleOpaqueSolidColor(parent);
+  for (let i = 0; i < children.length; i++) {
+    const a = children[i];
+    const tplA = tplChildren[i];
+    if (
+      !tplA ||
+      !isTplTag(tplA) ||
+      getLayoutParent(a).indexOfSibling !== -1
+    ) {
+      continue;
+    }
+    const colorA = singleOpaqueSolidColor(a);
+    if (!colorA || colorA === parentColor) {
+      continue;
+    }
+    for (let j = i + 1; j < children.length; j++) {
+      const b = children[j];
+      const tplB = tplChildren[j];
+      if (
+        !tplB ||
+        !isTplTag(tplB) ||
+        getLayoutParent(b).indexOfSibling !== -1
+      ) {
+        continue;
+      }
+      if (
+        Math.abs(a.x - b.x) >= 0.01 ||
+        Math.abs(a.width - b.width) >= 0.01 ||
+        Math.abs(a.y + a.height - b.y) >= 0.01
+      ) {
+        continue;
+      }
+      const blockedByIntermediate = children
+        .slice(i + 1, j)
+        .some(
+          (mid) =>
+            mid.visible !== false &&
+            !("isMask" in mid && mid.isMask) &&
+            mid.x < b.x + b.width - 0.01 &&
+            mid.x + mid.width > b.x + 0.01 &&
+            mid.y < b.y + 1 &&
+            mid.y + mid.height > b.y + 0.01,
+        );
+      if (blockedByIntermediate) {
+        continue;
+      }
+
+      const colorB = singleOpaqueSolidColor(b);
+      let seamMatched = colorB === colorA;
+      let clearRedundantBg = false;
+      if (
+        !seamMatched &&
+        parentColor &&
+        colorB === parentColor &&
+        b.x >= -0.01 &&
+        b.y >= -0.01 &&
+        b.x + b.width <= parent.width + 0.01 &&
+        b.y + b.height <= parent.height + 0.01 &&
+        "children" in b
+      ) {
+        const bTop = (b.children || []).find(
+          (child) =>
+            Math.abs(child.x) < 0.01 &&
+            Math.abs(child.y) < 0.01 &&
+            Math.abs(child.width - b.width) < 0.01 &&
+            child.height >= 1 &&
+            singleOpaqueSolidColor(child) === colorA,
+        );
+        if (bTop) {
+          seamMatched = true;
+          clearRedundantBg = true;
+        }
+      }
+      if (!seamMatched) {
+        continue;
+      }
+
+      if (clearRedundantBg) {
+        RSH(vtm.ensureBaseVariantSetting(tplB).rs, tplB).clear("background");
+      }
+      const rshA = RSH(vtm.ensureBaseVariantSetting(tplA).rs, tplA);
+      const existingShadow = rshA.getRaw("box-shadow");
+      const bridge = `0px 1px 0px 0px ${colorA}`;
+      rshA.set(
+        "box-shadow",
+        existingShadow ? `${existingShadow}, ${bridge}` : bridge,
+      );
+      break;
+    }
+  }
 }
 
 const getNodeToTplNode = (
@@ -541,8 +882,12 @@ const getNodeToTplNode = (
   const adjustedChildren = (
     children: ReadonlyArray<SceneNode>,
     isAutoLayoutParent = false,
+    parentNode?: SceneNode,
   ) => {
     const tplChildren = children.map(nodeToTplNode);
+    if (parentNode) {
+      fixAbuttingEdgeSeams(parentNode, children, tplChildren, vtm);
+    }
 
     const newChildren: Array<TplNode> = [];
     for (let i = 0; i < children.length; i++) {
@@ -558,6 +903,7 @@ const getNodeToTplNode = (
       let adjustedTpl = tpl;
       if (
         isAutoLayoutParent &&
+        node.layoutPositioning !== "ABSOLUTE" &&
         !isIdentityTransform(transformToMatrix(node.relativeTransform))
       ) {
         adjustedTpl = wrapInBox(vtm, [tuple(node, tpl)]);
@@ -598,12 +944,57 @@ const getNodeToTplNode = (
     // aren't encoded in the SVG itself
     const style =
       node.type === "BOOLEAN_OPERATION"
-        ? styleForLayoutMixin(node)
+        ? flattenStyles(
+            styleForBlendMixin(node),
+            styleForLayoutMixinAndConstraintMixin(node),
+          )
         : styleForDefaultFrameMixin(node, new Map([]));
+
+    const viewBox =
+      "svgData" in node && typeof node.svgData === "string"
+        ? parseSvgViewBox(node.svgData)
+        : undefined;
+    const viewBoxStyle: Style = {};
+    if (
+      viewBox &&
+      (Math.abs(viewBox.minX) > 1e-6 ||
+        Math.abs(viewBox.minY) > 1e-6 ||
+        viewBox.width > Math.max(1, node.width) + 1e-6 ||
+        viewBox.height > Math.max(1, node.height) + 1e-6)
+    ) {
+      // Keep the node's layout box and geometry origin aligned when the SVG
+      // viewBox expands to avoid clipping centered/outside strokes.
+      const marginLeft = viewBox.minX;
+      const marginTop = viewBox.minY;
+      const marginRight = node.width - (viewBox.minX + viewBox.width);
+      const marginBottom = node.height - (viewBox.minY + viewBox.height);
+      if (Math.abs(marginLeft) > 1e-6) {
+        viewBoxStyle.marginLeft = `${marginLeft}px`;
+      }
+      if (Math.abs(marginTop) > 1e-6) {
+        viewBoxStyle.marginTop = `${marginTop}px`;
+      }
+      if (Math.abs(marginRight) > 1e-6) {
+        viewBoxStyle.marginRight = `${marginRight}px`;
+      }
+      if (Math.abs(marginBottom) > 1e-6) {
+        viewBoxStyle.marginBottom = `${marginBottom}px`;
+      }
+      if (viewBox.width > node.width + 1e-6) {
+        viewBoxStyle.maxWidth = "none";
+      }
+      if (
+        style.transform &&
+        (Math.abs(marginLeft) > 1e-6 || Math.abs(marginTop) > 1e-6)
+      ) {
+        viewBoxStyle.transformOrigin = `${-marginLeft}px ${-marginTop}px`;
+      }
+    }
 
     // Set the size to the node as the size of the image
     setNodeStyle(node, tag, [
       style,
+      viewBoxStyle,
       { width: `${asset.asset.width}px`, height: `${asset.asset.height}px` },
     ]);
     return tag;
@@ -678,7 +1069,11 @@ const getNodeToTplNode = (
         const tag = mkTplTagX(
           "div",
           { name: node.name },
-          adjustedChildren(node.children || [], node.layoutMode !== "NONE"),
+          adjustedChildren(
+            node.children || [],
+            node.layoutMode !== "NONE",
+            node,
+          ),
         );
         setNodeStyle(node, tag, [styleForDefaultFrameMixin(node, imageAssets)]);
         setMaskForTag(node, tag);
@@ -725,9 +1120,24 @@ const getNodeToTplNode = (
           type: TplTagType.Text,
         });
         const variantSetting = vtm.ensureBaseVariantSetting(textTag);
+        const markers = (node.styleRuns ?? []).flatMap((run) => {
+          const runCss = styleForTextRun(run.style);
+          if (Object.keys(runCss).length === 0) {
+            return [];
+          }
+          const rs = mkRuleSet({});
+          RSH(rs, textTag).merge(runCss);
+          return [
+            new StyleMarker({
+              position: run.start,
+              length: run.length,
+              rs,
+            }),
+          ];
+        });
         variantSetting.text = new RawText({
           text: chars,
-          markers: [],
+          markers,
         });
 
         const styleForText = styleForTextNode(node);
@@ -753,6 +1163,10 @@ const getNodeToTplNode = (
           right,
           width,
           height,
+          minWidth,
+          minHeight,
+          maxWidth,
+          maxHeight,
           transform,
           transformOrigin,
           ...textStyle
@@ -768,6 +1182,10 @@ const getNodeToTplNode = (
             right,
             width,
             height,
+            minWidth,
+            minHeight,
+            maxWidth,
+            maxHeight,
             transform,
             transformOrigin,
           }).filter(([_, value]) => typeof value !== "undefined"),
@@ -775,9 +1193,6 @@ const getNodeToTplNode = (
 
         // Only set the text styles for now
         RSH(variantSetting.rs, textTag).merge(textStyle);
-        if (!node.visible) {
-          variantSetting.dataCond = codeLit(false);
-        }
 
         // If the text isn't a fixed size, or the alignment is set to top we
         // don't need to wrap it, that's how it already behaves
@@ -786,16 +1201,23 @@ const getNodeToTplNode = (
           node.textAlignVertical === "TOP"
         ) {
           RSH(variantSetting.rs, textTag).merge(layoutStyle);
+          if (!node.visible) {
+            variantSetting.dataCond = codeLit(false);
+          }
           return textTag;
         } else {
           const wrapperTag = mkTplTagX("div", { name: node.name }, [textTag]);
-          RSH(vtm.ensureBaseVariantSetting(wrapperTag).rs, wrapperTag).merge({
+          const wrapperVs = vtm.ensureBaseVariantSetting(wrapperTag);
+          RSH(wrapperVs.rs, wrapperTag).merge({
             ...layoutStyle,
             display: "flex",
             flexDirection: "column",
             justifyContent:
               node.textAlignVertical === "BOTTOM" ? "flex-end" : "center",
           });
+          if (!node.visible) {
+            wrapperVs.dataCond = codeLit(false);
+          }
           return wrapperTag;
         }
       }

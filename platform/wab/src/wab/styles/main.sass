@@ -4984,8 +4984,7 @@ $resizer_size: 8px
   line-height: 1em
 
 .CanvasFrame__Label
-  @mixin truncate-text
-  overflow: hidden
+  @include truncate-text
   min-height: 20px
   padding: 2px 0 6px
   position: absolute
@@ -5406,11 +5405,14 @@ $size-controls-width: $spacing-control-width - 2 * ($spacing-control-x-thickness
   +cover
   +dead-center
   z-index: 99999
-  background: var(--ui-hover, rgba(white, 0.5))
+  background: var(--studio-loading-layout, rgba(236, 238, 243, 0.86))
+  background: color-mix(in srgb, var(--studio-loading-layout, #eceef3) 84%, transparent)
+  backdrop-filter: blur(8px)
+  -webkit-backdrop-filter: blur(8px)
   opacity: 0
 .ScreenDimmer__Fade
   opacity: 1
-  transition: opacity 3s
+  transition: opacity 0.2s ease
 
 .top-bar-popover-dialog-overlay
   & .ant-popover-arrow

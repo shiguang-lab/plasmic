@@ -11,7 +11,7 @@ exports.animateBrandLoading = function animateBrandLoading(svg) {
     return;
   }
   const duration = Number(image.dataset.duration);
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   let animations = [];
   let generation = 0;
   let request;
@@ -37,7 +37,7 @@ exports.animateBrandLoading = function animateBrandLoading(svg) {
   };
   const start = () => {
     stop();
-    if (reducedMotion.matches) {
+    if (reducedMotion?.matches) {
       return;
     }
     const current = generation;
@@ -106,10 +106,10 @@ exports.animateBrandLoading = function animateBrandLoading(svg) {
         }
       });
   };
-  reducedMotion.addEventListener("change", start);
+  reducedMotion?.addEventListener?.("change", start);
   start();
   return () => {
     stop();
-    reducedMotion.removeEventListener("change", start);
+    reducedMotion?.removeEventListener?.("change", start);
   };
 };

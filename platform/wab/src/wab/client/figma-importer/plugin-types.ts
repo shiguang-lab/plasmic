@@ -367,9 +367,14 @@ export interface LayoutMixin {
 
   readonly width: number;
   readonly height: number;
+  minWidth?: number | null;
+  maxWidth?: number | null;
+  minHeight?: number | null;
+  maxHeight?: number | null;
   constrainProportions: boolean;
 
   layoutAlign: "MIN" | "CENTER" | "MAX" | "STRETCH" | "INHERIT"; // applicable only inside auto-layout frames
+  layoutPositioning?: "AUTO" | "ABSOLUTE";
   layoutGrow: number;
   layoutSizingHorizontal: "FIXED" | "HUG";
   layoutSizingVertical: "FIXED" | "HUG";
@@ -406,6 +411,10 @@ export interface GeometryMixin {
   fills: ReadonlyArray<Paint>;
   strokes: ReadonlyArray<Paint>;
   strokeWeight: number;
+  strokeTopWeight?: number;
+  strokeRightWeight?: number;
+  strokeBottomWeight?: number;
+  strokeLeftWeight?: number;
   strokeMiterLimit: number;
   strokeAlign: "CENTER" | "INSIDE" | "OUTSIDE";
   strokeCap: StrokeCap;
@@ -609,6 +618,20 @@ interface VectorNode extends DefaultShapeMixin, ConstraintMixin, CornerMixin {
   handleMirroring: HandleMirroring;
 }
 
+export interface TextStyleRun {
+  readonly start: number;
+  readonly length: number;
+  readonly style: {
+    readonly fontSize?: number;
+    readonly fontName?: FontName;
+    readonly textCase?: TextCase;
+    readonly textDecoration?: TextDecoration;
+    readonly letterSpacing?: LetterSpacing;
+    readonly lineHeight?: LineHeight;
+    readonly fills?: ReadonlyArray<Paint>;
+  };
+}
+
 export interface TextNode extends DefaultShapeMixin, ConstraintMixin {
   readonly type: "TEXT";
   readonly hasMissingFont: boolean;
@@ -628,6 +651,7 @@ export interface TextNode extends DefaultShapeMixin, ConstraintMixin {
   lineHeight: LineHeight;
 
   characters: string;
+  styleRuns?: ReadonlyArray<TextStyleRun>;
 }
 
 interface ComponentSetNode extends BaseFrameMixin, PublishableMixin {

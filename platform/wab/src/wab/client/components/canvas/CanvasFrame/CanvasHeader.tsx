@@ -67,6 +67,7 @@ export const CanvasHeader = React.memo(function CanvasHeader(props: {
     !focusedMode && (!isComponentArena(arena) || isFocusedFrame);
 
   const rootRef = useScaledElementRef<HTMLDivElement>();
+  const titleRef = useRef<HTMLSpanElement>(null);
 
   useZoomStyledRef(
     (zoom) => ({
@@ -77,19 +78,23 @@ export const CanvasHeader = React.memo(function CanvasHeader(props: {
 
   const [contentIsCollapsed, setContentIsCollapsed] = useState(false);
   useLayoutEffect(() => {
-    if (rootRef.current) {
-      setContentIsCollapsed(
+    const rootCollapsed = Boolean(
+      rootRef.current &&
         rootRef.current.offsetWidth < rootRef.current.scrollWidth,
-      );
-    }
-  }, [viewportZoom]);
+    );
+    const titleCollapsed = Boolean(
+      titleRef.current &&
+        titleRef.current.offsetWidth < titleRef.current.scrollWidth,
+    );
+    setContentIsCollapsed(rootCollapsed || titleCollapsed);
+  }, [viewportZoom, width, frame.name, frame.container.component.name]);
 
   return (
     <>
       <div
         ref={rootRef}
         className={cn(
-          "CanvasFrame__Label flex flex-vcenter flex-no-shrink-children",
+          "CanvasFrame__Label flex flex-vcenter",
           {
             "CanvasFrame__Label--focused": isFocused,
             "CanvasFrame__Label--frame-selected": isMixedArena(arena) &&
@@ -108,6 +113,7 @@ export const CanvasHeader = React.memo(function CanvasHeader(props: {
           studioCtx={studioCtx}
           frame={frame}
           arena={arena}
+          titleRef={titleRef}
         />
       </div>
       {shouldShowFrameConfigButton && (
@@ -122,8 +128,9 @@ const CanvasHeaderContent = React.memo(function CanvasHeaderContent(props: {
   frame: ArenaFrame;
   arena: AnyArena;
   showTooltip: boolean;
+  titleRef: React.RefObject<HTMLSpanElement | null>;
 }) {
-  const { studioCtx, frame, arena, showTooltip } = props;
+  const { studioCtx, frame, arena, showTooltip, titleRef } = props;
   const arenaKind = useStudioArena(studioCtx, (state) => state.kind);
   useStudioSelection(studioCtx, (state) => state.view);
   const vc = studioCtx.focusedViewCtx();
@@ -175,14 +182,18 @@ const CanvasHeaderContent = React.memo(function CanvasHeaderContent(props: {
         </Tooltip>
       )}
     >
-      {isMixedArena(arena) && (
-        <span className="mr-ch">{arenaFrameNameLabel}</span>
-      )}
-      <CanvasVariantsDesc
-        studioCtx={studioCtx}
-        frame={frame}
-        isPageArena={isPageArena(arena)}
-      />
+      <div className={styles.labelContent}>
+        {isMixedArena(arena) && (
+          <span ref={titleRef} className={cn("mr-ch", styles.title)}>
+            {arenaFrameNameLabel}
+          </span>
+        )}
+        <CanvasVariantsDesc
+          studioCtx={studioCtx}
+          frame={frame}
+          isPageArena={isPageArena(arena)}
+        />
+      </div>
     </MaybeWrap>
   );
 });

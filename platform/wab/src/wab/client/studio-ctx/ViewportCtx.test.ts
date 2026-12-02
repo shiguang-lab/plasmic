@@ -78,6 +78,12 @@ describe("ViewportCtx", () => {
     );
     expect(ctx.canvasPadding()).toEqual(new Pt(190, 760));
     expect(dom.updateCanvasPadding).toHaveBeenCalledWith(new Pt(190, 760));
+
+    ctx.setClipperBox(
+      Box.fromRect({ left: 10, top: 20, width: 1512, height: 844 }),
+    );
+    expect(ctx.canvasPadding()).toEqual(new Pt(1436, 802));
+    expect(dom.updateCanvasPadding).toHaveBeenCalledWith(new Pt(1436, 802));
   });
   test.each([0.19, 1, 2])(
     "sidebar resizing keeps canvas points at the same screen position at scale %s",

@@ -38,10 +38,41 @@ it("releases the native spinner when a task rejects", async () => {
   let reject: (error: Error) => void = () => {};
   const task = new Promise<never>((_resolve, rejectTask) => { reject = rejectTask; });
   let pending: Promise<never> | undefined;
-  act(() => { pending = controller?.withSpinner(task); });
-  expect(document.querySelector(".ant-spin")).toBeTruthy();
+  act(() => { pending = controller?.withSpinner(task, "Importing file…"); });
+  expect(screen.getByRole("status", { name: "Importing file…" })).toBeTruthy();
+  expect(document.querySelector(".ant-spin")).toBeNull();
   const failure = new Error("Task failed");
   const result = expect(pending).rejects.toBe(failure);
   await act(async () => { reject(failure); await result; });
-  expect(document.querySelector(".ant-spin")).toBeNull();
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+it("keeps the brand loading overlay visible until overlapping tasks finish", async () => {
+  let controller: App | undefined;
+  function Content() {
+    const app = useApp();
+    React.useEffect(() => { controller = app; return () => { controller = undefined; }; }, [app]);
+    return null;
+  }
+  render(<AppView contents={() => <Content />} />);
+  if (!controller) { throw new Error("Committed App controller"); }
+  let resolveFirst: () => void = () => {};
+  let resolveSecond: () => void = () => {};
+  const firstTask = new Promise<void>((resolve) => { resolveFirst = resolve; });
+  const secondTask = new Promise<void>((resolve) => { resolveSecond = resolve; });
+  act(() => {
+    void controller?.withSpinner(firstTask, "First task");
+    void controller?.withSpinner(secondTask, "Second task");
+  });
+  expect(screen.getByRole("status", { name: "Second task" })).toBeTruthy();
+  await act(async () => {
+    resolveFirst();
+    await firstTask;
+  });
+  expect(screen.getByRole("status", { name: "Second task" })).toBeTruthy();
+  await act(async () => {
+    resolveSecond();
+    await secondTask;
+  });
+  expect(screen.queryByRole("status")).toBeNull();
 });

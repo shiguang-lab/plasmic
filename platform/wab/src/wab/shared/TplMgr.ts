@@ -83,6 +83,7 @@ import {
   strictFind,
   tryRemove,
   uniqueName,
+  uniqueNameFromSet,
   withoutNils,
   xDifference,
   xGroupBy,
@@ -2412,6 +2413,39 @@ export class TplMgr {
    * for elements that should have a name but don't, assigns a name
    */
   ensureSubtreeCorrectlyNamed(component: Component, tpl: TplNode) {
+    // Pre-index all normalized names once so checking thousands of imported nodes is O(N).
+    const normalizedCounts = new Map<string, number>();
+    const existingNormalized = new Set<string>();
+    const nextSuffixCache = new Map<string, number>();
+
+    const addNormalized = (norm: string) => {
+      normalizedCounts.set(norm, (normalizedCounts.get(norm) ?? 0) + 1);
+      existingNormalized.add(norm);
+    };
+    const removeNormalized = (norm: string) => {
+      const nextCount = (normalizedCounts.get(norm) ?? 0) - 1;
+      if (nextCount <= 0) {
+        normalizedCounts.delete(norm);
+        existingNormalized.delete(norm);
+        return true;
+      }
+      normalizedCounts.set(norm, nextCount);
+      return false;
+    };
+
+    for (const node of flattenTpls(component.tplTree)) {
+      if (isTplNamable(node) && node.name != null) {
+        addNormalized(toVarName(node.name));
+      }
+    }
+    for (const paramName of this.getExistingParamNames(component)) {
+      addNormalized(toVarName(paramName));
+    }
+    for (const reserved of reservedVariableNames) {
+      addNormalized(toVarName(reserved));
+    }
+    const rootNormalized = toVarName("root");
+
     for (const descendant of flattenTpls(tpl)) {
       if (isTplNamable(descendant)) {
         let elementName: string | undefined = undefined;
@@ -2427,7 +2461,37 @@ export class TplMgr {
           elementName = getFolderComponentDisplayName(descendant.component);
         }
         if (elementName) {
-          this.renameTpl(component, descendant, elementName, tpl);
+          const oldNorm =
+            descendant.name != null ? toVarName(descendant.name) : undefined;
+          let removedOld = false;
+          if (oldNorm !== undefined) {
+            removedOld = removeNormalized(oldNorm);
+          }
+          const allowRoot = isComponentRoot(descendant);
+          if (allowRoot) {
+            removeNormalized(rootNormalized);
+          }
+          const newName = elementName.trim()
+            ? uniqueNameFromSet(existingNormalized, elementName, {
+                normalize: toVarName,
+                nextSuffixCache,
+              })
+            : null;
+          if (allowRoot) {
+            addNormalized(rootNormalized);
+          }
+          if (
+            removedOld &&
+            (newName == null || toVarName(newName) !== oldNorm)
+          ) {
+            nextSuffixCache.clear();
+          }
+          if (newName !== descendant.name) {
+            renameTplAndFixExprs(this.site(), descendant, newName, tpl);
+          }
+          if (newName != null) {
+            addNormalized(toVarName(newName));
+          }
         }
       }
     }

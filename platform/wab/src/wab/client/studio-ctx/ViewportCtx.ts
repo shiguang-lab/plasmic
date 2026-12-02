@@ -193,7 +193,9 @@ export class ViewportCtx {
         ? new Pt(
             clipperBox.width() * this.arenaPaddingToClipperRatio,
             clipperBox.height() * this.arenaPaddingToClipperRatio,
-          ).plus(extraPadding)
+          )
+            .plus(extraPadding)
+            .round()
         : Pt.zero(),
     );
     const topLeft = scroll.sub(canvasPadding);

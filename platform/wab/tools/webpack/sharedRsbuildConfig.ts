@@ -96,6 +96,7 @@ export function mkSharedRsbuildConfig(opts: {
           rules: [previewCompilerBrowserRule],
           parser: { javascript: { worker: [
             "PreviewWorker from @/wab/client/components/live/preview-worker",
+            "StudioWorker from @/wab/client/studio-worker",
             "...",
           ] } },
         },
