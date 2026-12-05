@@ -40,6 +40,7 @@ app.whenReady().then(async () => {
       setTimeout(() => res.destroy(), 50);
     } else { sent += body.length; res.end(body); }
   });
+  server.keepAliveTimeout = 60_000;
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const transport = session.fromPartition(`update-download-${Date.now()}`);
   await transport.setProxy({ mode: "direct" });

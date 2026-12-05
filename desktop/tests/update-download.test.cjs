@@ -47,6 +47,9 @@ async function fixture(t) {
       res.end(body);
     }
   });
+  // Node's 5s default keepAliveTimeout can send FIN while a slow runner pauses
+  // reading a multi-megabyte body, causing undici to reject on the last chunk.
+  server.keepAliveTimeout = 60_000;
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => { server.closeAllConnections(); return new Promise((resolve) => server.close(resolve)); });
   const origin = `http://127.0.0.1:${server.address().port}`;
