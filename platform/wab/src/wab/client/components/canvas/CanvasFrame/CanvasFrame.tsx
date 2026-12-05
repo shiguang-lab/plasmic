@@ -443,8 +443,8 @@ export const CanvasFrame = React.memo(function CanvasFrame({
 
   const handleSelectionClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     // Portal events follow the React tree even when their DOM is outside this
-    // frame. Studio popups must not select the artboard that owns their trigger.
-    if (!event.currentTarget.contains(event.target as Node) || (event.target as Element).closest("[data-canvas-artboard-uid]") || !studioCtx.arenaState.isCurrentLifetime(modelLifetime) || studioCtx.isInteractiveMode || maybeViewCtx()?.contentEditor.target) {
+    // frame. Studio popups and frame config triggers must not select the artboard.
+    if (!event.currentTarget.contains(event.target as Node) || (event.target as Element).closest("[data-canvas-artboard-uid], .CanvasFrame__Config") || !studioCtx.arenaState.isCurrentLifetime(modelLifetime) || studioCtx.isInteractiveMode || maybeViewCtx()?.contentEditor.target) {
       return;
     }
     spawn(

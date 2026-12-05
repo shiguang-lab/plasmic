@@ -34,6 +34,7 @@ it("follows element scroll and frame movement, updates navigation, removes one a
   const frames = [source, target].map((component, index) => mkArenaFrame({ site, component, name: component.name, width: 400, height: 700, left: index * 640, top: 0 }));
   site.arenas.push(mkMixedArena("Navigation", frames));
   const { studioCtx: studio } = fakeStudioCtx({ site, initialUrl: "/projects/test?arena_type=custom&arena=Navigation" });
+  vi.spyOn(studio, "tryZoomToFitArena").mockImplementation(() => undefined);
   await waitFor(() => expect(studio.initialRouteReady).toBe(true));
   const scaler = document.body.appendChild(document.createElement("div"));
   scaler.className = "canvas-editor__scaler";
@@ -160,6 +161,7 @@ it("anchors repeated source elements to the first visible control instead of the
   const frames = [source, target].map((component, index) => mkArenaFrame({ site, component, name: component.name, width: 400, height: 700, left: index * 640, top: 0 }));
   site.arenas.push(mkMixedArena("RepeatedNavigation", frames));
   const { studioCtx: studio } = fakeStudioCtx({ site, initialUrl: "/projects/test?arena_type=custom&arena=RepeatedNavigation" });
+  vi.spyOn(studio, "tryZoomToFitArena").mockImplementation(() => undefined);
   await waitFor(() => expect(studio.initialRouteReady).toBe(true));
   const scaler = document.body.appendChild(document.createElement("div"));
   scaler.className = "canvas-editor__scaler";
@@ -196,5 +198,58 @@ it("anchors repeated source elements to the first visible control instead of the
     vi.spyOn(firstButton, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 0, 0));
     fireEvent.scroll(doc);
     await waitFor(() => expect(path().getAttribute("d")).toContain("M 380 440"));
+  } finally { mounted.unmount(); scaler.remove(); await studio.awaitEval(); studio.dispose(); }
+});
+
+it("renders links once late-mounted source controls appear without dragging any artboard", async () => {
+  vi.spyOn(ViewCtx.prototype, "isVisible").mockReturnValue(false);
+  vi.spyOn(ViewCtx.prototype, "scheduleSync").mockImplementation(() => undefined);
+  vi.spyOn(ViewCtx.prototype, "awaitSync").mockResolvedValue(undefined);
+  const site = createSite(), manager = new TplMgr({ site });
+  const source = manager.addComponent({ name: "PageA", type: ComponentType.Page });
+  const target = manager.addComponent({ name: "PageB", type: ComponentType.Page });
+  ensure(target.pageMeta, "Target page metadata").path = "/page-b";
+  const tpl = ensureKnownTplTag(source.tplTree);
+  const handler = new EventHandler({ interactions: [] });
+  handler.interactions.push(mkInteraction(handler, "navigation", "Back", { destination: codeLit("/page-b") }));
+  tpl.vsettings[0].attrs.onClick = handler;
+  const frames = [
+    mkArenaFrame({ site, component: target, name: "Target", width: 400, height: 700, left: 0, top: 0 }),
+    mkArenaFrame({ site, component: source, name: "Source", width: 400, height: 700, left: 640, top: 0 }),
+  ];
+  site.arenas.push(mkMixedArena("LateMount", frames));
+  const { studioCtx: studio } = fakeStudioCtx({ site, initialUrl: "/projects/test?arena_type=custom&arena=LateMount" });
+  vi.spyOn(studio, "tryZoomToFitArena").mockImplementation(() => undefined);
+  await waitFor(() => expect(studio.initialRouteReady).toBe(true));
+  const scaler = document.body.appendChild(document.createElement("div"));
+  scaler.className = "canvas-editor__scaler";
+  const views = frames.map((frame) => {
+    const view = ensure(studio.tryGetViewCtxForFrame(frame), "Late artboard view");
+    vi.spyOn(view.initialRenderReadyStore, "getState").mockReturnValue(true);
+    ensure(view.csEvaluator, "Canvas evaluator").renderStatusStore.setState({ renderCount: 1 });
+    const container = scaler.appendChild(document.createElement("div"));
+    const iframe = container.appendChild(document.createElement("iframe"));
+    vi.spyOn(iframe, "getBoundingClientRect").mockImplementation(() => new DOMRect(frame.left ?? 0, frame.top ?? 0, frame.width, frame.height));
+    view.canvasCtx.$viewport = () => $(iframe);
+    view.canvasCtx.$doc = () => $(ensure(iframe.contentDocument, "Artboard document"));
+    return view;
+  });
+  const sourceView = views[1], doc = sourceView.canvasCtx.$doc()[0];
+  studio.viewportCtx = sourceView.viewportCtx;
+  vi.spyOn(studio.viewportCtx, "canvasPadding").mockReturnValue(Pt.zero());
+  let mountedControl: HTMLElement | undefined;
+  vi.spyOn(sourceView, "maybeDomsForTpl").mockImplementation(() => [null, mountedControl ? [mountedControl] : []]);
+  const mounted = render(<CanvasNavigationLinks studioCtx={studio} />);
+  try {
+    await act(async () => { await new Promise<void>((r) => requestAnimationFrame(() => r())); });
+    expect(screen.queryByRole("button", { name: "Click → PageB" })).toBeNull();
+    mountedControl = doc.body.appendChild(doc.createElement("button"));
+    Object.defineProperty(mountedControl, "offsetWidth", { value: 40 });
+    vi.spyOn(mountedControl, "getBoundingClientRect").mockReturnValue(new DOMRect(8, 60, 40, 40));
+    act(() => {
+      ensure(sourceView.csEvaluator, "Canvas evaluator").renderStatusStore.setState({ renderCount: 2 });
+    });
+    const linkButton = await screen.findByRole("button", { name: "Click → PageB" });
+    expect(linkButton.getAttribute("d")).toContain("0 48");
   } finally { mounted.unmount(); scaler.remove(); await studio.awaitEval(); studio.dispose(); }
 });

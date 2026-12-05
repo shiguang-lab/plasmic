@@ -15,7 +15,7 @@ import { mkParam } from "@/wab/shared/core/lang";
 import { mkTplTagX } from "@/wab/shared/core/tpls";
 import type { ChangeSummary } from "@/wab/shared/model/model-change-util";
 import { typeFactory } from "@/wab/shared/model/model-util";
-import { createMemoryHistory } from "history";
+import { createMemoryHistory, type To } from "history";
 
 vi.mock("@/wab/client/components/canvas/studio-canvas-util", () => ({
   showCanvasPageNavigationNotification: vi.fn(),
@@ -54,11 +54,14 @@ test.each([[393, 852, "phone"], [852, 393, "phone"], [834, 1194, "tablet"], [119
     const view = ensure(studio.tryGetViewCtxForFrame(frame), "Mobile view");
     await studio.changeUnsafe(() => { frame.width = width; frame.height = height; });
     vi.spyOn(studio, "getPreviewInitialViewCtx").mockResolvedValue(view);
-    const location = await getUrlsForLiveMode(studio, false);
-    const search = new URLSearchParams(location.search);
-    expect(search.get("viewport")).toBe(kind === "desktop" ? null : kind);
-    expect(search.get("width")).toBe(kind === "desktop" ? null : String(width));
-    expect(search.get("height")).toBe(kind === "desktop" ? null : String(height));
+    studio.appCtx.api.createPresentation = vi.fn().mockResolvedValue({ code: "0123456789" });
+    for (const full of [false, true]) {
+      const location = await getUrlsForLiveMode(studio, full);
+      const search = new URLSearchParams(location.search);
+      expect(search.get("viewport")).toBe(kind === "desktop" ? null : kind);
+      expect(search.get("width")).toBe(kind === "desktop" ? null : String(width));
+      expect(search.get("height")).toBe(kind === "desktop" ? null : String(height));
+    }
     expect(frame.width).toBe(width);
     expect(frame.height).toBe(height);
   } finally { ctx.dispose(); studio.dispose(); }
@@ -336,6 +339,31 @@ test("Preview remembers the entering preset for back/forward without persisting 
   } finally { ctx.dispose(); }
 });
 
+test("Preview unwinds history with a reverse transition when navigating back to an earlier page", async () => {
+  const { ctx } = await navigationSetup();
+  try {
+    await ctx.parseRoute();
+    await ctx.pushViewport({ viewport: "phone", width: 390, height: 844 });
+    await ctx.handleNavigation("/categories", "push-right");
+    await ctx.handleNavigation("/form", "push-right");
+    await ctx.handleNavigation("/success", "push-right");
+    expect([ctx.canGoBack, ctx.canGoForward]).toEqual([true, false]);
+
+    await ctx.handleNavigation("/groups", "push-right");
+    expect(ctx.previewPath).toBe("/groups");
+    expect(ctx.navigationTransition).toEqual({
+      fromPath: "/success",
+      toPath: "/groups",
+      preset: "push-right",
+      reverse: true,
+    });
+    expect([ctx.canGoBack, ctx.canGoForward]).toEqual([false, false]);
+    expect([ctx.viewport, ctx.width, ctx.height]).toEqual(["phone", 390, 844]);
+  } finally {
+    ctx.dispose();
+  }
+});
+
 test("query/hash navigation and a new destination after back update Preview history; refresh keeps it", async () => {
   const { ctx, history } = await navigationSetup();
   try {
@@ -459,6 +487,29 @@ test("opening a presentation preserves the current draft page and separates bran
   });
 });
 
+test("Presentation preserves phone viewport and navigation transitions just like Preview", async () => {
+  const { ctx, history } = await setup();
+  const studio = ctx.studioCtx;
+  try {
+    await studio.changeUnsafe(() => {
+      studio.addComponent("Detail", { type: ComponentType.Page });
+    });
+    const detail = ensure(studio.site.components.find((c) => c.name === "Detail"), "Detail page");
+    ensure(detail.pageMeta, "Detail pageMeta").path = "/detail";
+    history.replace("/d/0123456789?viewport=phone&width=430&height=932#/groups");
+    await ctx.parseRoute();
+    expect(ctx.full).toBe(true);
+    expect(ctx.viewport).toBe("phone");
+    await ctx.handleNavigation("/detail", "push-right");
+    expect(ctx.navigationTransition).toEqual({ fromPath: "/groups", toPath: "/detail", preset: "push-right" });
+    expect(new URLSearchParams(history.location.search).get("viewport")).toBe("phone");
+    expect(new URLSearchParams(history.location.search).get("width")).toBe("430");
+    await ctx.goBack();
+    expect(ctx.navigationTransition).toEqual({ fromPath: "/detail", toPath: "/groups", preset: "push-right", reverse: true });
+    expect(new URLSearchParams(history.location.search).get("viewport")).toBe("phone");
+  } finally { ctx.dispose(); studio.dispose(); }
+});
+
 test("native route snapshots retain identity for a no-op parse and publish immutable model references", async () => {
   const { ctx, history } = await setup();
   const component = mkComponent({ name: "Widget", type: ComponentType.Plain, tplTree: mkTplTagX("div") });
@@ -510,4 +561,40 @@ test("target labels publish after a completed model event and preserve unaffecte
   expect(Object.isFrozen(after[0])).toBe(true);
   preview.dispose();
   expect(listeners.size).toBe(0);
+});
+
+test("Preview synchronizes and unwinds non-ASCII routes whose hash gets percent-encoded by the browser", async () => {
+  const { ctx, history } = await navigationSetup();
+  try {
+    const push = history.push.bind(history);
+    const replace = history.replace.bind(history);
+    const encodeLocation = (to: To) =>
+      typeof to === "string" || !to.hash
+        ? to
+        : { ...to, hash: new URL(`/${to.hash}`, "https://route.invalid").hash };
+    vi.spyOn(history, "push").mockImplementation((to, state) => push(encodeLocation(to), state));
+    vi.spyOn(history, "replace").mockImplementation((to, state) => replace(encodeLocation(to), state));
+    await ctx.parseRoute();
+    await ctx.handleNavigation("/p-00-个人中心", "push-right");
+    await ctx.handleNavigation("/q-01-选择分类", "push-right");
+    await ctx.handleNavigation("/q-02-填写反馈", "push-right");
+    expect([ctx.canGoBack, ctx.canGoForward]).toEqual([true, false]);
+
+    await ctx.handleNavigation("/q-01-选择分类", "push-right");
+    expect(ctx.previewPath).toBe("/q-01-%E9%80%89%E6%8B%A9%E5%88%86%E7%B1%BB");
+    expect(ctx.navigationTransition).toEqual({
+      fromPath: "/q-02-%E5%A1%AB%E5%86%99%E5%8F%8D%E9%A6%88",
+      toPath: "/q-01-%E9%80%89%E6%8B%A9%E5%88%86%E7%B1%BB",
+      preset: "push-right",
+      reverse: true,
+    });
+    expect([ctx.canGoBack, ctx.canGoForward]).toEqual([true, false]);
+
+    await ctx.handleNavigation("/p-00-个人中心", "push-right");
+    expect(ctx.previewPath).toBe("/p-00-%E4%B8%AA%E4%BA%BA%E4%B8%AD%E5%BF%83");
+    expect(ctx.navigationTransition?.reverse).toBe(true);
+    expect([ctx.canGoBack, ctx.canGoForward]).toEqual([true, false]);
+  } finally {
+    ctx.dispose();
+  }
 });

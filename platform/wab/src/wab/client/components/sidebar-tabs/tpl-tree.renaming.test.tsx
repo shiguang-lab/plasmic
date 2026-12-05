@@ -76,5 +76,19 @@ it("opens the actual focused tag and slot rename editors from the native command
     expect(studio.renamingOnPanelStore.getState()).toBe(false);
     expect(param.variable.name).toBe("ContentSlot");
     expect(screen.queryByPlaceholderText("Slot name")).toBeNull();
+    const rootExpander = ensure(
+      view.container.querySelector<HTMLElement>(
+        `[data-test-id="tpltree-${makeNodeKey(root)}"] .tpltree__label__expander`,
+      ),
+      "Root expander",
+    );
+    expect(rootExpander.dataset.stateIsopen).toBe("true");
+    expect(rootExpander.querySelector("svg")).toBeTruthy();
+    fireEvent.click(rootExpander);
+    expect(rootExpander.dataset.stateIsopen).toBe("false");
+    expect(screen.queryByText("Container")).toBeNull();
+    fireEvent.click(rootExpander);
+    expect(rootExpander.dataset.stateIsopen).toBe("true");
+    expect(screen.getByText("Container")).toBeTruthy();
   } finally { view.unmount(); outline.dispose(); studio.dispose(); }
 });

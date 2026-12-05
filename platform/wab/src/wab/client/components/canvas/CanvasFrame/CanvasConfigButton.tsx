@@ -62,15 +62,12 @@ export function CanvasConfigButton(props: {
           CanvasFrame__Config_contained: props.contained,
         })}
         data-test-id={isFocused && "artboard-config-button"}
-        onPointerDown={async (e) => {
+        onPointerDown={(e) => {
           if (studioCtx.isPanMode()) {
             // panning clicking.
             return;
           }
           e.stopPropagation();
-          await studioCtx.changeUnsafe(() =>
-            studioCtx.setStudioFocusOnFrame({ frame: frame, autoZoom: false }),
-          );
         }}
       >
         <GearIcon className="CanvasFrame__Config__icon" />

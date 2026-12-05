@@ -318,7 +318,7 @@ it.each(["canvas-editor__free-frames", "canvas-editor__frames"])(
   },
 );
 
-it("selects by title, moves a single artboard from its body, and adds another by Shift-clicking its title", async () => {
+it("selects by title on click, moves a single artboard from its title or body, and adds another by Shift-clicking its title", async () => {
   const f = await setupArtboardGestures();
   const { view, container } = f.views[0];
   const title = container.appendChild(document.createElement("span"));
@@ -327,18 +327,28 @@ it("selects by title, moves a single artboard from its body, and adds another by
   otherTitle.dataset.canvasArtboardUid = String(f.frames[1].uid);
   try {
     await f.emit("Down", title, undefined, 5, 5);
-    await f.emit("Move", title, undefined, 15, 15);
-    await f.emit("Up", title, undefined, 25, 35);
+    await f.emit("Up", title, undefined, 5, 5);
     expect(f.positions()).toEqual([[0, 0], [120, 0]]);
     expect(f.studioCtx.focusedFrames()).toEqual([f.frames[0]]);
+    await f.emit("Down", title, undefined, 5, 5);
+    await f.emit("Move", title, undefined, 15, 15);
+    await f.emit("Up", title, undefined, 25, 35);
+    await f.studioCtx.changeUnsafe(() => undefined);
+    expect(f.positions()).toEqual([[20, 30], [120, 0]]);
     await f.emit("Down", container, view, 30, 25);
     await f.emit("Move", container, view, 40, 35);
     await f.emit("Up", container, view, 50, 55);
     await f.studioCtx.changeUnsafe(() => undefined);
-    expect(f.positions()).toEqual([[20, 30], [120, 0]]);
+    expect(f.positions()).toEqual([[40, 60], [120, 0]]);
     expect(f.studioCtx.focusedFrames()).toEqual([f.frames[0]]);
     await f.emit("Down", otherTitle, undefined, 120, 0, true);
     await f.emit("Up", otherTitle, undefined, 120, 0, true);
+    expect(f.studioCtx.focusedFrames()).toEqual(f.frames);
+    await f.emit("Down", title, undefined, 10, 10);
+    await f.emit("Move", title, undefined, 20, 20);
+    await f.emit("Up", title, undefined, 30, 40);
+    await f.studioCtx.changeUnsafe(() => undefined);
+    expect(f.positions()).toEqual([[60, 90], [140, 30]]);
     expect(f.studioCtx.focusedFrames()).toEqual(f.frames);
   } finally {
     await f.dispose();
@@ -474,6 +484,62 @@ it("moves the full selection from a member's body and still selects and drills i
   }
 });
 
+it("moves the artboard when its root node is selected and still selects a clicked child", async () => {
+  const f = await setupArtboardGestures();
+  const { view, container } = f.views[0];
+  const pageRoot = ensureKnownTplTag(view.component.tplTree);
+  const child = mkTplTag("div");
+  await f.studioCtx.changeUnsafe(() => {
+    pageRoot.children.push(child);
+    child.parent = pageRoot;
+  });
+  const childDom = container.appendChild(document.createElement("div"));
+  const childVal = new ValTag({
+    tpl: child,
+    children: [],
+    className: "",
+    key: child.uuid,
+    fullKey: child.uuid,
+    frameUid: f.frames[0].uid,
+    fibers: [],
+    parent: undefined,
+    valOwner: undefined,
+    slotInfo: undefined,
+  });
+  const hitTest = vi.spyOn(canvasUtil, "closestTaggedNonTextDomElt").mockReturnValue($(childDom));
+  const ops = view.getViewOps();
+  vi.spyOn(ops, "getFinalFocusable").mockReturnValue({
+    val: childVal,
+    focusedDom: $(childDom),
+    focusedTpl: child,
+    focusedCloneKey: undefined,
+  });
+  vi.spyOn(ops, "tryFocusDomElt").mockImplementation(() => {
+    view.changeSelection(() => view.setStudioFocusByTpl(child));
+    return childVal;
+  });
+  try {
+    await f.studioCtx.changeUnsafe(() =>
+      view.setStudioFocusByTpl(pageRoot),
+    );
+    expect(f.studioCtx.focusedFrames()).toEqual([]);
+    await f.emit("Down", childDom, view, 15, 15);
+    await f.emit("Move", childDom, view, 35, 45);
+    await f.emit("Up", childDom, view, 35, 45);
+    await f.studioCtx.changeUnsafe(() => undefined);
+    expect(f.positions()).toEqual([[20, 30], [120, 0]]);
+    expect(view.focusedTpls()).toEqual([pageRoot]);
+
+    await f.emit("Down", childDom, view, 35, 45);
+    await f.emit("Up", childDom, view, 35, 45);
+    expect(view.focusedTpls()).toEqual([child]);
+    expect(f.positions()).toEqual([[20, 30], [120, 0]]);
+  } finally {
+    hitTest.mockRestore();
+    await f.dispose();
+  }
+});
+
 it.each([false, true])("selects successive layout children on double-click (published=%s)", async (published) => {
   const f = await setupArtboardGestures();
   const { studioCtx } = f;
@@ -492,10 +558,11 @@ it.each([false, true])("selects successive layout children on double-click (publ
     const rowVal = ensureInstance(sectionVal.children[0], ValTag);
     const leafVal = ensureInstance(rowVal.children[0], ValTag);
 
-    const sectionDom = container.appendChild(document.createElement("section"));
+    const rootDom = container.appendChild(document.createElement("div"));
+    const sectionDom = rootDom.appendChild(document.createElement("section"));
     const rowDom = sectionDom.appendChild(document.createElement("div"));
     const leafDom = rowDom.appendChild(document.createElement("span"));
-    const elements = new Map([[sectionVal.tpl, sectionDom], [rowVal.tpl, rowDom], [leafVal.tpl, leafDom]]);
+    const elements = new Map([[root.tpl, rootDom], [sectionVal.tpl, sectionDom], [rowVal.tpl, rowDom], [leafVal.tpl, leafDom]]);
     vi.spyOn(studioCtx, "isPublishedTemplate", "get").mockReturnValue(published);
     vi.spyOn(view, "valState").mockReturnValue(new ValState({ sysRoot: runtime, globalRoot: runtime }));
     vi.spyOn(view, "dom2focusObj").mockReturnValue(leafVal);
@@ -504,7 +571,7 @@ it.each([false, true])("selects successive layout children on double-click (publ
     vi.spyOn(canvasUtil, "closestTaggedNonTextDomElt").mockReturnValue($(leafDom));
     view.canvasCtx.doc = () => document;
 
-    for (const expected of [sectionVal, rowVal, rowVal, leafVal]) {
+    for (const expected of [root, sectionVal, sectionVal, rowVal, rowVal, leafVal]) {
       await f.emit("Down", leafDom, view, 20, 20);
       await f.emit("Up", leafDom, view, 20, 20);
       await studioCtx.changeUnsafe(() => undefined);

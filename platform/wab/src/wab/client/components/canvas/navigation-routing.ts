@@ -2,16 +2,23 @@ import { Rect } from "@/wab/shared/geom";
 
 export interface RoutePoint { x: number; y: number; }
 export interface NavigationRoute { points: RoutePoint[]; path: string; label: RoutePoint; }
+const EPS = 1e-6;
 const bendPenalty = 24;
 const distance = (a: RoutePoint, b: RoutePoint) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
-const inside = (p: RoutePoint, r: Rect) => p.x > r.left && p.x < r.left + r.width && p.y > r.top && p.y < r.top + r.height;
-const expand = (r: Rect, clearance: number): Rect => ({ left: r.left - clearance, top: r.top - clearance, width: r.width + 2 * clearance, height: r.height + 2 * clearance });
+// Treat floating-point boundary ULP drift (from clientToScaler roundtrips) as touching, not interior-blocked.
+const inside = (p: RoutePoint, r: Rect) => p.x > r.left + EPS && p.x < r.left + r.width - EPS && p.y > r.top + EPS && p.y < r.top + r.height - EPS;
+const expand = (r: Rect, clearanceX: number, clearanceY = clearanceX): Rect => ({
+  left: r.left - clearanceX,
+  top: r.top - clearanceY,
+  width: r.width + 2 * clearanceX,
+  height: r.height + 2 * clearanceY,
+});
 
 /** Touching an obstacle boundary is allowed; crossing its interior is not. */
 export function routeSegmentBlocked(a: RoutePoint, b: RoutePoint, r: Rect) {
   return a.x === b.x
-    ? a.x > r.left && a.x < r.left + r.width && Math.max(a.y, b.y) > r.top && Math.min(a.y, b.y) < r.top + r.height
-    : a.y > r.top && a.y < r.top + r.height && Math.max(a.x, b.x) > r.left && Math.min(a.x, b.x) < r.left + r.width;
+    ? a.x > r.left + EPS && a.x < r.left + r.width - EPS && Math.max(a.y, b.y) > r.top + EPS && Math.min(a.y, b.y) < r.top + r.height - EPS
+    : a.y > r.top + EPS && a.y < r.top + r.height - EPS && Math.max(a.x, b.x) > r.left + EPS && Math.min(a.x, b.x) < r.left + r.width - EPS;
 }
 
 function compact(points: RoutePoint[]) {
@@ -45,19 +52,54 @@ function roundedPath(points: RoutePoint[]) {
   return `${path} L ${end.x} ${end.y}`;
 }
 
-/** Right-side exits and left-side entries keep the direction legible. Opposite
- * directions reserve different corridors so their detours do not share a rail.
- * Headers are measured separately because their size is independent of zoom. */
-export function routeNavigation(source: Rect, sourceFrame: Rect, targetFrame: Rect, frames: Rect[], headers: Rect[] = []): NavigationRoute | undefined {
-  const forward = sourceFrame.left < targetFrame.left || (sourceFrame.left === targetFrame.left && sourceFrame.top < targetFrame.top);
-  const clearance = forward ? 32 : 56;
-  const obstacles = [...frames, ...headers].map((r) => expand(r, clearance));
+const RETURN_ENTRY_OFFSET_Y = 48;
+
+function rectsOverlap(a: Rect, b: Rect) {
+  return (
+    a.left < b.left + b.width &&
+    a.left + a.width > b.left &&
+    a.top < b.top + b.height &&
+    a.top + a.height > b.top
+  );
+}
+
+function solveRoute(
+  source: Rect,
+  sourceFrame: Rect,
+  targetFrame: Rect,
+  frames: Rect[],
+  headers: Rect[],
+  clearanceX: number,
+  clearanceY: number,
+  forward: boolean,
+): NavigationRoute | undefined {
+  const obstacles = [...frames, ...headers].map((r) => expand(r, clearanceX, clearanceY));
   const y = Math.max(sourceFrame.top, Math.min(sourceFrame.top + sourceFrame.height, source.top + source.height / 2));
-  const targetY = Math.max(targetFrame.top + 24, Math.min(targetFrame.top + targetFrame.height - 24, y));
-  const starts = [{ anchor: { x: source.left + source.width, y }, outside: { x: sourceFrame.left + sourceFrame.width + clearance, y }, axis: 0 }];
-  const ends = [{ anchor: { x: targetFrame.left, y: targetY }, outside: { x: targetFrame.left - clearance, y: targetY }, axis: 0 }];
+  const targetY = forward
+    ? Math.max(targetFrame.top + 24, Math.min(targetFrame.top + targetFrame.height - 24, y))
+    : targetFrame.top + Math.min(RETURN_ENTRY_OFFSET_Y, Math.max(0, targetFrame.height / 2));
+  const starts = [{ anchor: { x: source.left + source.width, y }, outside: { x: sourceFrame.left + sourceFrame.width + clearanceX, y }, axis: 0 }];
+  const ends = [{ anchor: { x: targetFrame.left, y: targetY }, outside: { x: targetFrame.left - clearanceX, y: targetY }, axis: 0 }];
+
+  // Snap top detour rails in the same horizontal frame row to one shared track so
+  // slightly uneven artboard tops or wrapped titles do not create parallel near-overlapping lines.
+  const rowMinTop = Math.min(sourceFrame.top, targetFrame.top);
+  const rowMaxBottom = Math.max(sourceFrame.top + sourceFrame.height, targetFrame.top + targetFrame.height);
+  const rowObstacles = obstacles.filter(
+    (r) => r.top + r.height >= rowMinTop - 160 && r.top <= rowMaxBottom && r.top >= rowMinTop - clearanceY - 160,
+  );
+  const sharedTopRail = rowObstacles.length ? Math.min(...rowObstacles.map((r) => r.top)) : undefined;
+  const rowSnapFloor = rowMinTop - clearanceY + 64;
+  const obstacleYs = obstacles.flatMap((r) => {
+    const top =
+      sharedTopRail !== undefined && r.top > sharedTopRail && r.top <= rowSnapFloor
+        ? sharedTopRail
+        : r.top;
+    return [top, r.top + r.height];
+  });
+
   const xs = [...new Set([...obstacles.flatMap((r) => [r.left, r.left + r.width]), ...starts.map((p) => p.outside.x), ...ends.map((p) => p.outside.x)])].sort((a, b) => a - b);
-  const ys = [...new Set([...obstacles.flatMap((r) => [r.top, r.top + r.height]), ...starts.map((p) => p.outside.y), ...ends.map((p) => p.outside.y)])].sort((a, b) => a - b);
+  const ys = [...new Set([...obstacleYs, ...starts.map((p) => p.outside.y), ...ends.map((p) => p.outside.y)])].sort((a, b) => a - b);
   const pointAt = (index: number) => ({ x: xs[index % xs.length], y: ys[Math.floor(index / xs.length)] });
   const indexOf = (p: RoutePoint) => ys.indexOf(p.y) * xs.length + xs.indexOf(p.x);
   const count = xs.length * ys.length;
@@ -109,4 +151,23 @@ export function routeNavigation(source: Rect, sourceFrame: Rect, targetFrame: Re
   }
   const points = compact([starts[origins.get(best.state) ?? 0].anchor, ...route, ends[best.end].anchor]);
   return { points, path: roundedPath(points), label };
+}
+
+/** Right-side exits and left-side entries keep the direction legible. Opposite
+ * directions reserve different corridors so their detours do not share a rail.
+ * Headers are measured separately because their size is independent of zoom. */
+export function routeNavigation(source: Rect, sourceFrame: Rect, targetFrame: Rect, frames: Rect[], headers: Rect[] = []): NavigationRoute | undefined {
+  const forward = sourceFrame.left < targetFrame.left || (sourceFrame.left === targetFrame.left && sourceFrame.top < targetFrame.top);
+  const attempts: [number, number][] = rectsOverlap(sourceFrame, targetFrame)
+    ? [forward ? [32, 32] : [56, 56]]
+    : forward
+      ? [[32, 32], [16, 16], [6, 6]]
+      : [[56, 56], [28, 56], [12, 56], [6, 56], [28, 28], [12, 12], [6, 6]];
+  for (const [clearanceX, clearanceY] of attempts) {
+    const route = solveRoute(source, sourceFrame, targetFrame, frames, headers, clearanceX, clearanceY, forward);
+    if (route) {
+      return route;
+    }
+  }
+  return undefined;
 }

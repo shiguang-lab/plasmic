@@ -110,8 +110,24 @@
   }
 }
 
+.pageRowContent {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .pageName {
-  display: block;
+  flex: 1;
+  min-width: 0;
+}
+
+.layerCount {
+  flex-shrink: 0;
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ant-color-text-secondary, #70778b);
 }
 
 .emptyState {

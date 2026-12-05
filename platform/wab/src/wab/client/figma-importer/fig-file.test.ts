@@ -20,8 +20,8 @@ it.each([false, true])(
   (zip) => {
     const file = new FigFile();
     expect(file.read(fig(pages, { zip }))).toEqual([
-      { id: "0:1", name: "Desktop" },
-      { id: "0:2", name: "Mobile" },
+      { id: "0:1", name: "Desktop", layerCount: 0 },
+      { id: "0:2", name: "Mobile", layerCount: 0 },
     ]);
   },
 );
@@ -1164,4 +1164,77 @@ it("resolves OVERRIDDEN_SYMBOL_ID instance-swap bindings before expanding nested
       ],
     },
   ]);
+});
+
+it("counts and converts only visible top-level container layers per page with coordinates and per-layer images", () => {
+  const file = new FigFile();
+  const readPages = file.read(
+    fig(
+      [
+        node(1, 0, "CANVAS", { name: "REQ195_还款2.0设计稿" }),
+        node(2, 1, "FRAME", {
+          name: "还款H5引导页",
+          size: { x: 390, y: 844 },
+          transform: { m00: 1, m01: 0, m02: 100, m10: 0, m11: 1, m12: 200 },
+          fillPaints: [{ type: "IMAGE", image: { hash: new Uint8Array([0xaa]) } }],
+        }),
+        node(3, 1, "SECTION", {
+          name: "1、还款主页结构对比",
+          size: { x: 960, y: 700 },
+          transform: { m00: 1, m01: 0, m02: 600, m10: 0, m11: 1, m12: 240 },
+        }),
+        node(4, 3, "FRAME", {
+          name: "ScreenB",
+          size: { x: 390, y: 844 },
+          horizontalConstraint: "SCALE",
+          verticalConstraint: "SCALE",
+          fillPaints: [{ type: "IMAGE", image: { hash: new Uint8Array([0xbb]) } }],
+        }),
+        node(5, 1, "FRAME", {
+          name: "HiddenFrame",
+          visible: false,
+          size: { x: 390, y: 844 },
+        }),
+        node(6, 1, "TEXT", {
+          name: "CanvasNote",
+          size: { x: 200, y: 24 },
+          textData: { characters: "Annotation" },
+        }),
+        node(7, 1, "VECTOR", {
+          name: "Arrow",
+          size: { x: 40, y: 40 },
+        }),
+        node(8, 1, "COMPONENT_SET", {
+          name: "ButtonVariants",
+          size: { x: 240, y: 120 },
+          transform: { m00: 1, m01: 0, m02: 1700, m10: 0, m11: 1, m12: 200 },
+        }),
+      ],
+      {
+        zip: true,
+        images: {
+          "images/aa": new Uint8Array([1, 2, 3]),
+          "images/bb": new Uint8Array([4, 5, 6]),
+        },
+      },
+    ),
+  );
+  expect(readPages).toEqual([
+    { id: "0:1", name: "REQ195_还款2.0设计稿", layerCount: 3 },
+  ]);
+
+  const layers = file.convertPageLayers("0:1");
+  expect(layers.map((l) => ({ name: l.name, x: l.x, y: l.y, width: l.width, height: l.height }))).toEqual([
+    { name: "还款H5引导页", x: 100, y: 200, width: 390, height: 844 },
+    { name: "1、还款主页结构对比", x: 600, y: 240, width: 960, height: 700 },
+    { name: "ButtonVariants", x: 1700, y: 200, width: 240, height: 120 },
+  ]);
+  expect(Object.keys(layers[0].data.i)).toEqual(["aa"]);
+  expect(Object.keys(layers[1].data.i)).toEqual(["bb"]);
+  expect(Object.keys(layers[2].data.i)).toEqual([]);
+  const sectionNodes = denormalizeFigmaData(layers[1].data).nodes;
+  expect((sectionNodes[0] as any).children[0].constraints).toMatchObject({
+    horizontal: "MIN",
+    vertical: "MIN",
+  });
 });

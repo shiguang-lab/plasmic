@@ -12,7 +12,7 @@ import { ComponentType } from "@/wab/shared/core/components";
 import { ChangeRecorder } from "@/wab/shared/core/observable-model";
 import { createSite } from "@/wab/shared/core/sites";
 import { instUtil } from "@/wab/shared/model/InstUtil";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import React from "react";
 import { mock } from "vitest-mock-extended";
 
@@ -105,5 +105,23 @@ it("retains the captured width and height across old-prop rerenders and StrictMo
     const remount = render(<React.StrictMode><CanvasConfigButton studioCtx={f.studio} frame={f.frame} showDims /></React.StrictMode>);
     expect(remount.container.querySelector("button")?.textContent?.replace(/\s+/g, " ").trim()).toBe("950 ✕ 600");
     expect(fields).not.toHaveBeenCalled(); fields.mockRestore();
+  } finally { f.dispose(); }
+});
+
+it("does not select the artboard when clicking the dimension config button", () => {
+  const f = setup();
+  try {
+    const parentPointerDown = vi.fn();
+    const mounted = render(
+      <div onPointerDown={parentPointerDown}>
+        <CanvasConfigButton studioCtx={f.studio} frame={f.frame} showDims />
+      </div>,
+    );
+    const button = ensure(mounted.container.querySelector("button"), "Dimension button");
+    fireEvent.pointerDown(button);
+    fireEvent.click(button);
+    expect(parentPointerDown).not.toHaveBeenCalled();
+    expect(f.studio.changeUnsafe).not.toHaveBeenCalled();
+    expect(f.studio.setStudioFocusOnFrame).not.toHaveBeenCalled();
   } finally { f.dispose(); }
 });

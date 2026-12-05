@@ -99,6 +99,8 @@ import {
 import { parseCssNumericNew } from "@/wab/shared/css";
 import { ARENA_LOWER } from "@/wab/shared/Labels";
 import {
+  Arena,
+  ArenaFrame,
   ensureKnownTplTag,
   ImageAsset,
   RawText,
@@ -336,137 +338,223 @@ export async function insertFigmaData(
 
 export type FigmaPageInput = {
   pageName: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
   figmaData: FigmaClipboard;
 };
 
+export type FigmaArenaInput = {
+  arenaName: string;
+  layers: FigmaPageInput[];
+};
+
 /**
- * Creates one Plasmic Page component per imported Figma page and combines all
- * imported pages into a single MixedArena overview canvas.
+ * Creates one MixedArena per imported Figma page and one Plasmic Page
+ * component per top-level layer within that Figma page, preserving relative
+ * canvas positions. When importing into a project without existing pages,
+ * initializes a single-column PageArena sized to the first imported page
+ * instead of forcing extra device breakpoints.
  */
 export async function insertFigmaPages(
   studioCtx: StudioCtx,
-  pages: FigmaPageInput[],
-  arenaName: string,
+  arenas: FigmaArenaInput[],
 ): Promise<string[]> {
   return unwrap(
     await studioCtx.change(() => {
       const tplMgr = studioCtx.tplMgr();
-      const targetArena = tplMgr.addArena(arenaName);
       const insertPt = studioCtx.currentViewportMidpt();
       const importedPages: string[] = [];
-      let rowTop = 0;
-      let nextLeft = 0;
+      let hasSitePages = studioCtx.site.pageArenas.length > 0;
+      let firstArena: Arena | undefined;
 
-      for (const item of pages) {
-        const page = tplMgr.addComponent({
-          name: item.pageName,
-          type: ComponentType.Page,
-        }) as PageComponent;
-        const pageArena = getPageArena(studioCtx.site, page);
-        const pageFrame = pageArena ? getArenaFrames(pageArena)[0] : undefined;
-        const frame =
-          pageFrame ??
-          tplMgr.addNewMixedArenaFrame(targetArena, page.name, page, {
-            viewMode: FrameViewMode.Stretch,
-            insertPt,
-          });
-        const vtm = new VariantTplMgr(
-          [new RootComponentVariantFrame(frame)],
-          studioCtx.site,
-          tplMgr,
-          new GlobalVariantFrame(studioCtx.site, frame),
-        );
-        const maybeNode = tplNodeFromFigmaData(
-          studioCtx,
-          vtm,
-          studioCtx.site,
-          studioCtx.siteOps(),
-          item.figmaData.nodes,
-          item.figmaData.uploadedImages,
-          item.figmaData.nodeImages,
-          item.figmaData.imagesToRename,
-          false,
-        );
-        if (!maybeNode) {
-          if (frame !== pageFrame) {
-            tplMgr.removeExistingArenaFrame(targetArena, frame, {
-              pruneUnnamedComponent: false,
+      for (const arenaInput of arenas) {
+        const targetArena = tplMgr.addArena(arenaInput.arenaName);
+        const createdFrames: {
+          mixedFrame: ArenaFrame;
+          x?: number;
+          y?: number;
+        }[] = [];
+
+        for (const item of arenaInput.layers) {
+          const safeName = item.pageName.trim() || "Page";
+          const page = tplMgr.addComponent({
+            name: safeName,
+            type: ComponentType.Page,
+          }) as PageComponent;
+          const pageArena = getPageArena(studioCtx.site, page);
+          const pageFrame = pageArena ? getArenaFrames(pageArena)[0] : undefined;
+          const frame =
+            pageFrame ??
+            tplMgr.addNewMixedArenaFrame(targetArena, page.name, page, {
+              viewMode: FrameViewMode.Stretch,
+              insertPt,
             });
+          const vtm = new VariantTplMgr(
+            [new RootComponentVariantFrame(frame)],
+            studioCtx.site,
+            tplMgr,
+            new GlobalVariantFrame(studioCtx.site, frame),
+          );
+          const maybeNode = tplNodeFromFigmaData(
+            studioCtx,
+            vtm,
+            studioCtx.site,
+            studioCtx.siteOps(),
+            item.figmaData.nodes,
+            item.figmaData.uploadedImages,
+            item.figmaData.nodeImages,
+            item.figmaData.imagesToRename,
+            false,
+            true,
+          );
+          if (!maybeNode) {
+            if (frame !== pageFrame) {
+              tplMgr.removeExistingArenaFrame(targetArena, frame, {
+                pruneUnnamedComponent: false,
+              });
+            }
+            tplMgr.removeComponent(page);
+            continue;
           }
-          tplMgr.removeComponent(page);
+          page.tplTree = maybeNode;
+          trackComponentRoot(page);
+
+          let frameWidth: number | undefined;
+          let frameHeight: number | undefined;
+          if (isTplVariantable(page.tplTree)) {
+            const rsh = RSH(
+              vtm.ensureBaseVariantSetting(page.tplTree).rs,
+              page.tplTree,
+            );
+            const widthParsed = parseCssNumericNew(rsh.get("width"));
+            const heightParsed = parseCssNumericNew(rsh.get("height"));
+            if (
+              widthParsed?.units === "px" &&
+              widthParsed.num > 0 &&
+              heightParsed?.units === "px" &&
+              heightParsed.num > 0
+            ) {
+              frameWidth = Math.round(widthParsed.num);
+              frameHeight = Math.round(heightParsed.num);
+            }
+          }
+          if (frameWidth === undefined && item.width && item.width > 0) {
+            frameWidth = Math.round(item.width);
+          }
+          if (frameHeight === undefined && item.height && item.height > 0) {
+            frameHeight = Math.round(item.height);
+          }
+          setPageSizeType(page, "stretch");
+
+          const derived = deriveInitFrameSettings(
+            studioCtx.site,
+            targetArena,
+            page,
+          );
+          const width = frameWidth ?? derived.width ?? 1440;
+          const height = frameHeight ?? derived.height ?? 900;
+          if (!hasSitePages) {
+            hasSitePages = true;
+            if (pageArena) {
+              for (const row of pageArena.matrix.rows) {
+                if (row.cols.length > 0) {
+                  row.cols.splice(1);
+                  const singleFrame = row.cols[0].frame;
+                  singleFrame.viewMode = FrameViewMode.Stretch;
+                  singleFrame.width = width;
+                  singleFrame.height = height;
+                  ensureActivatedScreenVariantsForFrameByWidth(
+                    studioCtx.site,
+                    singleFrame,
+                  );
+                }
+              }
+            }
+          }
+
+          const mixedFrame =
+            frame === pageFrame
+              ? tplMgr.addNewMixedArenaFrame(targetArena, page.name, page, {
+                  viewMode: FrameViewMode.Stretch,
+                  width,
+                  height,
+                  insertPt,
+                })
+              : frame;
+          mixedFrame.viewMode = FrameViewMode.Stretch;
+          mixedFrame.width = width;
+          mixedFrame.height = height;
+          ensureActivatedScreenVariantsForFrameByWidth(
+            studioCtx.site,
+            mixedFrame,
+          );
+          createdFrames.push({ mixedFrame, x: item.x, y: item.y });
+
+          extractUsedFontsFromComponents(studioCtx.site, [page]).forEach(
+            (usage) =>
+              studioCtx.fontManager.loadFont(studioCtx, usage.fontFamily),
+          );
+          importedPages.push(page.name);
+        }
+
+        if (createdFrames.length === 0) {
+          tplMgr.removeArena(targetArena);
           continue;
         }
-        page.tplTree = maybeNode;
-        trackComponentRoot(page);
 
-        let frameWidth: number | undefined;
-        let frameHeight: number | undefined;
-        if (isTplVariantable(page.tplTree)) {
-          const rsh = RSH(
-            vtm.ensureBaseVariantSetting(page.tplTree).rs,
-            page.tplTree,
+        const hasFigmaCoords = createdFrames.every(
+          (entry) =>
+            typeof entry.x === "number" &&
+            Number.isFinite(entry.x) &&
+            typeof entry.y === "number" &&
+            Number.isFinite(entry.y),
+        );
+        if (hasFigmaCoords) {
+          const minX = Math.min(...createdFrames.map((entry) => entry.x!));
+          const minY = Math.min(...createdFrames.map((entry) => entry.y!));
+          const maxX = Math.max(
+            ...createdFrames.map(
+              (entry) => entry.x! + entry.mixedFrame.width,
+            ),
           );
-          const widthParsed = parseCssNumericNew(rsh.get("width"));
-          const heightParsed = parseCssNumericNew(rsh.get("height"));
-          if (
-            widthParsed?.units === "px" &&
-            widthParsed.num > 0 &&
-            heightParsed?.units === "px" &&
-            heightParsed.num > 0
-          ) {
-            frameWidth = Math.round(widthParsed.num);
-            frameHeight = Math.round(heightParsed.num);
+          const maxY = Math.max(
+            ...createdFrames.map(
+              (entry) => entry.y! + (entry.mixedFrame.height ?? 0),
+            ),
+          );
+          const offsetX = insertPt.x - (maxX - minX) / 2 - minX;
+          const offsetY = insertPt.y - (maxY - minY) / 2 - minY;
+          for (const entry of createdFrames) {
+            entry.mixedFrame.left = Math.round(entry.x! + offsetX);
+            entry.mixedFrame.top = Math.round(entry.y! + offsetY);
+          }
+        } else {
+          let rowTop = 0;
+          let nextLeft = 0;
+          for (let i = 0; i < createdFrames.length; i++) {
+            const { mixedFrame } = createdFrames[i];
+            if (i === 0) {
+              rowTop = mixedFrame.top ?? 0;
+              nextLeft =
+                (mixedFrame.left ?? 0) +
+                mixedFrame.width +
+                DEFAULT_MARGIN_FOR_NEW_FRAMES;
+            } else {
+              mixedFrame.top = rowTop;
+              mixedFrame.left = nextLeft;
+              nextLeft += mixedFrame.width + DEFAULT_MARGIN_FOR_NEW_FRAMES;
+            }
           }
         }
-        setPageSizeType(page, "stretch");
 
-        const derived = deriveInitFrameSettings(
-          studioCtx.site,
-          targetArena,
-          page,
-        );
-        const width = frameWidth ?? derived.width ?? 1440;
-        const height = frameHeight ?? derived.height ?? 900;
-        const mixedFrame =
-          frame === pageFrame
-            ? tplMgr.addNewMixedArenaFrame(targetArena, page.name, page, {
-                viewMode: FrameViewMode.Stretch,
-                width,
-                height,
-                insertPt,
-              })
-            : frame;
-        mixedFrame.viewMode = FrameViewMode.Stretch;
-        mixedFrame.width = width;
-        mixedFrame.height = height;
-        ensureActivatedScreenVariantsForFrameByWidth(
-          studioCtx.site,
-          mixedFrame,
-        );
-        if (importedPages.length === 0) {
-          rowTop = mixedFrame.top ?? 0;
-          nextLeft =
-            (mixedFrame.left ?? 0) +
-            mixedFrame.width +
-            DEFAULT_MARGIN_FOR_NEW_FRAMES;
-        } else {
-          mixedFrame.top = rowTop;
-          mixedFrame.left = nextLeft;
-          nextLeft += mixedFrame.width + DEFAULT_MARGIN_FOR_NEW_FRAMES;
-        }
-
-        extractUsedFontsFromComponents(studioCtx.site, [page]).forEach(
-          (usage) =>
-            studioCtx.fontManager.loadFont(studioCtx, usage.fontFamily),
-        );
-        importedPages.push(page.name);
+        firstArena ??= targetArena;
       }
 
-      if (importedPages.length === 0) {
-        tplMgr.removeArena(targetArena);
-        return ok(importedPages);
+      if (firstArena) {
+        studioCtx.switchToArena(firstArena);
       }
-      studioCtx.switchToArena(targetArena);
       return ok(importedPages);
     }),
   );
@@ -551,6 +639,7 @@ export const tplNodeFromFigmaData = (
   >,
   imagesToRename: Map<string, string>,
   replaceComponentInstances: boolean,
+  isPageRoot = false,
 ): TplNode | undefined => {
   const imageAssets = createImageAssets(uploadedImages, siteOps);
   const nodeAssets = createNodeAssets(nodeImages, siteOps);
@@ -562,6 +651,7 @@ export const tplNodeFromFigmaData = (
     imageAssets,
     nodeAssets,
     replaceComponentInstances,
+    isPageRoot,
   );
   const nodeToTpl = new Map(
     withoutNilTuples(nodes.map((node) => tuple(node, maker(node)))),
@@ -845,14 +935,48 @@ const getNodeToTplNode = (
   imageAssets: Map<string, ImageAsset>,
   nodeAssets: Map<SceneNode, { asset: ImageAsset; iconColor?: string }>,
   replaceComponentInstances: boolean,
+  isPageRoot = false,
 ) => {
+  // Page roots use height: stretch (auto in canvas/page wrappers), so
+  // percentage or bottom-anchored vertical constraints on direct children
+  // would collapse to 0px in CSS.
+  const normalizePageRootChildStyle = (
+    node: SceneNode,
+    flattened: Record<string, any>,
+  ) => {
+    if (
+      isPageRoot &&
+      node.parent &&
+      !node.parent.parent &&
+      flattened.position === "absolute"
+    ) {
+      if (
+        (typeof flattened.top === "string" && flattened.top.endsWith("%")) ||
+        flattened.bottom !== undefined
+      ) {
+        flattened.top = `${Math.round(node.y)}px`;
+        delete flattened.bottom;
+      }
+      if (
+        (typeof flattened.height === "string" &&
+          flattened.height.endsWith("%")) ||
+        flattened.height === undefined
+      ) {
+        flattened.height = `${Math.ceil(node.height)}px`;
+      }
+    }
+    return flattened;
+  };
+
   const setNodeStyle = (
     node: SceneNode,
     tpl: TplTag | TplComponent,
     styles: Array<Style>,
   ) => {
     const vs = vtm.ensureBaseVariantSetting(tpl);
-    RSH(vs.rs, tpl).merge(flattenStyles(styles));
+    RSH(vs.rs, tpl).merge(
+      normalizePageRootChildStyle(node, flattenStyles(styles)),
+    );
     if (!node.visible) {
       vs.dataCond = codeLit(false);
     }
@@ -1142,10 +1266,13 @@ const getNodeToTplNode = (
 
         const styleForText = styleForTextNode(node);
 
-        const styles = flattenStyles(
-          styleForDefaultShapeMixin(node, imageAssets),
-          styleForLayoutMixinAndConstraintMixin(node),
-          styleForText,
+        const styles = normalizePageRootChildStyle(
+          node,
+          flattenStyles(
+            styleForDefaultShapeMixin(node, imageAssets),
+            styleForLayoutMixinAndConstraintMixin(node),
+            styleForText,
+          ),
         );
 
         if (!styleForText || styleForText["color"] !== "transparent") {

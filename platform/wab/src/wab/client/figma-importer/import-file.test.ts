@@ -3,7 +3,7 @@ import type { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 
 const mocks = vi.hoisted(() => ({
   read: vi.fn(),
-  convert: vi.fn(),
+  convertPageLayers: vi.fn(),
   pick: vi.fn(),
   uploadImages: vi.fn(),
   uploadVectors: vi.fn(),
@@ -37,7 +37,7 @@ vi.mock("antd", () => ({
 vi.mock("comlink", () => ({
   wrap: () => ({
     read: mocks.read,
-    convert: mocks.convert,
+    convertPageLayers: mocks.convertPageLayers,
     [mocks.releaseProxy]: mocks.release,
   }),
   transfer: (value: unknown) => value,
@@ -77,8 +77,18 @@ beforeEach(() => {
   ctx.isAtTip = true;
   vi.mocked(ctx.canEditProject).mockReturnValue(true);
   vi.mocked(ctx.canEditBranch).mockReturnValue(true);
-  mocks.read.mockResolvedValue([{ id: "0:1", name: "Desktop" }]);
-  mocks.convert.mockResolvedValue({ n: [{}] });
+  mocks.read.mockResolvedValue([{ id: "0:1", name: "Desktop", layerCount: 1 }]);
+  mocks.convertPageLayers.mockResolvedValue([
+    {
+      id: "0:2",
+      name: "Home",
+      x: 100,
+      y: 200,
+      width: 1440,
+      height: 900,
+      data: { n: [{}] },
+    },
+  ]);
   mocks.denormalize.mockReturnValue({
     nodes: [{ type: "FRAME" }],
     imagesToRename: new Map(),
@@ -87,8 +97,10 @@ beforeEach(() => {
   mocks.createUploadCache.mockReturnValue(sharedCache);
   mocks.uploadImages.mockResolvedValue(new Map());
   mocks.uploadVectors.mockResolvedValue(new Map());
-  mocks.insert.mockImplementation(async (_ctx, pages) =>
-    pages.map((page: { pageName: string }) => page.pageName),
+  mocks.insert.mockImplementation(async (_ctx, arenas) =>
+    arenas.flatMap((arena: { layers: { pageName: string }[] }) =>
+      arena.layers.map((layer) => layer.pageName),
+    ),
   );
 });
 afterEach(() => {
@@ -96,53 +108,93 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("imports a single page without any page or component confirmation", async () => {
+it("imports a single Figma page as a canvas whose top-level layers become pages", async () => {
   await importFigmaFile(ctx, file());
   expect(mocks.pick).not.toHaveBeenCalled();
-  expect(mocks.convert).toHaveBeenCalledWith("0:1");
-  expect(mocks.insert).toHaveBeenCalledWith(
-    ctx,
-    [
-      expect.objectContaining({
-        pageName: "Desktop",
-        figmaData: expect.objectContaining({ nodes: [{ type: "FRAME" }] }),
-      }),
-    ],
-    "Design",
-  );
+  expect(mocks.convertPageLayers).toHaveBeenCalledWith("0:1");
+  expect(mocks.insert).toHaveBeenCalledWith(ctx, [
+    {
+      arenaName: "Desktop",
+      layers: [
+        expect.objectContaining({
+          pageName: "Home",
+          x: 100,
+          y: 200,
+          width: 1440,
+          height: 900,
+          figmaData: expect.objectContaining({ nodes: [{ type: "FRAME" }] }),
+        }),
+      ],
+    },
+  ]);
   expect(mocks.info).toHaveBeenCalledWith({
-    content: 'Imported "Desktop" page from Figma',
+    content: 'Imported "Home" page from Figma',
   });
   expect(mocks.terminate).toHaveBeenCalledOnce();
   expect(mocks.release).toHaveBeenCalledOnce();
 });
 
-it("offers pages once and imports only the selected pages", async () => {
+it("offers Figma pages once and creates one canvas per selected page with its top-level layers as pages", async () => {
   const pages = [
-    { id: "0:1", name: "中文页面" },
-    { id: "0:2", name: "Mobile" },
-    { id: "0:3", name: "Tablet" },
+    { id: "0:1", name: "中文页面", layerCount: 1 },
+    { id: "0:2", name: "Mobile", layerCount: 1 },
+    { id: "0:3", name: "Tablet", layerCount: 2 },
   ];
   mocks.read.mockResolvedValue(pages);
   mocks.pick.mockResolvedValue(["0:2"]);
   await importFigmaFile(ctx, file());
   expect(mocks.pick).toHaveBeenCalledExactlyOnceWith(pages);
-  expect(mocks.convert).toHaveBeenCalledExactlyOnceWith("0:2");
-  expect(mocks.insert).toHaveBeenCalledWith(
-    ctx,
-    [expect.objectContaining({ pageName: "Mobile" })],
-    "Design",
-  );
+  expect(mocks.convertPageLayers).toHaveBeenCalledExactlyOnceWith("0:2");
+  expect(mocks.insert).toHaveBeenCalledWith(ctx, [
+    {
+      arenaName: "Mobile",
+      layers: [expect.objectContaining({ pageName: "Home" })],
+    },
+  ]);
 
   vi.clearAllMocks();
   mocks.read.mockResolvedValue(pages);
   mocks.pick.mockResolvedValue(["0:1", "0:3"]);
-  mocks.insert.mockImplementation(async (_ctx, selected) =>
-    selected.map((page: { pageName: string }) => page.pageName),
+  mocks.convertPageLayers
+    .mockResolvedValueOnce([
+      {
+        id: "0:10",
+        name: "封面",
+        x: 0,
+        y: 0,
+        width: 1440,
+        height: 900,
+        data: { n: [{}] },
+      },
+    ])
+    .mockResolvedValueOnce([
+      {
+        id: "0:20",
+        name: "Overview",
+        x: 0,
+        y: 0,
+        width: 800,
+        height: 600,
+        data: { n: [{}] },
+      },
+      {
+        id: "0:21",
+        name: "Details",
+        x: 900,
+        y: 0,
+        width: 800,
+        height: 600,
+        data: { n: [{}] },
+      },
+    ]);
+  mocks.insert.mockImplementation(async (_ctx, arenas) =>
+    arenas.flatMap((arena: { layers: { pageName: string }[] }) =>
+      arena.layers.map((layer) => layer.pageName),
+    ),
   );
   await importFigmaFile(ctx, file());
-  expect(mocks.convert).toHaveBeenNthCalledWith(1, "0:1");
-  expect(mocks.convert).toHaveBeenNthCalledWith(2, "0:3");
+  expect(mocks.convertPageLayers).toHaveBeenNthCalledWith(1, "0:1");
+  expect(mocks.convertPageLayers).toHaveBeenNthCalledWith(2, "0:3");
   expect(mocks.createUploadCache).toHaveBeenCalledOnce();
   expect(mocks.uploadImages).toHaveBeenNthCalledWith(
     1,
@@ -157,27 +209,32 @@ it("offers pages once and imports only the selected pages", async () => {
     expect.objectContaining({ tag: "shared-cache" }),
   );
   expect(mocks.insert).toHaveBeenCalledTimes(1);
-  expect(mocks.insert).toHaveBeenCalledWith(
-    ctx,
-    [
-      expect.objectContaining({ pageName: "中文页面" }),
-      expect.objectContaining({ pageName: "Tablet" }),
-    ],
-    "Design",
-  );
+  expect(mocks.insert).toHaveBeenCalledWith(ctx, [
+    {
+      arenaName: "中文页面",
+      layers: [expect.objectContaining({ pageName: "封面" })],
+    },
+    {
+      arenaName: "Tablet",
+      layers: [
+        expect.objectContaining({ pageName: "Overview" }),
+        expect.objectContaining({ pageName: "Details" }),
+      ],
+    },
+  ]);
   expect(mocks.info).toHaveBeenCalledWith({
-    content: "Imported 2 pages from Figma",
+    content: "Imported 3 pages from Figma",
   });
 });
 
 it("cancels before uploading any resource or changing the Studio model", async () => {
   mocks.read.mockResolvedValue([
-    { id: "0:1", name: "One" },
-    { id: "0:2", name: "Two" },
+    { id: "0:1", name: "One", layerCount: 1 },
+    { id: "0:2", name: "Two", layerCount: 1 },
   ]);
   mocks.pick.mockResolvedValue(undefined);
   await importFigmaFile(ctx, file());
-  expect(mocks.convert).not.toHaveBeenCalled();
+  expect(mocks.convertPageLayers).not.toHaveBeenCalled();
   expect(mocks.uploadImages).not.toHaveBeenCalled();
   expect(mocks.uploadVectors).not.toHaveBeenCalled();
   expect(mocks.insert).not.toHaveBeenCalled();
@@ -185,7 +242,7 @@ it("cancels before uploading any resource or changing the Studio model", async (
   expect(mocks.terminate).toHaveBeenCalledOnce();
 });
 
-it.each(["read", "convert", "uploadImages"] as const)(
+it.each(["read", "convertPageLayers", "uploadImages"] as const)(
   "does not write a partial project when %s fails",
   async (step) => {
     mocks[step].mockRejectedValueOnce(new Error("fixture failure"));

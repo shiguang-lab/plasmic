@@ -326,13 +326,12 @@ export class FocusHeuristics {
     drillDown = false,
   ) {
     const path = this.selectionPath(target);
-    // The frame's implementation root is the canvas, rather than a group
-    // that must be entered before selecting its children.
+    // Isolated boundaries (modals / contentEditor) skip their fixed boundary
+    // wrapper; normal pages/components start at their root node.
     const root = path[0];
     let start =
       root instanceof ValNode &&
-      (root.fullKey === this.selectionRoot?.fullKey ||
-        root.tpl === root.valOwner?.tpl.component.tplTree)
+      root.fullKey === this.selectionRoot?.fullKey
         ? 1
         : 0;
     if (current && (current instanceof ValNode || current.val)) {

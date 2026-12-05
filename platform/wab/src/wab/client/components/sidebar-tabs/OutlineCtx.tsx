@@ -298,11 +298,7 @@ export class OutlineCtx {
       return true;
     }
 
-    if (key === this.rootNodeKey()) {
-      return true;
-    }
-
-    return this.expanded.get(key) ?? false;
+    return this.expanded.get(key) ?? (key === this.rootNodeKey());
   }
 
   setExpanded(key: OutlineNodeKey, value: boolean) {

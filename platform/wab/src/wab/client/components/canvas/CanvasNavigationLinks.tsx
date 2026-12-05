@@ -1,5 +1,5 @@
 import $ from "jquery";
-import styles from "./CanvasNavigationLinks.module.less";
+import styles from "@/wab/client/components/canvas/CanvasNavigationLinks.module.less";
 import { CanvasViewFieldRecipe, useCanvasViewValue } from "@/wab/client/components/canvas/canvas-view-inputs";
 import { computeElementVisibility } from "@/wab/client/components/canvas/HoverBox/visible-bounds";
 import { routeNavigation, NavigationRoute } from "@/wab/client/components/canvas/navigation-routing";
@@ -35,7 +35,9 @@ function frameBounds(studio: StudioCtx, target: FrameTarget, includeShell = fals
   if (element?.isConnected && studio.viewportCtx) {
     const shell = includeShell ? element.parentElement?.querySelector('[data-test-id="device-frame"]') : undefined;
     const box = shell?.getBoundingClientRect() ?? element.getBoundingClientRect();
-    return studio.viewportCtx.clientToScaler(Box.fromRect(box)).rect();
+    if (box.width > 0 && box.height > 0) {
+      return studio.viewportCtx.clientToScaler(Box.fromRect(box)).rect();
+    }
   }
   return { left: target.frame.left ?? 0, top: target.frame.top ?? 0, width: target.frame.width, height: getFrameHeight(target.frame) };
 }
@@ -183,32 +185,42 @@ function NavigationFrame({ view, frames, selected, onSelect }: { view: ViewCtx; 
       // Native drag/resize manipulations update geometry between model commits.
       if (studio.draggingObjectStore.getState() || studio.transformingObjectStore.getState()) { schedule(); }
     };
-    const schedule = () => { if (active && pending === undefined) { pending = requestAnimationFrame(update); } };
     const doc = view.canvasCtx.$doc()[0];
+    const observed = new Set<Element>([doc.body]);
+    const observeElement = (elt: Element) => {
+      if (!observed.has(elt)) {
+        observed.add(elt);
+        resize.observe(elt);
+      }
+    };
+    const observeSourceLinks = () => {
+      for (const link of links) {
+        const [, elements] = view.maybeDomsForTpl(link.tpl, { ignoreFocusedCloneKey: true });
+        for (const element of elements ?? []) {
+          for (let parent: Element | null = element; parent && parent !== doc.body; parent = parent.parentElement) {
+            observeElement(parent);
+          }
+        }
+      }
+    };
+    const schedule = () => { if (active && pending === undefined) { pending = requestAnimationFrame(() => { observeSourceLinks(); update(); }); } };
+    const resize = new ResizeObserver(schedule);
+    resize.observe(doc.body);
+    observeSourceLinks();
     const observer = new MutationObserver(schedule);
     observer.observe(doc.body, { subtree: true, childList: true, attributes: true, characterData: true });
     const frameObserver = new MutationObserver(schedule);
-    const resize = new ResizeObserver(schedule);
-    resize.observe(doc.body);
-    for (const link of links) {
-      const [, elements] = view.maybeDomsForTpl(link.tpl, { ignoreFocusedCloneKey: true });
-      for (const element of elements ?? []) {
-        for (let parent: Element | null = element; parent && parent !== doc.body; parent = parent.parentElement) {
-          resize.observe(parent);
-        }
-      }
-    }
     for (const item of frames) {
       const viewport = item.view?.canvasCtx.$viewport()[0];
       if (viewport) {
-        resize.observe(viewport);
+        observeElement(viewport);
         const header = viewport.parentElement?.querySelector(".CanvasFrame__Label");
         if (header) {
-          resize.observe(header);
+          observeElement(header);
           frameObserver.observe(header, { subtree: true, childList: true, characterData: true, attributes: true });
         }
         const shell = viewport.parentElement?.querySelector('[data-test-id="device-frame"]');
-        if (shell) { resize.observe(shell); frameObserver.observe(shell, { attributes: true }); }
+        if (shell) { observeElement(shell); frameObserver.observe(shell, { attributes: true }); }
         for (let parent: Element | null = viewport; parent && !parent.classList.contains("canvas-editor__scaler"); parent = parent.parentElement) {
           frameObserver.observe(parent, { childList: true, attributes: true, attributeFilter: ["style", "class"] });
         }
@@ -217,6 +229,14 @@ function NavigationFrame({ view, frames, selected, onSelect }: { view: ViewCtx; 
     const stopViewport = subscribeViewport(studio, (state) => state, schedule);
     const stopDrag = studio.draggingObjectStore.subscribe(schedule);
     const stopTransform = studio.transformingObjectStore.subscribe(schedule);
+    const viewStops = frames.flatMap((item) => {
+      const targetView = item.view;
+      if (!targetView) { return []; }
+      return [
+        targetView.initialRenderReadyStore.subscribe(schedule),
+        ...(targetView.csEvaluator ? [targetView.csEvaluator.renderStatusStore.subscribe(schedule)] : []),
+      ];
+    });
     const stylesChanged = studio.styleChanged.add(schedule);
     const framesChanged = studio.framesChanged.add(schedule);
     doc.addEventListener("scroll", schedule, true);
@@ -226,7 +246,7 @@ function NavigationFrame({ view, frames, selected, onSelect }: { view: ViewCtx; 
       active = false;
       if (pending !== undefined) { cancelAnimationFrame(pending); }
       observer.disconnect(); frameObserver.disconnect(); resize.disconnect();
-      stopViewport(); stopDrag(); stopTransform(); stylesChanged.detach(); framesChanged.detach();
+      stopViewport(); stopDrag(); stopTransform(); viewStops.forEach((s) => s()); stylesChanged.detach(); framesChanged.detach();
       doc.removeEventListener("scroll", schedule, true); view.disposeSignal.removeEventListener("abort", stop);
       doc.removeEventListener("load", schedule, true); doc.fonts?.removeEventListener("loadingdone", schedule);
       view.modelLifetime.removeEventListener("abort", stop);
@@ -235,7 +255,7 @@ function NavigationFrame({ view, frames, selected, onSelect }: { view: ViewCtx; 
     view.modelLifetime.addEventListener("abort", stop, { once: true });
     schedule();
     return stop;
-  }, [view, studio, frames, links]);
+  }, [view, studio, frames, links, renderCount]);
 
   const title = (link: PageNavigation) => link.target?.name ?? t(link.kind === "external" ? "External link" : link.kind === "anchor" ? "In-page link" : "Dynamic navigation");
   const trigger = (link: PageNavigation) => link.event === "href" || link.event === "onClick" ? t("Click") : link.event === "onFinish" ? t("Submit successfully") : link.event;
@@ -243,15 +263,22 @@ function NavigationFrame({ view, frames, selected, onSelect }: { view: ViewCtx; 
   return <div className={styles.layer} data-test-id="canvas-navigation-links" onPointerDownCapture={(event) => event.stopPropagation()} onMouseDownCapture={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
     <svg className={styles.svg} aria-label={t("Page navigation connections")}>
       <defs><marker id={markerId} viewBox="0 0 10 10" refX={9} refY={5} markerUnits="userSpaceOnUse" markerWidth={7 / zoom} markerHeight={7 / zoom} orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor" /></marker></defs>
-      {measured.map((item) => {
-        const id = `${view.arenaFrame().uuid}:${item.link.id}`;
-        const emphasis = selected === id || hovered === id;
-        const faded = selected && selected !== id;
-        return item.route && <g key={id}>
-          <path d={item.route.path} fill="none" stroke="currentColor" vectorEffect="non-scaling-stroke" strokeWidth={emphasis ? 1.5 : 1} opacity={faded ? 0.18 : emphasis ? 1 : 0.55} markerEnd={`url(#${markerId})`} />
-          <path className={styles.hit} d={item.route.path} fill="none" stroke="transparent" vectorEffect="non-scaling-stroke" strokeWidth={12} role="button" tabIndex={0} aria-label={`${trigger(item.link)} → ${title(item.link)}`} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onSelect(selected === id ? undefined : id); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(id); } if (event.key === "Escape") { onSelect(undefined); } }} onMouseEnter={() => setHovered(id)} onMouseLeave={() => setHovered(undefined)} />
-        </g>;
-      })}
+      {(() => {
+        const renderedMarkers = new Set<string>();
+        return measured.map((item) => {
+          const id = `${view.arenaFrame().uuid}:${item.link.id}`;
+          const emphasis = selected === id || hovered === id;
+          const faded = selected && selected !== id;
+          const end = item.route?.points[item.route.points.length - 1];
+          const markerKey = end ? `${end.x}:${end.y}` : "";
+          const showMarker = emphasis || (!faded && (!markerKey || !renderedMarkers.has(markerKey)));
+          if (showMarker && markerKey && !emphasis) { renderedMarkers.add(markerKey); }
+          return item.route && <g key={id}>
+            <path d={item.route.path} fill="none" stroke="currentColor" vectorEffect="non-scaling-stroke" strokeWidth={emphasis ? 1.5 : 1} opacity={faded ? 0.18 : emphasis ? 1 : 0.55} markerEnd={showMarker ? `url(#${markerId})` : undefined} />
+            <path className={styles.hit} d={item.route.path} fill="none" stroke="transparent" vectorEffect="non-scaling-stroke" strokeWidth={12} role="button" tabIndex={0} aria-label={`${trigger(item.link)} → ${title(item.link)}`} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onSelect(selected === id ? undefined : id); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(id); } if (event.key === "Escape") { onSelect(undefined); } }} onMouseEnter={() => setHovered(id)} onMouseLeave={() => setHovered(undefined)} />
+          </g>;
+        });
+      })()}
     </svg>
     {measured.map((item) => {
       const id = `${view.arenaFrame().uuid}:${item.link.id}`;

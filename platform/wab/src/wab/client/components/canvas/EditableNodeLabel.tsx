@@ -53,7 +53,10 @@ function EditableNodeLabelContent(
   }, [isRenamingFocused]);
 
   return editing ? (
-    <div className={cx(className, styles.container)}>
+    <div
+      className={cx(className, styles.container)}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
       {icon && <div className="InlineIcon mr-sm">{icon}</div>}
       <OnClickAway onDone={onDone}>
         <div>

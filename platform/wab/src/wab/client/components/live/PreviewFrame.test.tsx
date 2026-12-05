@@ -139,7 +139,14 @@ it("switches phone, tablet and absent shells and updates the usable viewport wit
     expect(view.container.querySelector('[data-test-id="device-frame"]')).toBeNull();
     changeViewport("phone", 393, 852);
     act(() => preview.store.setState((state) => ({ previewData: { ...ensure(state.previewData, "Preview data"), full: true } })));
+    expect(view.container.querySelector('[data-test-id="device-frame"]')).not.toBeNull();
+    expect(container?.style.width).toBe("393px");
+    expect(container?.style.height).toBe("852px");
+    expect(iframe?.style.height).toBe("852px");
+    changeViewport("desktop", 1440, 900);
     expect(view.container.querySelector('[data-test-id="device-frame"]')).toBeNull();
+    expect(container?.style.width).toBe("100%");
+    expect(container?.style.height).toBe("100%");
   } finally { view.unmount(); fixture.ctx.dispose(); }
 });
 

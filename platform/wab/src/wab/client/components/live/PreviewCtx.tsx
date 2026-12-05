@@ -319,23 +319,43 @@ export class PreviewCtx {
       }
     }
     const previousIndex = this.navigationIndex;
+    await this.replaceNavigationEntry(
+      { ...location, search: settings.size ? `?${settings}` : "" },
+      index,
+      this.navigationEntries,
+      {
+        fromPath: this.previewPath,
+        toPath: readBusinessLocation(location.hash).pathname,
+        preset: (index < previousIndex ? this.navigationEntries[previousIndex] : location).transition,
+        reverse: index < previousIndex,
+      },
+    );
+  }
+
+  private async replaceNavigationEntry(
+    location: Partial<Location>,
+    targetIndex: number,
+    nextEntries: PreviewState["navigationEntries"],
+    transition: PageNavigationTransition,
+  ) {
+    const previousIndex = this.navigationIndex;
+    const previousEntries = this.navigationEntries;
     const previousTransition = this.navigationTransition;
-    this.navigationTransition = {
-      fromPath: this.previewPath,
-      toPath: readBusinessLocation(location.hash).pathname,
-      preset: (index < previousIndex ? this.navigationEntries[previousIndex] : location).transition,
-      reverse: index < previousIndex,
-    };
-    this.update({ navigating: true, navigationIndex: index });
+    this.navigationTransition = transition;
+    this.update({
+      navigating: true,
+      navigationEntries: nextEntries,
+      navigationIndex: targetIndex,
+    });
     try {
       // Replace the Studio route; never traverse the editor's browser history.
-      await this.pushRouteToHistory(
-        { ...location, search: settings.size ? `?${settings}` : "" },
-        true,
-      );
+      await this.pushRouteToHistory(location, true);
     } catch (error) {
       this.navigationTransition = previousTransition;
-      this.update({ navigationIndex: previousIndex });
+      this.update({
+        navigationEntries: previousEntries,
+        navigationIndex: previousIndex,
+      });
       throw error;
     } finally {
       this.update({ navigating: false });
@@ -644,6 +664,24 @@ export class PreviewCtx {
     return getComponentByPath(this.studioCtx, pathname) || pathname;
   }
 
+  private findReturnNavigationIndex(
+    pathname: string,
+    componentUuid: string | null,
+  ) {
+    for (let index = this.navigationIndex - 1; index >= 0; index--) {
+      const entry = this.navigationEntries[index];
+      const entryComponent =
+        new URLSearchParams(entry.search).get("component") ?? null;
+      if (
+        entryComponent === componentUuid &&
+        readBusinessLocation(entry.hash).pathname === pathname
+      ) {
+        return index;
+      }
+    }
+    return -1;
+  }
+
   /** Handle navigation, whether via a link or an interaction. */
   async handleNavigation(href: string, transition?: PageTransitionPreset) {
     const current = ensure(this.previewData, "Preview route missing");
@@ -652,18 +690,53 @@ export class PreviewCtx {
       showCanvasPageNavigationNotification(this.studioCtx, href);
       return;
     }
+    const componentPath = this.componentForNavigation(destination.pathname);
+    const currentComponentParam = new URLSearchParams(
+      this.hostFrameCtx.history.location.search,
+    ).get("component");
+    const targetComponentParam =
+      typeof componentPath !== "string" && !componentPath.component.pageMeta
+        ? componentPath.component.uuid
+        : null;
+    const returnIndex =
+      this.isLive &&
+      destination.pathname !== current.previewPath &&
+      targetComponentParam === currentComponentParam
+        ? this.findReturnNavigationIndex(destination.pathname, targetComponentParam)
+        : -1;
+    const routeData = {
+      componentPath,
+      pageQuery: readBusinessQuery(destination.search),
+      pageHash: destination.hash,
+      allVariants:
+        destination.pathname === current.previewPath ? current.allVariants : [],
+    };
+    if (returnIndex >= 0) {
+      const location = await this.buildRouteLocation(routeData);
+      const leavingTransition =
+        this.navigationEntries[this.navigationIndex]?.transition;
+      const preset =
+        transition === "none" || transition === "fade"
+          ? transition
+          : leavingTransition ?? transition;
+      return this.replaceNavigationEntry(
+        location,
+        returnIndex,
+        this.navigationEntries.slice(0, returnIndex + 1),
+        {
+          fromPath: current.previewPath,
+          toPath: destination.pathname,
+          preset,
+          reverse: true,
+        },
+      );
+    }
     this.navigationTransition = {
       fromPath: current.previewPath,
       toPath: destination.pathname,
       preset: transition,
     };
-    return this.pushRoute({
-      componentPath: this.componentForNavigation(destination.pathname),
-      pageQuery: readBusinessQuery(destination.search),
-      pageHash: destination.hash,
-      allVariants:
-        destination.pathname === current.previewPath ? current.allVariants : [],
-    });
+    return this.pushRoute(routeData);
   }
 
   /** Update the preview viewport. */
@@ -673,7 +746,7 @@ export class PreviewCtx {
     return this.pushRoute(previewData);
   }
 
-  private async pushRoute({
+  private async buildRouteLocation({
     componentPath,
     pageQuery,
     pageHash,
@@ -682,13 +755,13 @@ export class PreviewCtx {
     height,
     allVariants,
     branchName,
-  }: Partial<PreviewInputData>) {
+  }: Partial<PreviewInputData>): Promise<Partial<Location>> {
     if (!this.previewData) {
       await this.parseRoute();
     }
 
     const prev = ensure(this.previewData, "missing previous previewData");
-    const location = mkPreviewRoute(this.studioCtx.siteInfo.id, {
+    return mkPreviewRoute(this.studioCtx.siteInfo.id, {
       full: prev.full,
       publishedTemplate: prev.publishedTemplate,
       presentationCode: prev.presentationCode,
@@ -701,7 +774,10 @@ export class PreviewCtx {
       allVariants: allVariants || prev.allVariants,
       branchName: branchName === undefined ? prev.branchName : branchName,
     });
-    return this.pushRouteToHistory(location);
+  }
+
+  private async pushRoute(input: Partial<PreviewInputData>) {
+    return this.pushRouteToHistory(await this.buildRouteLocation(input));
   }
 
   private async pushRouteToHistory(
@@ -716,9 +792,24 @@ export class PreviewCtx {
       search: target.search ?? "",
       hash: target.hash ?? "",
     };
+    const normalizeUrlPart = (key: "pathname" | "search" | "hash", value: string) => {
+      if (!value) {
+        return "";
+      }
+      try {
+        const suffix = key === "pathname"
+          ? (value.startsWith("/") ? value : `/${value}`)
+          : key === "search"
+            ? (value.startsWith("?") ? value : `?${value}`)
+            : (value.startsWith("#") ? value : `#${value}`);
+        return new URL(key === "pathname" ? suffix : `/${suffix}`, "https://route.invalid")[key];
+      } catch {
+        return value;
+      }
+    };
     const matches = (current: Location) =>
       (["pathname", "search", "hash"] as const).every(
-        (key) => (current[key] || "") === (expected[key] || ""),
+        (key) => normalizeUrlPart(key, current[key] || "") === normalizeUrlPart(key, expected[key] || ""),
       );
     await new Promise<void>((resolve, reject) => {
       const dispose = history.listen(({ location: current }) => {
@@ -940,7 +1031,7 @@ export async function getUrlsForLiveMode(
     excludeMediaQuery: true,
   }).filter((v) => pinManager.isActive(v));
 
-  const deviceFrame = !full && isPageComponent(component) ? getDeviceFrame(arenaFrame.width, arenaFrame.height) : undefined;
+  const deviceFrame = isPageComponent(component) ? getDeviceFrame(arenaFrame.width, arenaFrame.height) : undefined;
   return mkPreviewRoute(studioCtx.siteInfo.id, {
     full,
     publishedTemplate: !!studioCtx.siteInfo.publishedTemplateVersion,
@@ -953,8 +1044,8 @@ export async function getUrlsForLiveMode(
     pageQuery: viewCtx.component.pageMeta?.query || {},
     pageHash: "",
     allVariants: [...variants, ...global],
-    width: full ? DEFAULT_VIEWPORT_WIDTH : arenaFrame.width,
-    height: full ? DEFAULT_VIEWPORT_HEIGHT : deviceFrame ? arenaFrame.height : getFrameHeight(arenaFrame),
+    width: deviceFrame ? arenaFrame.width : full ? DEFAULT_VIEWPORT_WIDTH : arenaFrame.width,
+    height: deviceFrame ? arenaFrame.height : full ? DEFAULT_VIEWPORT_HEIGHT : getFrameHeight(arenaFrame),
     branchName: studioCtx.branchInfo()?.name ?? null,
   });
 }

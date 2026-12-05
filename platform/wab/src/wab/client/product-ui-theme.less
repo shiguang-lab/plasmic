@@ -383,6 +383,9 @@
     color: var(--ant-color-text);
     border-color: var(--ant-color-border);
   }
+  & :global(.textbox):hover:not(:focus), & :global(.select-dropdown__button):hover:not(:focus) {
+    box-shadow: inset 0 0 0 1px var(--ant-color-border);
+  }
   & :global(.textbox)::placeholder, & :global(.dropdown-input-container) input::placeholder {
     color: var(--ant-color-text-placeholder);
   }

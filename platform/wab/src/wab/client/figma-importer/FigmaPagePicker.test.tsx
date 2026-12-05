@@ -23,9 +23,9 @@ it("supports multi-select and select all, preserving page order and names", () =
   render(
     <FigmaPagePicker
       pages={[
-        { id: "a", name: "桌面设计" },
-        { id: "b", name: "Mobile" },
-        { id: "c", name: "Tablet" },
+        { id: "a", name: "桌面设计", layerCount: 1 },
+        { id: "b", name: "Mobile", layerCount: 4 },
+        { id: "c", name: "Tablet", layerCount: 2 },
       ]}
       onSelect={select}
       onCancel={vi.fn()}
@@ -34,6 +34,8 @@ it("supports multi-select and select all, preserving page order and names", () =
   expect(screen.getByRole("dialog")).toHaveAccessibleName(
     "Select Figma pages to import",
   );
+  expect(screen.getByText("1 layer")).toBeInTheDocument();
+  expect(screen.getByText("4 layers")).toBeInTheDocument();
   const importBtn = screen.getByRole("button", { name: "Import" });
   expect(importBtn).toBeDisabled();
 
@@ -57,6 +59,7 @@ it("filters large page lists without losing existing selections", () => {
   const pages = Array.from({ length: 8 }, (_, idx) => ({
     id: `p${idx}`,
     name: idx === 0 ? "Cover" : `REQ${idx}_还款模块`,
+    layerCount: idx + 1,
   }));
   render(<FigmaPagePicker pages={pages} onSelect={select} onCancel={vi.fn()} />);
 
@@ -81,8 +84,8 @@ it("cancels without selecting pages and localizes UI without changing page names
   render(
     <FigmaPagePicker
       pages={[
-        { id: "a", name: "Desktop" },
-        { id: "b", name: "Mobile" },
+        { id: "a", name: "Desktop", layerCount: 2 },
+        { id: "b", name: "Mobile", layerCount: 3 },
       ]}
       onSelect={select}
       onCancel={cancel}
@@ -96,6 +99,7 @@ it("cancels without selecting pages and localizes UI without changing page names
     screen.getByRole("checkbox", { name: "Desktop" }),
   ).toBeInTheDocument();
   expect(screen.getByRole("checkbox", { name: "全选" })).toBeInTheDocument();
+  expect(screen.getByText("2 个图层")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "取消" }));
   expect(cancel).toHaveBeenCalledOnce();
   expect(select).not.toHaveBeenCalled();

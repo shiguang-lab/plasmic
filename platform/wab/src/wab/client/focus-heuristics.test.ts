@@ -203,7 +203,7 @@ describe("FocusHeuristics", function () {
       const leaf = inner.contents[0].children[0];
       const fh = getHeuristics();
       expect(fh.bestFocusTarget(leaf, { exact: false }).focusTarget).toBe(
-        outer,
+        valTree,
       );
       const direct = fh.bestFocusTarget(leaf, {
         exact: false,
@@ -331,8 +331,15 @@ describe("FocusHeuristics", function () {
         );
         const fh = getHeuristics();
         expect(fh.bestFocusTarget(leaf, { exact: false }).focusTarget).toBe(
-          valTree.children[0],
+          valTree,
         );
+        expect(
+          fh.bestFocusTarget(leaf, {
+            exact: false,
+            curFocused: valTree,
+            drillDown: true,
+          }).focusTarget,
+        ).toBe(valTree.children[0]);
         expect(
           fh.bestFocusTarget(leaf, { exact: false, deepSelect: true })
             .focusTarget,
@@ -359,16 +366,23 @@ describe("FocusHeuristics", function () {
       }),
     );
 
-    it("normal selection chooses the outer layout, and repeated single clicks stay there", () => {
+    it("normal selection chooses the root layout, and repeated single clicks stay there", () => {
       const group = valTree.children[0];
       const leaf = group.children[0].children[0];
       const fh = getHeuristics();
       expect(fh.bestFocusTarget(leaf, { exact: false }).focusTarget).toBe(
-        group,
+        valTree,
       );
       expect(
-        fh.bestFocusTarget(leaf, { exact: false, curFocused: group })
+        fh.bestFocusTarget(leaf, { exact: false, curFocused: valTree })
           .focusTarget,
+      ).toBe(valTree);
+      expect(
+        fh.bestFocusTarget(leaf, {
+          exact: false,
+          curFocused: valTree,
+          drillDown: true,
+        }).focusTarget,
       ).toBe(group);
       expect(fh.bestFocusTarget(leaf, { exact: true }).focusTarget).toBe(leaf);
       expect(
@@ -447,7 +461,7 @@ describe("FocusHeuristics", function () {
       ).toBe(nested.children[1]);
     });
 
-    it("six rapid completed clicks descend three levels and Command still selects the leaf", () => {
+    it("eight rapid completed clicks descend four levels from root and Command still selects the leaf", () => {
       evalTpl({ tplTree: Tpls.mkTplTag("div", [
         Tpls.mkTplTag("section", [Tpls.mkTplTag("div", [
           Tpls.mkTplTag("div", [Tpls.mkTplTag("span")]),
@@ -465,7 +479,7 @@ describe("FocusHeuristics", function () {
       };
       const fh = getHeuristics();
       let current: Selectable | null = null;
-      const selected = Array.from({ length: 6 }, (_, index) => {
+      const selected = Array.from({ length: 8 }, (_, index) => {
         tracker.start(event, frame, index * 80);
         current = fh.bestFocusTarget(leaf, { exact: false, curFocused: current }).focusTarget;
         if (tracker.finish(event, index * 80 + 20)) {
@@ -475,17 +489,17 @@ describe("FocusHeuristics", function () {
         }
         return current;
       });
-      expect(selected).toEqual([outer, inner, inner, nested, nested, leaf]);
-      tracker.start(event, frame, 600);
-      tracker.finish(event, 620);
+      expect(selected).toEqual([valTree, outer, outer, inner, inner, nested, nested, leaf]);
+      tracker.start(event, frame, 760);
+      tracker.finish(event, 780);
       const command = { ...event, metaKey: true };
-      tracker.start(command, frame, 680);
+      tracker.start(command, frame, 840);
       expect(fh.bestFocusTarget(leaf, {
         exact: false, curFocused: outer, deepSelect: true,
       }).focusTarget).toBe(leaf);
-      expect(tracker.finish(command, 700)).toBe(false);
-      tracker.start(event, frame, 760);
-      expect(tracker.finish(event, 780)).toBe(false);
+      expect(tracker.finish(command, 860)).toBe(false);
+      tracker.start(event, frame, 920);
+      expect(tracker.finish(event, 940)).toBe(false);
     });
 
     it("clicking outside the entered layout selects the branch at the common parent", () => {
@@ -519,8 +533,15 @@ describe("FocusHeuristics", function () {
       const leaf = instance.contents[0].children[1];
       const fh = getHeuristics();
       expect(fh.bestFocusTarget(leaf, { exact: false }).focusTarget).toBe(
-        group,
+        valTree,
       );
+      expect(
+        fh.bestFocusTarget(leaf, {
+          exact: false,
+          curFocused: valTree,
+          drillDown: true,
+        }).focusTarget,
+      ).toBe(group);
       expect(
         fh.bestFocusTarget(leaf, {
           exact: false,
@@ -555,8 +576,15 @@ describe("FocusHeuristics", function () {
       );
       const fh = getHeuristics();
       expect(fh.bestFocusTarget(leaf, { exact: false }).focusTarget).toBe(
-        instance,
+        valTree,
       );
+      expect(
+        fh.bestFocusTarget(leaf, {
+          exact: false,
+          curFocused: valTree,
+          drillDown: true,
+        }).focusTarget,
+      ).toBe(instance);
       expect(
         fh.bestFocusTarget(leaf, {
           exact: false,
@@ -598,7 +626,9 @@ describe("FocusHeuristics", function () {
       const ops = new ViewOps({ viewCtx: view });
       vi.spyOn(ops as any, "focusHeuristics").mockReturnValue(getHeuristics());
       const resolve = (drillDown = false, exact = false) => Reflect.get(ops, "resolveFocusTarget").call(ops, leaf, { exact, drillDown }).focusTarget;
-      expect(resolve()).toBe(instance);
+      expect(resolve()).toBe(valTree);
+      current = valTree;
+      expect(resolve(true)).toBe(instance);
       current = instance;
       expect(resolve()).toBe(instance);
       expect(resolve(true)).toBe(leaf);
@@ -639,8 +669,15 @@ describe("FocusHeuristics", function () {
       expect(fh.selectionParent(leaf)).toBe(instance);
       expect(fh.selectionChildren(instance)).toEqual([leaf]);
       expect(fh.bestFocusTarget(leaf, { exact: false }).focusTarget).toBe(
-        group,
+        valTree,
       );
+      expect(
+        fh.bestFocusTarget(leaf, {
+          exact: false,
+          curFocused: valTree,
+          drillDown: true,
+        }).focusTarget,
+      ).toBe(group);
       expect(
         fh.bestFocusTarget(leaf, {
           exact: false,
@@ -670,8 +707,15 @@ describe("FocusHeuristics", function () {
       expect(fh.selectionParent(leaf)).toBe(group);
       expect(fh.selectionChildren(group)).toEqual([leaf]);
       expect(fh.bestFocusTarget(leaf, { exact: false }).focusTarget).toBe(
-        group,
+        valTree,
       );
+      expect(
+        fh.bestFocusTarget(leaf, {
+          exact: false,
+          curFocused: valTree,
+          drillDown: true,
+        }).focusTarget,
+      ).toBe(group);
       expect(
         fh.bestFocusTarget(leaf, { exact: false, curFocused: group })
           .focusTarget,

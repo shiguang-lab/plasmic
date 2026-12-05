@@ -1,4 +1,4 @@
-import themeStyles from "./PreviewFrame.module.less";
+import themeStyles from "@/wab/client/components/live/PreviewFrame.module.less";
 import { trapInteractionError } from "@/wab/client/components/canvas/studio-canvas-util";
 import { PreviewCtx, usePreviewSelector } from "@/wab/client/components/live/PreviewCtx";
 import { PreviewLoading } from "@/wab/client/components/live/PreviewLoading";
@@ -488,7 +488,7 @@ export function PreviewFrame({
 
   const updateFrameBgColor = useFrameBgColor(iframe, previewCtx);
 
-  const fillsWindow = full || viewportMode === "desktop";
+  const fillsWindow = viewportMode === "desktop";
   const dimensions = draft ?? {
     width: width,
     height: height,
@@ -558,7 +558,11 @@ export function PreviewFrame({
             left: fillsWindow
               ? 0
               : (available.width - dimensions.width * scale) / 2,
-            top: fillsWindow ? 0 : 20 + (deviceFrame?.insetTop ?? 0) * scale,
+            top: fillsWindow
+              ? 0
+              : full
+                ? Math.max(20, (available.height - presentationSize.height * scale) / 2) + (deviceFrame?.insetTop ?? 0) * scale
+                : 20 + (deviceFrame?.insetTop ?? 0) * scale,
             transform: fillsWindow ? undefined : `scale(${scale})`,
             transformOrigin: "top left",
             boxShadow: fillsWindow ? "none" : undefined,

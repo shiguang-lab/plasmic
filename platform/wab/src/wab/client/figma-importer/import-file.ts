@@ -1,4 +1,9 @@
-import { denormalizeFigmaData, insertFigmaPages } from "@/wab/client/figma";
+import {
+  denormalizeFigmaData,
+  FigmaArenaInput,
+  FigmaPageInput,
+  insertFigmaPages,
+} from "@/wab/client/figma";
 import { pickFigmaPages } from "@/wab/client/figma-importer/FigmaPagePicker";
 import {
   createFigmaUploadCache,
@@ -98,36 +103,44 @@ export async function importFigmaFile(studioCtx: StudioCtx, file: File) {
         ) {
           return;
         }
-        // Convert and upload all selected pages before mutating the Studio model.
+        // Convert and upload all selected Figma pages' top-level layers before
+        // mutating the Studio model.
         const uploadCache = createFigmaUploadCache();
-        const prepared: {
-          page: FigPage;
-          nodes: ReturnType<typeof denormalizeFigmaData>["nodes"];
-          imagesToRename: ReturnType<
-            typeof denormalizeFigmaData
-          >["imagesToRename"];
-          uploadedImages: Awaited<ReturnType<typeof uploadFigmaImages>>;
-          nodeImages: Awaited<ReturnType<typeof uploadNodeImages>>;
-        }[] = [];
+        const preparedArenas: FigmaArenaInput[] = [];
         for (const page of selectedPages) {
-          const data = await wait(reader.convert(page.id));
-          const { nodes, imagesToRename } = denormalizeFigmaData(data);
-          if (!nodes.length) {
-            continue;
+          const layers = await wait(reader.convertPageLayers(page.id));
+          const preparedLayers: FigmaPageInput[] = [];
+          for (const layer of layers) {
+            const { nodes, imagesToRename } = denormalizeFigmaData(layer.data);
+            if (!nodes.length) {
+              continue;
+            }
+            const [uploadedImages, nodeImages] = await Promise.all([
+              uploadFigmaImages(layer.data, studioCtx.appCtx, uploadCache),
+              uploadNodeImages(nodes, studioCtx.appCtx, uploadCache),
+            ]);
+            preparedLayers.push({
+              pageName: layer.name,
+              x: layer.x,
+              y: layer.y,
+              width: layer.width,
+              height: layer.height,
+              figmaData: {
+                nodes,
+                uploadedImages,
+                nodeImages,
+                imagesToRename,
+              },
+            });
           }
-          const [uploadedImages, nodeImages] = await Promise.all([
-            uploadFigmaImages(data, studioCtx.appCtx, uploadCache),
-            uploadNodeImages(nodes, studioCtx.appCtx, uploadCache),
-          ]);
-          prepared.push({
-            page,
-            nodes,
-            imagesToRename,
-            uploadedImages,
-            nodeImages,
-          });
+          if (preparedLayers.length > 0) {
+            preparedArenas.push({
+              arenaName: page.name,
+              layers: preparedLayers,
+            });
+          }
         }
-        if (prepared.length === 0) {
+        if (preparedArenas.length === 0) {
           notification.error({
             message: t("Could not import Figma file"),
             description: t(
@@ -146,20 +159,10 @@ export async function importFigmaFile(studioCtx: StudioCtx, file: File) {
           return;
         }
         const previousArena = studioCtx.currentArena;
-        const arenaName = file.name.replace(/\.fig$/i, "").trim() || "Figma";
         try {
           const importedPages = await insertFigmaPages(
             studioCtx,
-            prepared.map((item) => ({
-              pageName: item.page.name,
-              figmaData: {
-                nodes: item.nodes,
-                uploadedImages: item.uploadedImages,
-                nodeImages: item.nodeImages,
-                imagesToRename: item.imagesToRename,
-              },
-            })),
-            arenaName,
+            preparedArenas,
           );
           if (importedPages.length === 1) {
             void message.success({

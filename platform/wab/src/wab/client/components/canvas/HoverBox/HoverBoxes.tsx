@@ -908,7 +908,11 @@ function HoverBoxInner_({ viewProps }: { viewProps: HoverBoxViewProps }) {
                 className={styles.hoverBoxTagContainer}
                 style={tagPlacement}
               >
-                <div ref={frameTagRef} className="node-outline-tag">
+                <div
+                  ref={frameTagRef}
+                  className="node-outline-tag"
+                  data-canvas-artboard-uid={state?.targetUid}
+                >
                   {state?.tagName && (canManipulate ? (
                     <EditableNodeLabel
                       studioCtx={studioCtx}

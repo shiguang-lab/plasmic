@@ -326,3 +326,16 @@ it("retires departed frame outlines in one bounded publication despite a synchro
     expect(f.outline.isFrameExpanded(f.frames[0])).toBe(false);
   } finally { stop(); f.outline.dispose(); }
 });
+
+it("defaults the root node open while allowing manual collapse and ancestor reveal", () => {
+  const f = setup();
+  const frameOutline = f.outline.getFrameOutline(f.frames[0]);
+  f.select(f.frames[0], f.branchA);
+  const rootKey = ensure(frameOutline.rootNodeKey(), "Root outline key");
+  expect(frameOutline.isExpanded(rootKey)).toBe(true);
+  frameOutline.setExpanded(rootKey, false);
+  expect(frameOutline.isExpanded(rootKey)).toBe(false);
+  f.select(f.frames[0], f.leafA);
+  expect(frameOutline.isExpanded(rootKey)).toBe(true);
+  f.outline.dispose();
+});

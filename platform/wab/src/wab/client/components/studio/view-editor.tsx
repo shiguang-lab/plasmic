@@ -145,7 +145,7 @@ import { useStore } from "zustand";
 
 const minDragPx = 4;
 interface DragState {
-  sourceViewCtx: ViewCtx;
+  sourceViewCtx?: ViewCtx;
   artboard?: {
     frame: ArenaFrame;
     lifetime: AbortSignal;
@@ -1206,13 +1206,28 @@ private async handleMouseDown(
       e.stopPropagation();
       this.canvasClicks.reset();
       this.canvasClipper?.focus({ preventScroll: true });
-      sc.changeSelection(() =>
-        sc.setStudioFocusOnFrame({
+      const selectArtboard = () =>
+        sc.changeSelection(() =>
+          sc.setStudioFocusOnFrame({
+            frame: artboard,
+            autoZoom: false,
+            appendToMultiSelection: e.shiftKey,
+          }),
+        );
+      if (!this.canDragArtboard(e, artboard)) {
+        selectArtboard();
+        return;
+      }
+      const alreadySelected = sc.focusedFrames().includes(artboard);
+      this.dragState = {
+        ...this.makeDragState(e, sc.tryGetViewCtxForFrame(artboard)),
+        artboard: {
           frame: artboard,
-          autoZoom: false,
-          appendToMultiSelection: e.shiftKey,
-        }),
-      );
+          lifetime: sc.arenaState.lifetime(),
+          selectOnDrag: !alreadySelected,
+          click: selectArtboard,
+        },
+      };
       return;
     }
 
@@ -1282,7 +1297,8 @@ private async handleMouseDown(
     if (
       frame &&
       this.canDragArtboard(e, frame) &&
-      sc.focusedFrames().includes(frame)
+      (sc.focusedFrames().includes(frame) ||
+        this.isArtboardRootSelected(targetVc))
     ) {
       // Keep the artboard selection until the pointer commits to a click or drag.
       const pressedAt = Date.now();
@@ -1300,6 +1316,15 @@ private async handleMouseDown(
     this.handleLayerMouseDown(e, $target, targetVc);
   }
 
+  private isArtboardRootSelected(view: ViewCtx | undefined) {
+    if (!view || view.isDisposed) {
+      return false;
+    }
+    const tpls = view.focusedTpls();
+    const tpl = tpls.length === 1 ? tpls[0] : null;
+    return !!tpl && view.getViewOps().isRootNodeOfFrame(tpl);
+  }
+
   private canDragArtboard(e: MouseEvent, frame: ArenaFrame) {
     const sc = this.props.studioCtx;
     return (
@@ -1309,11 +1334,11 @@ private async handleMouseDown(
     );
   }
 
-  private makeDragState(e: MouseEvent, sourceViewCtx: ViewCtx): DragState {
+  private makeDragState(e: MouseEvent, sourceViewCtx?: ViewCtx): DragState {
     const point = new Pt(e.clientX, e.clientY);
     return {
       sourceViewCtx,
-      initClientPt: isCanvasIframeEvent(e)
+      initClientPt: sourceViewCtx && isCanvasIframeEvent(e)
         ? frameToClientPt(point, sourceViewCtx)
         : point,
       initScreenX: e.screenX,
@@ -1549,7 +1574,7 @@ private async handleMouseMove(e: MouseEvent, vc: ViewCtx | undefined | null) {
       return;
     }
 
-    if (s.sourceViewCtx.isDisposed || sc.freestyleState()) {
+    if (s.sourceViewCtx?.isDisposed || sc.freestyleState()) {
       return;
     }
     if (s.artboard?.lifetime.aborted) {
@@ -1573,7 +1598,8 @@ private async handleMouseMove(e: MouseEvent, vc: ViewCtx | undefined | null) {
           sc.isPositionManagedFrame(frame) ||
           !(selectOnDrag
             ? getArenaFrames(sc.currentArena).includes(frame)
-            : sc.focusedFrames().includes(frame))
+            : sc.focusedFrames().includes(frame) ||
+              this.isArtboardRootSelected(s.sourceViewCtx))
         ) {
           this.cancelCanvasGesture();
           return;
@@ -1589,7 +1615,7 @@ private async handleMouseMove(e: MouseEvent, vc: ViewCtx | undefined | null) {
           this.dragState = { ...this.dragState, dragMoveManager: manager };
           sc.setIsDraggingObject(true);
         }
-      } else {
+      } else if (s.sourceViewCtx) {
         const sourceViewCtx = s.sourceViewCtx;
         // ignore fixed elements, we do this verification here, because we want to warn
         // the user only when he tries to drag

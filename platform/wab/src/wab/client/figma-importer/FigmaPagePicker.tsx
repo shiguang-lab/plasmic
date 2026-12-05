@@ -102,7 +102,7 @@ export function FigmaPagePicker({
       }
     >
       <p className={styles.description}>
-        <UiText message="Each selected page is imported as a page and grouped into one canvas." />
+        <UiText message="Each selected page becomes a canvas, and its top-level layers become pages." />
       </p>
       {pages.length > SEARCH_THRESHOLD && (
         <div className={styles.searchWrap}>
@@ -142,6 +142,7 @@ export function FigmaPagePicker({
                 return (
                   <Checkbox
                     key={page.id}
+                    aria-label={page.name}
                     checked={isSelected}
                     onChange={(e) => togglePage(page.id, e.target.checked)}
                     className={cx(
@@ -149,7 +150,19 @@ export function FigmaPagePicker({
                       isSelected && styles.pageRowSelected,
                     )}
                   >
-                    <span className={styles.pageName}>{page.name}</span>
+                    <span className={styles.pageRowContent}>
+                      <span className={styles.pageName}>{page.name}</span>
+                      <span className={styles.layerCount}>
+                        {page.layerCount === 1 ? (
+                          <UiText message="1 layer" />
+                        ) : (
+                          <UiText
+                            message="{count} layers"
+                            values={{ count: page.layerCount }}
+                          />
+                        )}
+                      </span>
+                    </span>
                   </Checkbox>
                 );
               })}

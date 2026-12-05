@@ -13,11 +13,23 @@ import { inverse } from "transformation-matrix";
 export interface FigPage {
   id: string;
   name: string;
+  layerCount: number;
+}
+
+export interface FigLayerData {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  data: FigmaData;
 }
 
 export interface FigFileReader {
   read(bytes: Uint8Array): FigPage[];
   convert(pageId: string): FigmaData;
+  convertPageLayers(pageId: string): FigLayerData[];
 }
 
 type Guid = { sessionID: number; localID: number };
@@ -63,6 +75,23 @@ interface FigNode {
 interface FigMessage {
   nodeChanges: FigNode[];
   blobs?: { bytes: Uint8Array }[];
+}
+
+const TOP_LEVEL_CONTAINER_TYPES = new Set([
+  "FRAME",
+  "SECTION",
+  "SYMBOL",
+  "INSTANCE",
+  "GROUP",
+  "COMPONENT_SET",
+]);
+
+function isTopLevelPageLayer(node: FigNode) {
+  return (
+    node.visible !== false &&
+    !node.internalOnly &&
+    TOP_LEVEL_CONTAINER_TYPES.has(node.type)
+  );
 }
 
 const guidKey = (guid: Guid) => `${guid.sessionID}:${guid.localID}`;
@@ -207,10 +236,17 @@ export class FigFile implements FigFileReader {
           node.visible !== false &&
           !node.internalOnly,
       )
-      .map((node, index) => ({
-        id: guidKey(node.guid),
-        name: node.name || `Page${index + 1}`,
-      }));
+      .map((node, index) => {
+        const id = guidKey(node.guid);
+        const layerCount = (this.children.get(id) ?? []).filter(
+          isTopLevelPageLayer,
+        ).length;
+        return {
+          id,
+          name: node.name || `Page${index + 1}`,
+          layerCount,
+        };
+      });
     return this.pages;
   }
 
@@ -221,6 +257,48 @@ export class FigFile implements FigFileReader {
     );
     const images: Record<string, string> = {};
     const vectors: Record<string, string> = {};
+    const convert = this.createNodeConverter(images, vectors);
+    const nodes = (this.children.get(pageId) ?? []).flatMap((child) => {
+      const node = convert(child, new Set());
+      return node ? [node] : [];
+    });
+    return normalize(nodes, images, vectors);
+  }
+
+  convertPageLayers(pageId: string): FigLayerData[] {
+    assert(
+      this.pages.some((page) => page.id === pageId),
+      "Unknown Figma page",
+    );
+    const layers: FigLayerData[] = [];
+    for (const child of (this.children.get(pageId) ?? []).filter(
+      isTopLevelPageLayer,
+    )) {
+      const images: Record<string, string> = {};
+      const vectors: Record<string, string> = {};
+      const convert = this.createNodeConverter(images, vectors);
+      const node = convert(child, new Set());
+      if (!node) {
+        continue;
+      }
+      const name = String(node.name || child.name || "").trim() || "Page";
+      layers.push({
+        id: guidKey(child.guid),
+        name,
+        x: finite(node.x, 0),
+        y: finite(node.y, 0),
+        width: finite(node.width, 0),
+        height: finite(node.height, 0),
+        data: normalize([node], images, vectors),
+      });
+    }
+    return layers;
+  }
+
+  private createNodeConverter(
+    images: Record<string, string>,
+    vectors: Record<string, string>,
+  ) {
     let vectorIndex = 0;
     const convertPaints = (paints: Paint[] = []): JSONObject[] =>
       paints.flatMap((paint): JSONObject[] => {
@@ -285,6 +363,7 @@ export class FigFile implements FigFileReader {
       overrides: FigNode[] = [],
       inheritedModes = new Map<string, string>(),
       inheritedProps = new Map<string, any>(),
+      inSection = false,
     ): JSONObject | undefined => {
       const id = guidKey(source.guid);
       assert(!ancestors.has(id), "Cyclic Figma node hierarchy");
@@ -451,6 +530,7 @@ export class FigFile implements FigFileReader {
         raw.type === "INSTANCE" ||
         raw.type === "SECTION" ||
         raw.type === "GROUP" ||
+        raw.type === "COMPONENT_SET" ||
         isFallbackBooleanFrame
           ? "FRAME"
           : raw.type === "ROUNDED_RECTANGLE"
@@ -510,10 +590,12 @@ export class FigFile implements FigFileReader {
         opacity: raw.opacity ?? 1,
         blendMode: raw.blendMode ?? "PASS_THROUGH",
         isMask: raw.mask ?? raw.isMask ?? false,
-        constraints: {
-          horizontal: raw.horizontalConstraint ?? "MIN",
-          vertical: raw.verticalConstraint ?? "MIN",
-        },
+        constraints: inSection
+          ? { horizontal: "MIN", vertical: "MIN" }
+          : {
+              horizontal: raw.horizontalConstraint ?? "MIN",
+              vertical: raw.verticalConstraint ?? "MIN",
+            },
         fills: convertPaints(raw.fillPaints),
         strokes: convertPaints(raw.strokePaints),
         strokeWeight: raw.strokeWeight ?? 1,
@@ -594,6 +676,7 @@ export class FigFile implements FigFileReader {
               nestedOverrides,
               modes,
               properties,
+              raw.type === "SECTION",
             );
             return result ? [result] : [];
           }),
@@ -638,11 +721,7 @@ export class FigFile implements FigFileReader {
       }
       return node;
     };
-    const nodes = (this.children.get(pageId) ?? []).flatMap((child) => {
-      const node = convert(child, new Set());
-      return node ? [node] : [];
-    });
-    return normalize(nodes, images, vectors);
+    return convert;
   }
 
   private referenceKey(reference: any): string | undefined {

@@ -25,7 +25,7 @@ import { toVarName } from "@/wab/shared/codegen/util";
 import { createSite } from "@/wab/shared/core/sites";
 import { isMixedArena } from "@/wab/shared/Arenas";
 import { isPageComponent } from "@/wab/shared/core/components";
-import { ensureKnownArenaFrame, isKnownRawText, isKnownStyleMarker, isKnownTplTag } from "@/wab/shared/model/classes";
+import { ensureKnownArenaFrame, ensureKnownTplTag, isKnownRawText, isKnownStyleMarker, isKnownTplTag } from "@/wab/shared/model/classes";
 vi.mock("@/wab/client/components/coding/FullCodeEditor.tsx", () => ({
   FullCodeEditor: () => null,
   CodePreview: () => null,
@@ -141,84 +141,269 @@ describe("Figma module", function () {
   });
 
   describe("insertFigmaPages", () => {
-    it("creates one Page per Figma page and groups them into one MixedArena", async () => {
-      const { studioCtx } = fakeStudioCtx();
-      const mkFrameNode = (name: string, width: number, height: number) =>
-        ({
-          type: "FRAME",
-          name,
-          visible: true,
-          opacity: 1,
-          width,
-          height,
-          relativeTransform: [
-            [1, 0, 0],
-            [0, 1, 0],
-          ],
-          fills: [],
-          strokes: [],
-          effects: [],
-          children: [],
-          parent: null,
-        }) as any;
+    const mkFrameNode = (name: string, width: number, height: number) =>
+      ({
+        type: "FRAME",
+        name,
+        visible: true,
+        opacity: 1,
+        width,
+        height,
+        relativeTransform: [
+          [1, 0, 0],
+          [0, 1, 0],
+        ],
+        fills: [],
+        strokes: [],
+        effects: [],
+        children: [],
+        parent: null,
+      }) as any;
 
+    it("creates one MixedArena per Figma page, one Page per top-level layer, preserves relative positions, and uses a single-column PageArena", async () => {
+      const { studioCtx } = fakeStudioCtx();
       const pagesCountBefore = studioCtx.site.pageArenas.length;
       const arenasCountBefore = studioCtx.site.arenas.length;
 
-      const imported = await insertFigmaPages(
-        studioCtx,
-        [
-          {
-            pageName: "REQ195_还款2.0设计稿",
-            figmaData: {
-              nodes: [mkFrameNode("ScreenA", 390, 844)],
-              uploadedImages: new Map(),
-              nodeImages: new Map(),
-              imagesToRename: new Map(),
+      const imported = await insertFigmaPages(studioCtx, [
+        {
+          arenaName: "REQ195_还款2.0设计稿",
+          layers: [
+            {
+              pageName: "还款H5引导页",
+              x: 100,
+              y: 200,
+              width: 390,
+              height: 844,
+              figmaData: {
+                nodes: [mkFrameNode("还款H5引导页", 390, 844)],
+                uploadedImages: new Map(),
+                nodeImages: new Map(),
+                imagesToRename: new Map(),
+              },
             },
-          },
-          {
-            pageName: "回收站",
-            figmaData: {
-              nodes: [mkFrameNode("TrashCard", 800, 600)],
-              uploadedImages: new Map(),
-              nodeImages: new Map(),
-              imagesToRename: new Map(),
+            {
+              pageName: "首页优化",
+              x: 560,
+              y: 320,
+              width: 390,
+              height: 900,
+              figmaData: {
+                nodes: [mkFrameNode("首页优化", 390, 900)],
+                uploadedImages: new Map(),
+                nodeImages: new Map(),
+                imagesToRename: new Map(),
+              },
             },
-          },
-        ],
-        "202611-还款模块优化",
-      );
+          ],
+        },
+        {
+          arenaName: "回收站",
+          layers: [
+            {
+              pageName: "TrashCard",
+              x: 0,
+              y: 0,
+              width: 800,
+              height: 600,
+              figmaData: {
+                nodes: [mkFrameNode("TrashCard", 800, 600)],
+                uploadedImages: new Map(),
+                nodeImages: new Map(),
+                imagesToRename: new Map(),
+              },
+            },
+          ],
+        },
+      ]);
 
-      expect(imported).toEqual(["REQ195_还款2.0设计稿", "回收站"]);
-      expect(studioCtx.site.pageArenas).toHaveLength(pagesCountBefore + 2);
+      expect(imported).toEqual(["还款H5引导页", "首页优化", "TrashCard"]);
+      expect(studioCtx.site.pageArenas).toHaveLength(pagesCountBefore + 3);
+      for (const pageArena of studioCtx.site.pageArenas) {
+        expect(pageArena.matrix.rows[0].cols).toHaveLength(1);
+        expect(pageArena.matrix.rows[0].cols[0].frame.width).toBe(390);
+        expect(pageArena.matrix.rows[0].cols[0].frame.height).toBe(844);
+      }
+
       const createdPages = studioCtx.site.components.filter(
         (comp) =>
           isPageComponent(comp) &&
-          (comp.name === "REQ195_还款2.0设计稿" || comp.name === "回收站"),
+          ["还款H5引导页", "首页优化", "TrashCard"].includes(comp.name),
       );
-      expect(createdPages).toHaveLength(2);
-      expect(studioCtx.site.arenas).toHaveLength(arenasCountBefore + 1);
-      const arena = studioCtx.currentArena;
-      expect(isMixedArena(arena)).toBe(true);
-      if (isMixedArena(arena)) {
-        expect(arena.name).toBe("202611-还款模块优化");
-        const frames = arena.children.map((child) =>
+      expect(createdPages).toHaveLength(3);
+      expect(studioCtx.site.arenas).toHaveLength(arenasCountBefore + 2);
+
+      const firstArena = studioCtx.currentArena;
+      expect(isMixedArena(firstArena)).toBe(true);
+      if (isMixedArena(firstArena)) {
+        expect(firstArena.name).toBe("REQ195_还款2.0设计稿");
+        const frames = firstArena.children.map((child) =>
           ensureKnownArenaFrame(child),
         );
         expect(frames).toHaveLength(2);
         expect(frames.map((f) => f.container.component.name)).toEqual([
-          "REQ195_还款2.0设计稿",
-          "回收站",
+          "还款H5引导页",
+          "首页优化",
         ]);
         expect(frames[0].width).toBe(390);
         expect(frames[0].height).toBe(844);
-        expect(frames[1].width).toBe(800);
-        expect(frames[1].height).toBe(600);
-        expect(frames[1].left!).toBeGreaterThanOrEqual(
-          frames[0].left! + frames[0].width,
-        );
+        expect(frames[1].width).toBe(390);
+        expect(frames[1].height).toBe(900);
+        expect(frames[1].left! - frames[0].left!).toBe(460);
+        expect(frames[1].top! - frames[0].top!).toBe(120);
       }
+
+      const secondArena = studioCtx.site.arenas.find(
+        (a) => a.name === "回收站",
+      );
+      expect(isMixedArena(secondArena)).toBe(true);
+      if (isMixedArena(secondArena)) {
+        const frames = secondArena.children.map((child) =>
+          ensureKnownArenaFrame(child),
+        );
+        expect(frames).toHaveLength(1);
+        expect(frames[0].container.component.name).toBe("TrashCard");
+        expect(frames[0].width).toBe(800);
+        expect(frames[0].height).toBe(600);
+      }
+    });
+
+    it("initializes a desktop-only single-column PageArena when importing a desktop Figma page into an empty project", async () => {
+      const { studioCtx } = fakeStudioCtx();
+      expect(studioCtx.site.pageArenas).toHaveLength(0);
+
+      await insertFigmaPages(studioCtx, [
+        {
+          arenaName: "Web",
+          layers: [
+            {
+              pageName: "Dashboard",
+              x: 0,
+              y: 0,
+              width: 1440,
+              height: 900,
+              figmaData: {
+                nodes: [mkFrameNode("Dashboard", 1440, 900)],
+                uploadedImages: new Map(),
+                nodeImages: new Map(),
+                imagesToRename: new Map(),
+              },
+            },
+          ],
+        },
+      ]);
+
+      expect(studioCtx.site.pageArenas).toHaveLength(1);
+      const cols = studioCtx.site.pageArenas[0].matrix.rows[0].cols;
+      expect(cols).toHaveLength(1);
+      expect(cols[0].frame.width).toBe(1440);
+      expect(cols[0].frame.height).toBe(900);
+    });
+
+    it("keeps direct children of a stretch Page root in pixel vertical coordinates instead of collapsing percentage heights", async () => {
+      const { studioCtx } = fakeStudioCtx();
+      const rootNode: any = {
+        id: "section",
+        type: "FRAME",
+        name: "优化后总览",
+        visible: true,
+        opacity: 1,
+        width: 5425,
+        height: 3099,
+        layoutMode: "NONE",
+        relativeTransform: [
+          [1, 0, 0],
+          [0, 1, 0],
+        ],
+        fills: [],
+        strokes: [],
+        effects: [],
+        children: [],
+        parent: null,
+      };
+      rootNode.children = [
+        {
+          id: "screen",
+          type: "FRAME",
+          name: "P1-借款记录",
+          visible: true,
+          opacity: 1,
+          x: 762,
+          y: 236,
+          width: 375,
+          height: 1482,
+          layoutMode: "NONE",
+          relativeTransform: [
+            [1, 0, 762],
+            [0, 1, 236],
+          ],
+          constraints: { horizontal: "SCALE", vertical: "SCALE" },
+          fills: [],
+          strokes: [],
+          effects: [],
+          children: [],
+          parent: rootNode,
+        },
+        {
+          id: "footer",
+          type: "FRAME",
+          name: "BottomBar",
+          visible: true,
+          opacity: 1,
+          x: 0,
+          y: 2999,
+          width: 5425,
+          height: 100,
+          layoutMode: "NONE",
+          relativeTransform: [
+            [1, 0, 0],
+            [0, 1, 2999],
+          ],
+          constraints: { horizontal: "MIN", vertical: "MAX" },
+          fills: [],
+          strokes: [],
+          effects: [],
+          children: [],
+          parent: rootNode,
+        },
+      ];
+
+      await insertFigmaPages(studioCtx, [
+        {
+          arenaName: "REQ195",
+          layers: [
+            {
+              pageName: "优化后总览",
+              x: 0,
+              y: 0,
+              width: 5425,
+              height: 3099,
+              figmaData: {
+                nodes: [rootNode],
+                uploadedImages: new Map(),
+                nodeImages: new Map(),
+                imagesToRename: new Map(),
+              },
+            },
+          ],
+        },
+      ]);
+
+      const page = studioCtx.site.components.find(
+        (comp) => isPageComponent(comp) && comp.name === "优化后总览",
+      )!;
+      const rootTag = ensureKnownTplTag(page.tplTree);
+      const screenTag = ensureKnownTplTag(rootTag.children[0]);
+      const footerTag = ensureKnownTplTag(rootTag.children[1]);
+      expect(screenTag.vsettings[0].rs.values).toMatchObject({
+        top: "236px",
+        height: "1482px",
+      });
+      expect(footerTag.vsettings[0].rs.values).toMatchObject({
+        top: "2999px",
+        height: "100px",
+      });
+      expect(footerTag.vsettings[0].rs.values.bottom).toBeUndefined();
     });
 
     it("converts rich-text styleRuns to StyleMarkers and keeps rotated ABSOLUTE auto-layout children unboxed", () => {

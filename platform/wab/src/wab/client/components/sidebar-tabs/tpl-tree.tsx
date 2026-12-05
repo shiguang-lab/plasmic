@@ -1,6 +1,6 @@
 import $ from "jquery";
 import { $$$ } from "@/wab/shared/TplQuery";
-import styles from "../studio/StructurePanel.module.less";
+import styles from "@/wab/client/components/studio/StructurePanel.module.less";
 import { parentStackStyleProvider } from "@/wab/client/components/canvas/HoverBox/parent-stack-inputs";
 import type { NativeStyleProvider, StyleCellsSnapshot } from "@/wab/client/studio-ctx/style-inputs";
 import { useStyleCells } from "@/wab/client/studio-ctx/style-inputs-react";
@@ -231,8 +231,6 @@ function createOutlineNodePresentation(viewCtx: ViewCtx, item: TplNode | SlotSel
     ? viewCtx.getCanvasEnvForTpl(item)
     : undefined;
 
-  const isRoot = isKnownTplNode(item) && !item.parent;
-
   const getTextContent = function getTextContent(n: TplNode) {
     const text = Tpls.getTplTextBlockContent(n, viewCtx);
     return text
@@ -253,7 +251,7 @@ function createOutlineNodePresentation(viewCtx: ViewCtx, item: TplNode | SlotSel
   return Object.freeze({
     commentSubjectId: isKnownTplNode(item) ? item.uuid : undefined,
     commentVariantKey: isKnownTplNode(item) ? getSubjectVariantsKey(item, getSetOfPinnedVariantsForViewCtx(viewCtx, viewCtx.bundler())) : undefined,
-    component, indicatedVs, hasRep, hasInteraction, isRoot, customLabel, plumeDef,
+    component, indicatedVs, hasRep, hasInteraction, customLabel, plumeDef,
     name: item instanceof SlotSelection ? "" : isKnownTplSlot(item) ? item.param.variable.name : isKnownTplTag(item) || isKnownTplComponent(item) ? item.name ?? "" : "",
     summary: item instanceof SlotSelection ? "" : getNodeSummary(item, effectiveVs?.rsh()),
     slotSelectionLabel: item instanceof SlotSelection ? getSlotSelectionDisplayName(item, viewCtx) : undefined,
@@ -333,15 +331,15 @@ const TplTreeNodeContent = React.memo(function TplTreeNodeContent(props: {
   });
   const isDrilledDescendant = useViewSelection(viewCtx, (state) => state.context?.component.uid === component.uid);
 
-  const { indicatedVs, hasRep, hasInteraction, isRoot, customLabel, plumeDef, codeComponentRoot, codeComponentSlot } = props.presentation;
+  const { indicatedVs, hasRep, hasInteraction, customLabel, plumeDef, codeComponentRoot, codeComponentSlot } = props.presentation;
   const matcher = useStore(outlineCtx.stateStore, (state) => state.matcher);
 
   const renderExpander = () => {
-    if (isLeaf || isRoot) {
+    if (isLeaf) {
       return (
         <div
           className="tpltree__label__expander"
-          data-state-isopen={isLeaf ? "false" : "true"}
+          data-state-isopen="false"
         />
       );
     } else {
@@ -797,7 +795,7 @@ const TplTreeNodeContent = React.memo(function TplTreeNodeContent(props: {
         <div
           className={"tpltree__label__indicator"}
           data-test-class="left-panel-indicator"
-          style={{ left: indentPadding(indent) + (isLeaf || isRoot ? 4 : -12) }}
+          style={{ left: indentPadding(indent) + (isLeaf ? 4 : -12) }}
         >
           {indicatedVs && (
             <Indicator
