@@ -45,6 +45,21 @@ it("fits every artboard into the padded overview, preserving saved positions and
   expect(rects[0].left).toBe(rects[2].left);
   expect(rects[0].top).toBe(rects[1].top);
 });
+it("fits oversized Figma comparison boards while rejecting invalid or extreme canvases", () => {
+  const boards = [
+    { left: -1125, top: 2120, width: 5425, height: 3099 },
+    { left: 7842, top: 2120, width: 5117, height: 5816 },
+  ];
+  const rects = overviewLayout(boards);
+  rects.forEach((r, i) => {
+    expect(r.left).toBeGreaterThanOrEqual(8);
+    expect(r.top).toBeGreaterThanOrEqual(8);
+    expect(r.left + r.width).toBeLessThanOrEqual(632);
+    expect(r.top + r.height).toBeLessThanOrEqual(352);
+    expect(r.width / r.height).toBeCloseTo(boards[i].width / boards[i].height);
+  });
+});
+
 it("rejects empty, invalid and oversized canvases before mounting a renderer", () => {
   for (const boards of [
     [],

@@ -343,8 +343,59 @@ PAGE_TYPES = tuple(rules_manifest.manifest()['pageRules']['pageType'])
 PAGE_TYPE_RULE = 'references/design/page-types.md#choosing-the-type'
 PAGE_STRUCTURE_RULE = 'references/design/page-structure.md'
 SCALE = 'references/design/scale.md'
+LAYOUT_VIEWPORT_RULE = 'references/design/layout.md#viewport-and-scroll-ownership'
+LIBRARY_BRANCH_RULE = 'references/libraries/index.md#pc-vs-mobile-library-branch'
 APP_SHELL = 'plasmic-overseas-app-shell'
 OVERLAYS = {'plasmicantd6modal', 'plasmicantd6drawer'}
+DEVICE_KINDS = ('desktop', 'phone', 'tablet', 'responsive')
+PHONE_PRESET_HINT = re.compile(r'(?:iphone|android|pixel|galaxy|\bphone\b)', re.I)
+PC_ADMIN_ONLY_COMPONENTS = {'plasmicoverseasappshell', 'plasmicoverseassearchform', 'plasmicantd6table'}
+OVERSEAS_TEMPLATE_ID = 'pDf4kvKBxRRLAHnjbGRwGu'
+
+
+def is_phone_page(plan):
+    device = plan.get('device')
+    if device == 'phone':
+        return True
+    preset = plan.get('devicePreset')
+    return device is None and isinstance(preset, str) and bool(PHONE_PRESET_HINT.search(preset))
+
+
+def device_errors(plan):
+    """Validate optional device/devicePreset and enforce PC vs Phone isolation."""
+    errors = []
+    device = plan.get('device')
+    preset = plan.get('devicePreset')
+    if device is not None and device not in (*DEVICE_KINDS, rules_manifest.PENDING):
+        errors.append({'check': 'device', 'pointer': '/device', 'rule': LAYOUT_VIEWPORT_RULE,
+                       'allowedValues': list(DEVICE_KINDS),
+                       'message': 'device must be desktop, phone, tablet or responsive'})
+    if preset is not None and preset != rules_manifest.PENDING:
+        if not isinstance(preset, str) or not preset.strip():
+            errors.append({'check': 'devicePreset', 'pointer': '/devicePreset', 'rule': LAYOUT_VIEWPORT_RULE,
+                           'message': 'devicePreset must be a built-in Studio preset name from devicePresets'})
+        elif preset.strip().lower() == 'mobile':
+            errors.append({'check': 'devicePreset', 'pointer': '/devicePreset', 'rule': LAYOUT_VIEWPORT_RULE,
+                           'message': 'There is no "mobile" Studio preset; select a built-in Phone or Tablet preset from devicePresets (defaulting Phone to the first Phone entry, e.g. "iPhone 14 & 15 Pro Max")'})
+    if is_phone_page(plan):
+        if plan.get('pageType') in PAGE_TYPES:
+            errors.append({'check': 'pageType', 'pointer': '/pageType', 'rule': 'references/design/page-types.md#non-admin',
+                           'allowedValues': ['non-admin'],
+                           'message': 'Phone/mobile Pages must use pageType "non-admin" rather than PC admin page types'})
+        for i, spec in enumerate(component_declarations(plan)):
+            if norm(spec.get('component', '')) in PC_ADMIN_ONLY_COMPONENTS:
+                errors.append({'check': 'deviceLibraryMismatch', 'pointer': f'/components/{i}/component',
+                               'node': spec.get('nodeName'), 'component': spec.get('component'),
+                               'rule': LIBRARY_BRANCH_RULE,
+                               'message': 'PC-only Overseas/Antd6 admin components (AppShell, SearchForm, Table) cannot be used on Phone/mobile Pages'})
+        templates = plan.get('templates')
+        if isinstance(templates, list):
+            for i, entry in enumerate(templates):
+                if isinstance(entry, dict) and entry.get('sourceProjectId') == OVERSEAS_TEMPLATE_ID:
+                    errors.append({'check': 'templateSource', 'pointer': f'/templates/{i}/sourceProjectId',
+                                   'rule': 'references/template-center.md',
+                                   'message': 'Overseas PC admin canvas pDf4kvKBxRRLAHnjbGRwGu cannot be used as a reference template for Phone/mobile Pages'})
+    return errors
 
 
 def page_type_errors(plan):
@@ -564,6 +615,7 @@ def plan_errors(plan):
             issue(pointer + '/condition', 'Declare the continuing condition or independently justified surface', node=name)
     errors.extend(table_plan_errors(declarations))
     errors.extend(decision_errors(plan))
+    errors.extend(device_errors(plan))
     if 'wireframe' in plan:  # Full Page presence is required by check(); snippets can omit it.
         errors.extend(wireframe_errors(plan))
     if 'pageType' in plan:

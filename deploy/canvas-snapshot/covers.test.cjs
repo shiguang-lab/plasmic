@@ -65,3 +65,25 @@ test("a failed screenshot retains the previous revision, backs off and then park
   );
   assert.equal(queue.published.get("p"), 3);
 });
+
+test("immediate cover read expedites a coalesced background job without waking parked retries", async () => {
+  const queue = new CoverQueue();
+  queue.published.set("p", 1);
+  queue.offer("p", 2, 1000);
+  assert(queue.pending.get("p").due > 1000);
+  queue.offer("p", 2, 1001, true);
+  assert.equal(queue.pending.get("p").due, 1001);
+  assert.deepEqual(
+    await queue.run(async () => ({ projectId: "p", revision: 2 }), () => 1001),
+    { projectId: "p", publishedRevision: 2 },
+  );
+
+  // A revision that already exhausted retries stays parked even on immediate request.
+  queue.offer("p", 3, 2000, true);
+  for (const now of [2000, 17000, 77000, 377000]) {
+    await queue.run(async () => { throw Error("permanent error"); }, () => now);
+  }
+  assert.equal(queue.pending.get("p").due, Infinity);
+  queue.offer("p", 3, 400000, true);
+  assert.equal(queue.pending.get("p").due, Infinity);
+});

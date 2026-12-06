@@ -4,6 +4,23 @@ Use before requirement-driven generation or scope review. Keep source inventorie
 
 Keep business-specific page counts, entity names, routes, menu trees, field dictionaries and approved layout decisions in that task's inventory. Do not promote them into this skill's defaults or add branches keyed by a requirement ID. Examples illustrate a mechanism only; a new requirement must produce a new inventory from its own sources. Select design rules for the actual product/platform and [component library](libraries/index.md); do not force the current admin or Antd-v6 defaults onto another scope.
 
+## Device form factor and library branch
+
+Classify and lock the target device form factor (`desktop`, `phone`, `tablet`, or `responsive`) and product scope (`admin` vs `non-admin`) **before** searching templates, creating Pages or selecting component libraries:
+
+1. **Detect from sources and context** in precedence order:
+   - Explicit current user instruction (e.g. `移动端` / `H5` / `App` / `小程序` / `手机端` vs `PC` / `管理后台` / `O 端` / `工作台`).
+   - Supplied visual source frame sizes (`.pen` / Figma / screenshot width `<= 500px` indicates `phone`; `501–1024px` portrait indicates `tablet`; `>= 1200px` indicates `desktop`).
+   - Opened project context (`pageFrames` sizes and `importedProjects` libraries).
+   - Domain and interaction cues (bottom TabBar, mobile NavBar, single-column card feed, sticky bottom CTA vs sidebar shell, multi-column search filters, wide paginated data table).
+2. **Confirm with the user before writing** when any of these holds (do not silently default to `Desktop` + `Overseas/Antd6`):
+   - Target device form factor cannot be determined unambiguously from requirements, visual sources or existing project context.
+   - A mobile requirement targets an opened project that already contains `Desktop` pages or `Overseas`/`Antd6` PC libraries, without clarifying whether to create a new mobile project or add a separate `移动端` canvas group in the current project.
+   - A mobile project has no installed mobile-capable component library and the choice between installed libraries (`Material UI`), discovering/installing one via `listLibraries`, or mobile template + native Flex/HTML composition is undecided.
+3. **Isolate PC and mobile branches**:
+   - **PC branch (`desktop`)**: use Studio `Desktop` preset; admin Pages use [Overseas/Antd6 selection](libraries/antd_v6/selection.md) and [admin design](admin-design.md).
+   - **Mobile branch (`phone` / `tablet`)**: read `devicePresets` first and explicitly select a matching `Phone`/`Tablet` preset (for `phone` without a specific requested model/size, **default to the first `Phone` preset in `devicePresets`**, currently `iPhone 14 & 15 Pro Max` — **never `"mobile"`** and never omit `preset`); record `device` and `devicePreset` in the task plan; search Template Center with `device: "mobile"`; use `non-admin` / mobile structure and mobile-compatible libraries/templates; **never apply PC admin recipes or PC-only components (`AppShell`, `SearchForm`, desktop `Table`, multi-column `Form`)** to phone Pages.
+
 ## Source and interaction rules
 
 Read current requirement sections completely before freezing scope, including fields, roles, state transitions and later decisions. Record source coverage; truncation is incomplete. Use the supplied sources and resolved runtime resources. Do not search repository evals, historical task answers or acceptance fixtures to derive this task's requirements.

@@ -22,6 +22,14 @@ For Studio comments alone, use `inspect` to read and `prototype` for requested c
 
 For an editable prototype request with no chosen tool or existing design source, use Plasmic; honor another explicitly selected tool or established source. Follow-up work keeps its design/code context without repeating the skill name. Switch workflows when the target changes; read-only code review still uses codegen. Review does not authorize repairs. If the intended artifact is unclear, clarify it rather than choosing an editor or codebase by keyword alone.
 
+### Classify and confirm target device branch
+
+Before searching templates, creating Pages or choosing libraries for prototype/inspect/codegen work, identify the target device form factor (`desktop`, `phone`, `tablet`, or `responsive`) and product scope (`admin` vs `non-admin`) from the request, design sources (e.g. `.pen`/Figma/screenshot frame width `<= 500px` indicates `phone`) and opened project frames/imports.
+
+- **Confirm before writing when ambiguous or conflicting**: if the request does not indicate PC vs mobile and the existing project does not disambiguate it, or if a mobile request lands inside an existing PC/Overseas project without specifying whether to create a new project or add a mobile canvas group, or if no mobile-capable component library is installed/chosen for a mobile task, clarify with the user before creating Pages or selecting templates/libraries.
+- **PC branch (`desktop`)**: use Studio's `Desktop` preset (`1440×1024`), `search_templates({ device: "desktop" })`, and `Overseas` + `Antd6` + `React UI` (`pDf4kvKBxRRLAHnjbGRwGu`) for supported admin tasks.
+- **Mobile branch (`phone` / `tablet`)**: query `devicePresets` (`read` `collection:"devicePresets"`) and pass an explicit `Phone` or `Tablet` `preset` to `createComponent` — **there is no `"mobile"` preset**; when no specific phone model or size is requested, **default to the first entry in `groupName: "Phone"`** from `devicePresets` (currently `iPhone 14 & 15 Pro Max`), and never omit `preset` (which defaults to `Desktop`). Search templates with `search_templates({ device: "mobile" })`, use `non-admin` / mobile structure and mobile-appropriate libraries or native Flex/HTML layouts, and **never apply PC admin recipes or PC-only components** (`AppShell`, `SearchForm`, desktop `Table`, multi-column `Form`) to phone pages.
+
 If this skill contains `local-source.json`, read its absolute `resolver` path and run `node RESOLVER_PATH --mode MODE`. This selects current local development resources. A missing resolver/resource is an error; do not fall back to published or cached resources.
 
 Otherwise read the `plasmickit-cli-version` marker at the end of this installed file. Resolve `.plasmickit/<that version>/src/index.mjs` relative to this SKILL.md. On first use in the conversation run the installed launcher using its absolute path and the selected mode:

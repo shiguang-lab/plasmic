@@ -51,6 +51,35 @@ class PageLayoutTests(unittest.TestCase):
         self.assertTrue(check({"results": [self.project]}, ["RequestedDevice"])["passed"])
         self.assertFalse(self.result()["passed"])
 
+    def test_mixed_pc_and_mobile_project_supports_page_presets(self):
+        self.project["components"] = [
+            {"uuid": "pc-page", "type": "page", "pageMeta": {"path": "/admin"}},
+            {"uuid": "m-page", "type": "page", "pageMeta": {"path": "/m/home"}},
+        ]
+        self.project["devicePresets"] = [
+            {"name": "Desktop", "width": 1440, "height": 1024},
+            {"name": "iPhone 14 & 15 Pro Max", "width": 430, "height": 932},
+        ]
+        self.project["pageFrames"] = [
+            {"componentUuid": "pc-page", "width": 1440, "height": 1024},
+            {"componentUuid": "m-page", "width": 430, "height": 932},
+        ]
+        # Uniform single-preset check rejects mixed PC + Phone project.
+        self.assertFalse(check({"results": [self.project]}, ["Desktop"])["passed"])
+        # Per-page pagePresets passes both routes cleanly.
+        self.assertTrue(check({"results": [self.project]}, page_presets={
+            "/admin": ["Desktop"],
+            "/m/home": ["iPhone 14 & 15 Pro Max"],
+        })["passed"])
+        # Unknown key or mismatched dimensions still fail.
+        self.assertFalse(check({"results": [self.project]}, page_presets={
+            "/admin": ["Desktop"],
+            "/m/home": ["Desktop"],
+        })["passed"])
+        self.assertFalse(check({"results": [self.project]}, page_presets={
+            "/missing": ["Desktop"],
+        })["passed"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -364,6 +364,64 @@ class SelectionCliModeTests(unittest.TestCase):
         self.assertIn('reference reading coverage (no read ledger supplied)', report['notChecked'])
         self.assertNotIn('reference reading coverage (no read ledger supplied)', check({'pages': []}, reads=[])['notChecked'])
 
+    def test_phone_branch_rejects_mobile_literal_preset_and_pc_admin_leaks(self):
+        from prepare_plan import write_inventories
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            reads = root / 'reads.jsonl'
+            reads.write_text('', encoding='utf-8')
+            phone_page = {
+                'path': '/home', 'name': '移动端首页', 'device': 'phone', 'devicePreset': 'iPhone 14 & 15 Pro Max',
+                'pageType': 'non-admin', 'pageHeader': None,
+                'components': [component('Nav', 'plasmic-material-ui-app-bar', role='widget',
+                                         source='REQ §Nav', purpose='Top mobile bar')],
+                'nodes': [], 'pageStructure': {
+                    'intent': 'Mobile home', 'source': 'REQ §Home', 'layout': 'Single-column mobile layout',
+                    'rationale': 'Phone viewport', 'regions': [{'nodeName': 'Nav', 'purpose': 'Top nav'}],
+                    'sizing': 'iPhone 14 & 15 Pro Max (430x932)', 'scrolling': 'Vertical content scroll', 'actions': 'None'},
+                'templates': [], 'templatesNotApplicable': 'No mobile template matched',
+                'wireframe': {'notApplicable': 'Visual reference only'}, 'feedback': [],
+                'bindings': [], 'bindingsNotApplicable': 'Static page', 'runtimeCases': [], 'visualScenarios': [],
+                'copy': {'source': 'REQ §Home', 'excluded': [], 'entries': []},
+            }
+            self.assertEqual(plan_errors(phone_page), [])
+            plan_path = root / 'plan.json'
+            plan_path.write_text(json.dumps({'pages': [phone_page]}, ensure_ascii=False), encoding='utf-8')
+            out_dir = root / 'inventories'
+            write_inventories({'pages': [phone_page]}, plan_path, out_dir, reads)
+            suite = json.loads((out_dir / 'suite.json').read_text(encoding='utf-8'))
+            self.assertEqual(suite['page_layout'], {'presets': ['iPhone 14 & 15 Pro Max']})
+
+            pc_sibling = copy.deepcopy(phone_page)
+            pc_sibling['path'] = '/admin'
+            pc_sibling['device'] = 'desktop'
+            pc_sibling['devicePreset'] = 'Desktop'
+            mixed_dir = root / 'mixed-inventories'
+            write_inventories({'pages': [pc_sibling, phone_page]}, plan_path, mixed_dir, reads, page_path='/home')
+            mixed_suite = json.loads((mixed_dir / 'suite.json').read_text(encoding='utf-8'))
+            self.assertEqual(mixed_suite['page_layout'], {'pagePresets': {
+                '/admin': ['Desktop'],
+                '/home': ['iPhone 14 & 15 Pro Max'],
+            }})
+
+        bad_preset = copy.deepcopy(phone_page)
+        bad_preset['devicePreset'] = 'mobile'
+        self.assertTrue(any(e.get('pointer') == '/devicePreset' for e in plan_errors(bad_preset)))
+
+        bad_type = copy.deepcopy(phone_page)
+        bad_type['pageType'] = 'list'
+        self.assertTrue(any(e.get('pointer') == '/pageType' for e in plan_errors(bad_type)))
+
+        bad_comp = copy.deepcopy(phone_page)
+        bad_comp['components'] = [component('AppShell', 'plasmic-overseas-app-shell', role='shell',
+                                            source='REQ §Shell', purpose='Wrong PC shell')]
+        self.assertTrue(any(e.get('check') == 'deviceLibraryMismatch' for e in plan_errors(bad_comp)))
+
+        bad_tpl = copy.deepcopy(phone_page)
+        bad_tpl['templates'] = [{'sourceProjectId': 'pDf4kvKBxRRLAHnjbGRwGu', 'pageName': '列表',
+                                 'mode': 'reference', 'adaptation': 'PC'}]
+        self.assertTrue(any(e.get('check') == 'templateSource' for e in plan_errors(bad_tpl)))
+
 
 if __name__ == '__main__':
     unittest.main()

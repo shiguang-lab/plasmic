@@ -11,6 +11,15 @@ Select the library and API version before reading component rules or composition
 | [Ant Design Icons](antd_icons/index.md) | plasmic-antd-icon-*; @shiguang-lab/plasmic-antd-icons | @ant-design/icons 6 |
 | [Material UI](material_ui/index.md) | plasmic-material-ui-*; @shiguang-lab/plasmic-material-ui | Maintained wrapper pins @mui/material 9.5.0; verify target version |
 
+## PC vs mobile library branch
+
+Select libraries according to the resolved device form factor before choosing components:
+
+- **PC / Desktop branch (`desktop`)**: Overseas admin tasks use `Overseas` (`plasmic-overseas-app-shell`, `plasmic-overseas-search-form`), `Ant Design v6` (`plasmic-antd6-*`) and `React UI` (`plasmic-react-ui-action-group`). Other PC tasks use the project's installed library.
+- **Mobile branch (`phone` / `tablet`)**:
+  - **Do not use PC-admin-only components on Phone Pages**: `plasmic-overseas-app-shell` (PC sidebar/header shell), `plasmic-overseas-search-form` (PC 4-column query card), `plasmic-react-ui-action-group` (desktop table row actions), desktop `plasmic-antd6-table` and multi-column `Form` recipes belong to the PC branch and must not be inserted into mobile phone layouts.
+  - Inspect `importedProjects` and `listLibraries` first to see what mobile-capable libraries are available in the project or Component Store. Use mobile templates discovered via `search_templates({ device: "mobile" })`, installed mobile-compatible components (such as [Material UI](material_ui/index.md) `AppBar`, `BottomNavigation`, `MobileStepper`, `Tabs`, `Card`, `Drawer`, `TextField`), or native Flex/HTML semantic containers with mobile-appropriate touch targets and spacing. If no mobile library is installed and the intended component source is undecided, confirm with the user before composing.
+
 ## Native component selection
 
 For the supported admin scope, read [protected composition policy](../design/component-policy.md) before choosing configuration. Native API capabilities do not authorize changing the owning reference's required generation baseline. The same inventory records source-backed exceptions, App context and business runtime cases; no detailed rule belongs in SKILL.md.

@@ -3,7 +3,7 @@ const fs = require("node:fs/promises");
 const http = require("node:http");
 const path = require("node:path");
 
-const quietMs = 45_000;
+const quietMs = 10_000;
 const maxWaitMs = 300_000;
 const retryMs = [15_000, 60_000, 300_000];
 
@@ -15,7 +15,12 @@ class CoverQueue {
   offer(id, rev, now, immediate = false) {
     if ((this.published.get(id) || 0) >= rev) return;
     const old = this.pending.get(id);
-    if (old && old.rev >= rev) return;
+    if (old && old.rev >= rev) {
+      if (immediate && old.attempts === 0 && old.due > now) {
+        old.due = now;
+      }
+      return;
+    }
     const first = old?.first ?? now;
     this.pending.set(id, {
       rev,
@@ -82,7 +87,7 @@ function capture(id) {
   });
 }
 
-function serveCoverEvents(app, published) {
+function serveCoverEvents(app, published, onRevisions) {
   const streams = new Map();
   app.get("/_cover-events", (req, res) => {
     const { stream, account } = req.query;
@@ -104,6 +109,7 @@ function serveCoverEvents(app, published) {
     const ids = String(req.query.ids).split(",");
     // Subscribe and read in the same turn so a publication cannot fall between them.
     for (const id of ids) subscription.projects.add(id);
+    onRevisions?.(ids);
     res.json(Object.fromEntries(ids.map(id => [id, published.get(id) || 0])));
   });
   return (event) => {
@@ -150,10 +156,25 @@ async function startCovers(app, pool) {
       scanning = false;
     }
   }
-  const publish = serveCoverEvents(app, queue.published);
+  async function expedite(ids) {
+    try {
+      const { rows } = await pool.query(latest + " AND p.id = ANY($1)", [ids]);
+      const now = Date.now();
+      for (const row of rows) {
+        if ((queue.published.get(row.id) || 0) < row.revision) {
+          queue.offer(row.id, row.revision, now, true);
+        }
+      }
+    } catch (error) {
+      console.error("Cover expedite:", error.message);
+    }
+  }
+  const publish = serveCoverEvents(app, queue.published, (ids) => {
+    void expedite(ids);
+  });
 
   await scan();
-  setInterval(scan, 15_000);
+  setInterval(scan, 5_000);
   setInterval(async () => {
     const event = await queue.run(capture);
     if (event) publish(event);
@@ -179,7 +200,7 @@ async function startCovers(app, pool) {
           rev = undefined;
         }
       }
-      queue.offer(id, row.revision, Date.now(), !rev);
+      queue.offer(id, row.revision, Date.now(), rev !== row.revision);
       const job = queue.pending.get(id);
       if (job && Number.isFinite(job.due)) res.set("Retry-After", "10");
       if (!bytes) return res.status(job?.due === Infinity ? 503 : 202).end();

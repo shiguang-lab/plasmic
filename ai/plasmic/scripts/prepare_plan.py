@@ -546,6 +546,7 @@ def write_inventories(plan, plan_path, directory, reads_path, page_path=None):
     import os
     from plan_inventories import (descriptions_inventory, form_inventory, overlay_inventory, pending_count,
                                   route_slug, slot_intent)
+    all_pages = plan.get('pages', [])
     if page_path is not None:
         plan = {**plan, 'pages': [page_at(plan, page_path)]}
     reads_path = Path(reads_path).resolve()
@@ -565,9 +566,25 @@ def write_inventories(plan, plan_path, directory, reads_path, page_path=None):
         with path.open('x', encoding='utf-8') as output:
             output.write(slot_intent(page) + '\n')
         intents.append({'path': page.get('path'), 'intent': f'intents/{path.name}'})
+    page_presets = {}
+    distinct_presets = []
+    for page in all_pages:
+        preset = page.get('devicePreset')
+        if isinstance(preset, str) and preset.strip() and preset != '__DECIDE__':
+            value = preset.strip()
+            if value not in distinct_presets:
+                distinct_presets.append(value)
+            if isinstance(page.get('path'), str) and page['path']:
+                page_presets[page['path']] = [value]
+    if not distinct_presets:
+        page_layout = {}
+    elif len(distinct_presets) == 1 and len(page_presets) == len(all_pages):
+        page_layout = {'presets': distinct_presets}
+    else:
+        page_layout = {'pagePresets': page_presets}
     suite = {'structure': {'inventory': Path(os.path.relpath(Path(plan_path).resolve(), directory)).as_posix(),
                            'reads': Path(os.path.relpath(reads_path, directory)).as_posix()},
-             'page_layout': {},
+             'page_layout': page_layout,
              'forms': {'inventory': 'forms-inventory.json'},
              'descriptions': {'inventory': 'description-inventory.json'},
              'overlays': {'inventory': 'overlay-inventory.json'},

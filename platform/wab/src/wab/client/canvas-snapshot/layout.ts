@@ -28,7 +28,7 @@ export function overviewLayout(boards: ArtboardBounds[]) {
         ![b.width, b.height, b.left, b.top].every(Number.isFinite) ||
         b.width <= 0 ||
         b.height <= 0 ||
-        b.width * b.height > 16_000_000,
+        b.width * b.height > 64_000_000,
     )
   ) {
     throw new Error("Invalid or oversized preview artboard");
