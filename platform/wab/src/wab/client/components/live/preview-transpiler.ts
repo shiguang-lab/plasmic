@@ -5,7 +5,7 @@ import { reactCompilerOptions } from "../../../../../tools/react-compiler.mjs";
 /** Each live module edit evicts its instance and all importers. React therefore
  * mounts a new component type; no Fast Refresh cache survives a source edit. */
 async function compilePreviewModule(mod: SourceModule) {
-  const [{ parseSync, transformFromAstSync }, { default: compiler }, { transform }, { reactComponentBases, reactCompilerCandidates, uncompiledCandidates }, { outlineEventHandlers }, { outlinePreviewRenderBoundaries }] = await Promise.all([
+  const [{ parseSync, transformFromAstSync }, { default: compiler }, { transform }, { reactComponentBases, reactCompilerCandidates, uncompiledCandidates }, { outlineEventHandlers }, { countJsxElements, outlineLargePreviewTrees, outlinePreviewRenderBoundaries }] = await Promise.all([
     import("@babel/core"),
     import("babel-plugin-react-compiler"),
     import("sucrase"),
@@ -17,10 +17,13 @@ async function compilePreviewModule(mod: SourceModule) {
   const bases = reactComponentBases([ast]);
   const originalCandidates = reactCompilerCandidates(ast, bases);
   outlineEventHandlers(ast, originalCandidates);
-  // Use Babel's large-source cutoff. Splitting small pages adds more Compiler
-  // functions than it saves; the actual menu's 118KB page needs no outlining.
-  const outlined = mod.source.length > 500_000 && outlinePreviewRenderBoundaries(ast, originalCandidates);
-  const candidates = outlined ? reactCompilerCandidates(ast, bases) : originalCandidates;
+  // Split oversized render trees (both by byte size and JSX node count, since
+  // thousands of JSX nodes in one component can overflow React Compiler's stack).
+  const needsOutline = mod.source.length > 500_000 || countJsxElements(ast.program) > 250;
+  const outlinedBoundaries = needsOutline && outlinePreviewRenderBoundaries(ast, originalCandidates);
+  const outlinedCandidates = outlinedBoundaries ? reactCompilerCandidates(ast, bases) : originalCandidates;
+  const outlinedTrees = needsOutline && outlineLargePreviewTrees(ast, outlinedCandidates);
+  const candidates = outlinedTrees ? reactCompilerCandidates(ast, bases) : outlinedCandidates;
   const successes: Array<{ loc: unknown }> = [];
   const compiled = transformFromAstSync(ast, mod.source, {
     filename: mod.name,

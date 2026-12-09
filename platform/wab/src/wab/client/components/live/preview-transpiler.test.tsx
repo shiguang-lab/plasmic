@@ -116,3 +116,47 @@ it("preserves a failure thrown by finally instead of returning the request resul
   expect(action.state.rowActionBusy).toBe(false);
   expect(action.cleanup).toHaveBeenCalledOnce();
 });
+
+it("compiles oversized wide and deep preview pages without overflowing the call stack", async () => {
+  const wideChildren = Array.from(
+    { length: 2000 },
+    (_, i) => `<div className="c${i}"><span>{label}:${i}</span></div>`,
+  ).join("");
+  const wideSource = `import React from "react";
+export function WidePage({ label }: { label: string }) {
+  return <div data-plasmic-root={true}>${wideChildren}</div>;
+}`;
+  expect(wideSource.length).toBeLessThan(500_000);
+  const wideMod = await createTranspiler()({
+    name: "./render__wide.tsx",
+    lang: "tsx",
+    source: wideSource,
+    jsxPragma: "React.createElement",
+  });
+  expect(wideMod.type).toBe("code");
+  if (wideMod.type !== "code") { throw new Error("Expected code module"); }
+  const wideExports: Record<string, any> = {};
+  new Function("require", "exports", "module", wideMod.code)((name: string) => {
+    if (name === "react") { return React; }
+    if (name === "react/compiler-runtime") { return compilerRuntime; }
+    throw new Error(`Unexpected Preview import ${name}`);
+  }, wideExports, { exports: wideExports });
+  const { container } = render(<wideExports.WidePage label="ok" />);
+  expect(container.querySelectorAll("span")).toHaveLength(2000);
+  expect(container.querySelector(".c1999")?.textContent).toBe("ok:1999");
+
+  let deepTree = `<span>{label}</span>`;
+  for (let i = 0; i < 500; i++) {
+    deepTree = `<div className="d${i}">${deepTree}</div>`;
+  }
+  const deepSource = `import React from "react";
+export function DeepPage({ label }: { label: string }) {
+  return <div data-plasmic-root={true}>${deepTree}</div>;
+}`;
+  const deepMod = await createTranspiler()({
+    name: "./render__deep.tsx",
+    lang: "tsx",
+    source: deepSource,
+  });
+  expect(deepMod.type).toBe("code");
+});

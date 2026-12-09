@@ -980,3 +980,29 @@ it("compiles large outlined preview boundaries with a custom JSX pragma and reta
     if (previous) { host.__plasmicLive = previous; } else { delete host.__plasmicLive; }
   }
 });
+
+it("shows the fallback error instead of retaining the previous page when switching to a failing page", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  frame.setErrorTitle("预览加载失败", { label: "返回编辑器", onReturn: vi.fn() });
+  const pageA: PreviewUpdate = {
+    modules: [
+      { name: "./root.tsx", lang: "tsx", source: 'import React from "react"; export default () => <h1>Page A</h1>' },
+      { name: "./props.ts", lang: "ts", source: "export default {}" },
+    ],
+    render: { ...spec, componentUuid: "page-a" },
+  };
+  const pageBFail: PreviewUpdate = {
+    modules: [
+      { name: "./root.tsx", lang: "tsx", source: 'throw new Error("broken page b"); export default () => null' },
+      { name: "./props.ts", lang: "ts", source: "export default {}" },
+    ],
+    render: { ...spec, componentUuid: "page-b" },
+  };
+  expect(await deliver(pageA)).toEqual({ error: undefined, text: "Page A" });
+  const failed = await deliver(pageBFail);
+  expect(failed.error).toBeInstanceOf(Error);
+  expect(failed.text).toBe("预览加载失败返回编辑器");
+  expect(container.querySelector("[data-plasmic-preview-error]")).not.toBeNull();
+  expect(await deliver(pageA)).toEqual({ error: undefined, text: "Page A" });
+  expect(container.querySelector("[data-plasmic-preview-error]")).toBeNull();
+});

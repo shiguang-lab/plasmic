@@ -1,0 +1,7 @@
+{
+  "en": "- Fixed a call-stack overflow when compiling oversized Preview pages with many elements or deeply nested JSX trees by automatically outlining large subtrees and sibling groups while preserving DOM, keys, slots, and Hook semantics.\n- Fixed cross-page Preview navigation errors silently retaining the previous page instead of displaying the error fallback.",
+  "zh-CN": "- 修复超大页面（单页海量节点或深层嵌套 JSX 树）在预览编译阶段触发调用栈溢出的问题：自动拆分大型 JSX 子树与连续兄弟节点组，同时完整保留原有 DOM 结构、key、组件插槽与 Hook 语义。\n- 修复在预览中跨页面切换时若目标页面加载/渲染失败会静默保留上一页画面的问题，改为正确展示「预览加载失败」提示。",
+  "zh-TW": "- 修復超大型頁面（單頁大量節點或深層巢狀 JSX 樹）在預覽編譯階段觸發堆疊溢位的問題：自動拆分大型 JSX 子樹與連續兄弟節點組，同時完整保留原有 DOM 結構、key、元件插槽與 Hook 語意。\n- 修復在預覽中跨頁面切換時若目標頁面載入／算圖失敗會靜默保留上一頁畫面的問題，改為正確顯示「預覽載入失敗」提示。",
+  "ja": "- 要素数が非常に多いページや深い JSX ツリーを含む大型ページでプレビューのコンパイル時にコールスタックが溢れる問題を修正し、DOM・key・スロット・Hook のセマンティクスを保ったまま大きなサブツリーや兄弟グループを自動分割するようにしました。\n- プレビューで別ページへ切り替えた際に遷移先が失敗すると前のページがそのまま残ってしまう問題を修正し、エラーフォールバックを表示するようにしました。",
+  "ko": "- 요소가 매우 많거나 중첩이 깊은 대형 페이지의 미리보기 컴파일 중 호출 스택이 넘치던 문제를 수정해 DOM, key, 슬롯 및 Hook 동작을 유지하면서 큰 하위 트리와 형제 그룹을 자동으로 분리하도록 개선했습니다.\n- 미리보기에서 다른 페이지로 전환할 때 대상 페이지 로드/렌더링이 실패하면 이전 화면이 그대로 남던 문제를 수정해 오류 안내 화면을 표시하도록 변경했습니다."
+}

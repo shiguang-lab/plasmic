@@ -76,8 +76,18 @@ export function createRenderer(Sub: any) {
   let recovery: PreviewErrorRecovery | undefined;
   let hasSuccessfulRoot = false;
   let lastSuccessfulRoot: React.ReactNode;
+  let lastSuccessfulComponentUuid: string | undefined;
+  const canRetainPreviousRoot = () => {
+    if (!hasSuccessfulRoot) { return false; }
+    const currentComponentUuid = diagnostics.read().componentUuid;
+    return (
+      lastSuccessfulComponentUuid === undefined ||
+      currentComponentUuid === undefined ||
+      currentComponentUuid === lastSuccessfulComponentUuid
+    );
+  };
   const fallback = (_error: unknown) => <PreviewErrorFallback title={errorTitle} recovery={recovery} />;
-  const rootFallback = (_error: unknown) => hasSuccessfulRoot
+  const rootFallback = (_error: unknown) => canRetainPreviousRoot()
     ? <PreviewErrorBoundary generation={diagnostics.read().generation} diagnostics={diagnostics} fallback={fallback} render={() => lastSuccessfulRoot} />
     : fallback(_error);
 
@@ -96,7 +106,15 @@ export function createRenderer(Sub: any) {
       });
       const onCommit = () => {
         dispose();
-        if (diagnostics.read().status !== "failed") { lastSuccessfulRoot = node; hasSuccessfulRoot = true; }
+        if (diagnostics.read().status !== "failed") {
+          lastSuccessfulRoot = node;
+          hasSuccessfulRoot = true;
+          lastSuccessfulComponentUuid = diagnostics.read().componentUuid;
+        } else if (!canRetainPreviousRoot()) {
+          hasSuccessfulRoot = false;
+          lastSuccessfulRoot = undefined;
+          lastSuccessfulComponentUuid = undefined;
+        }
         diagnostics.commit();
         if (failure) { reject(failure.error); } else { resolve(); }
       };
@@ -116,7 +134,10 @@ export function createRenderer(Sub: any) {
     if (!diagnostics.read().errors.some(entry => entry.fatal && entry.kind === "render")) {
       diagnostics.report(error, { kind: "evaluation", fatal: true });
     }
-    if (hasSuccessfulRoot) { return Promise.resolve(); }
+    if (canRetainPreviousRoot()) { return Promise.resolve(); }
+    hasSuccessfulRoot = false;
+    lastSuccessfulRoot = undefined;
+    lastSuccessfulComponentUuid = undefined;
     return renderRoot(fallback(error));
   }
 
