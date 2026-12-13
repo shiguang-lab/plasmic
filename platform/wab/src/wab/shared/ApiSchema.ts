@@ -124,6 +124,7 @@ export interface ApiUser {
   extraData?: string | null;
   loginName: string;
   state: string;
+  avatarUrl?: string | null;
 }
 
 export interface ApiTeamMeta {

@@ -1,0 +1,7 @@
+{
+  "en": "- Added user avatar URL support across the directory profile API and Studio UI (top bar, collaborator presence, comments, shared dialogs, and team member lists), with automatic fallback to initials when no avatar is configured or image loading fails.",
+  "zh-CN": "- 打通用户目录接口与 Studio 前端的头像展示（顶部栏、在线协作者、评论、分享弹窗及团队成员列表），未配置头像或图片加载失败时自动回退为首字母缩写头像。",
+  "zh-TW": "- 打通使用者目錄介面與 Studio 前端的頭像顯示（頂部列、線上協作者、留言、分享彈窗及團隊成員列表），未設定頭像或圖片載入失敗時自動退回為首字母縮寫頭像。",
+  "ja": "- ユーザーディレクトリ API と Studio UI（トップバー、オンライン共同編集者、コメント、共有ダイアログ、チームメンバー一覧）でのアバター画像表示に対応し、未設定時や読み込み失敗時はイニシャル表示へ自動フォールバックするようにしました。",
+  "ko": "- 사용자 디렉터리 API와 Studio UI(상단 바, 온라인 협업자, 댓글, 공유 대화상자 및 팀 멤버 목록)에서 아바타 이미지 표시를 지원하며, 미설정 또는 로드 실패 시 이니셜 아바타로 자동 폴백됩니다."
+}

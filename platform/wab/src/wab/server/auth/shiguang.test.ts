@@ -176,4 +176,19 @@ describe("canonical user directory", () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
+
+  it("maps optional avatarUrl from directory responses", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          users: [
+            { ...profile, avatarUrl: "https://static.shiguanglab.com/avatars/u1.png" },
+          ],
+        }),
+      ),
+    );
+    const [user] = await getShiguangUsers([profile.id]);
+    expect(user.avatarUrl).toBe("https://static.shiguanglab.com/avatars/u1.png");
+  });
 });

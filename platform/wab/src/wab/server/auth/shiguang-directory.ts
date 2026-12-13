@@ -72,7 +72,10 @@ async function loadShiguangUsers(uniqueIds: string[]): Promise<User[]> {
         typeof user.email !== "string" ||
         typeof user.displayName !== "string" ||
         typeof user.loginName !== "string" ||
-        typeof user.state !== "string"
+        typeof user.state !== "string" ||
+        (user.avatarUrl !== undefined &&
+          user.avatarUrl !== null &&
+          typeof user.avatarUrl !== "string")
       ) {
         throw new Error("Invalid Shiguang user");
       }
@@ -83,6 +86,9 @@ async function loadShiguangUsers(uniqueIds: string[]): Promise<User[]> {
         emailVerified: user.emailVerified === true,
         loginName: user.loginName,
         state: user.state,
+        ...(typeof user.avatarUrl === "string" && user.avatarUrl.length > 0
+          ? { avatarUrl: user.avatarUrl }
+          : {}),
       });
     }
   }

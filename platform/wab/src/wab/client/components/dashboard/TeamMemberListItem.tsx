@@ -78,7 +78,11 @@ const TeamMemberListItem = React.forwardRef<
     <div ref={ref} className={cx(styles.root, className)}>
       <Flex align="center" wrap gap={16}>
         <Flex align="center" gap={12} className={styles.identity}>
-          <Avatar>{name.charAt(0).toUpperCase()}</Avatar>
+          <Avatar
+            src={user.type === "user" ? user.avatarUrl || undefined : undefined}
+          >
+            {name.charAt(0).toUpperCase()}
+          </Avatar>
           <Flex vertical>
             <Typography.Text strong>
               {matcher.boldSnippets(name)}

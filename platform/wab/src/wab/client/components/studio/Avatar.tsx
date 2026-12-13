@@ -39,7 +39,12 @@ export function RawAvatar({
   onClick,
   showToolTip = true,
 }: RawAvatarProps) {
-  const showInitials = !children && !imgUrl;
+  const [failedImgUrl, setFailedImgUrl] = React.useState<string | undefined>(
+    undefined,
+  );
+  const activeImgUrl =
+    imgUrl && failedImgUrl !== imgUrl ? imgUrl : undefined;
+  const showInitials = !children && !activeImgUrl;
   const AvatarContent = (
     <div
       className={classNames(
@@ -59,7 +64,14 @@ export function RawAvatar({
       onClick={onClick}
     >
       {children}
-      {imgUrl && <img src={imgUrl} className={"Avatar__Img"} />}
+      {activeImgUrl && (
+        <img
+          src={activeImgUrl}
+          alt={name || initials}
+          className={"Avatar__Img"}
+          onError={() => setFailedImgUrl(activeImgUrl)}
+        />
+      )}
       {showInitials && initials}
     </div>
   );
@@ -73,7 +85,8 @@ export function RawAvatar({
 }
 
 interface AvatarProps {
-  user: Pick<ApiUser, "displayName" | "email">;
+  user: Pick<ApiUser, "displayName" | "email"> &
+    Partial<Pick<ApiUser, "avatarUrl">>;
   className?: string;
   style?: CSSProperties;
   tooltipPlacement?: Side;
@@ -95,6 +108,7 @@ export function Avatar({
     <RawAvatar
       className={className}
       name={fullNameAndEmail(user)}
+      imgUrl={user.avatarUrl || undefined}
       initials={(user.displayName || user.email).slice(0, 2).toUpperCase()}
       size={size}
       style={style}
