@@ -27,6 +27,7 @@ import { useStore } from "zustand";
 import { useCanvasComponentValue, type CanvasViewFieldRecipe } from "@/wab/client/components/canvas/canvas-view-inputs";
 import { outlineTabFields, outlineTabPresentation } from "@/wab/client/components/sidebar-tabs/outline-tab-inputs";
 import * as React from "react";
+import { ErrorBoundary } from "react-error-boundary";
 import {
   FiChevronDown,
   FiChevronRight,
@@ -133,14 +134,26 @@ function OutlineTab_() {
       }}
     >
       {arena && (
-        <ArenaTree
-          // Each arena starts with its own list scroll position.
-          key={arena?.uid}
-          studioCtx={studioCtx}
-          arena={arena}
-          outlineCtx={outlineCtx}
-          dndManager={dndManager}
-        />
+        <ErrorBoundary
+          resetKeys={[arena.uid]}
+          fallbackRender={({ resetErrorBoundary }) => (
+            <div className="p-md flex flex-col gap-sm">
+              <span>{uiT("Error")}</span>
+              <Button size="small" onClick={resetErrorBoundary}>
+                {uiT("Retry")}
+              </Button>
+            </div>
+          )}
+        >
+          <ArenaTree
+            // Each arena starts with its own list scroll position.
+            key={arena?.uid}
+            studioCtx={studioCtx}
+            arena={arena}
+            outlineCtx={outlineCtx}
+            dndManager={dndManager}
+          />
+        </ErrorBoundary>
       )}
     </div>
   );

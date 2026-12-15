@@ -20,12 +20,6 @@ import {
 } from "@/wab/client/components/canvas/view-ops";
 import { maybeShowContextMenu } from "@/wab/client/components/ContextMenu";
 import { PlumyIcon } from "@/wab/client/components/plume/plume-markers";
-import {
-  variantComboName,
-  VariantSettingPopoverContent,
-  VariantSettingPopoverTitle,
-} from "@/wab/client/components/style-controls/DefinedIndicator";
-import Indicator from "@/wab/client/components/style-controls/Indicator";
 import { makeTreeNodeMenu } from "@/wab/client/components/tpl-menu";
 import { DragItem } from "@/wab/client/components/widgets";
 import { EditableLabel } from "@/wab/client/components/widgets/EditableLabel";
@@ -79,6 +73,7 @@ import {
 } from "@/wab/shared/common";
 import { isCodeComponent } from "@/wab/shared/core/components";
 import { Selectable } from "@/wab/shared/core/selection";
+import { isTplAttachedToSite } from "@/wab/shared/core/sites";
 import { isSlotSelection, SlotSelection } from "@/wab/shared/core/slots";
 import * as Tpls from "@/wab/shared/core/tpls";
 import {
@@ -87,7 +82,6 @@ import {
   getTplType,
   isCodeComponentRoot,
   isTplTagOrComponent,
-  isTplVariantable,
 } from "@/wab/shared/core/tpls";
 import {
   bestValForTpl,
@@ -115,17 +109,11 @@ import {
   getPlumeSlotDef,
 } from "@/wab/shared/plume/plume-registry";
 import {
-  getAncestorTplSlot,
   getSlotSelectionContainingTpl,
   isCodeComponentSlot,
   isPlainTextTplSlot,
 } from "@/wab/shared/SlotUtils";
-import {
-  isBaseVariant,
-  isVariantSettingEmptyExcludingDefaultIgnorableStyles,
-} from "@/wab/shared/Variants";
 import { TplVisibility } from "@/wab/shared/visibility-utils";
-import { selectionControlsColor } from "@/wab/styles/css-variables";
 import { notification, Tooltip } from "antd";
 import cx from "classnames";
 import L, { isArray } from "lodash";
@@ -181,36 +169,10 @@ function ActionIcon() {
 
 function createOutlineNodePresentation(viewCtx: ViewCtx, item: TplNode | SlotSelection) {
   const component = $$$(item).owningComponent();
-  const isFocusedView = viewCtx.studioCtx.selectionStore.getState().view === viewCtx;
   const effectiveVs = (() =>
       isTplTagOrComponent(item)
         ? viewCtx.variantTplMgr().effectiveVariantSetting(item)
         : undefined)();
-
-  const indicatedVs = (() => {
-      if (isTplVariantable(item) && isFocusedView) {
-        const vtm = viewCtx.variantTplMgr();
-        const getRelevantVs = () => {
-          if (getAncestorTplSlot(item, true)) {
-            // This tpl is a default slot content; only show indicator if we are
-            // targeting hte base variant
-            if (isBaseVariant(vtm.getCurrentVariantCombo())) {
-              return vtm.ensureBaseVariantSetting(item);
-            } else {
-              return undefined;
-            }
-          } else {
-            return viewCtx.variantTplMgr().tryGetTargetVariantSetting(item);
-          }
-        };
-
-        const vs = getRelevantVs();
-        return !!vs && !isVariantSettingEmptyExcludingDefaultIgnorableStyles(vs)
-          ? vs
-          : undefined;
-      }
-      return undefined;
-    })();
 
   const hasRep = (() => {
       if (Tpls.isTplVariantable(item)) {
@@ -251,7 +213,7 @@ function createOutlineNodePresentation(viewCtx: ViewCtx, item: TplNode | SlotSel
   return Object.freeze({
     commentSubjectId: isKnownTplNode(item) ? item.uuid : undefined,
     commentVariantKey: isKnownTplNode(item) ? getSubjectVariantsKey(item, getSetOfPinnedVariantsForViewCtx(viewCtx, viewCtx.bundler())) : undefined,
-    component, indicatedVs, hasRep, hasInteraction, customLabel, plumeDef,
+    component, hasRep, hasInteraction, customLabel, plumeDef,
     name: item instanceof SlotSelection ? "" : isKnownTplSlot(item) ? item.param.variable.name : isKnownTplTag(item) || isKnownTplComponent(item) ? item.name ?? "" : "",
     summary: item instanceof SlotSelection ? "" : getNodeSummary(item, effectiveVs?.rsh()),
     slotSelectionLabel: item instanceof SlotSelection ? getSlotSelectionDisplayName(item, viewCtx) : undefined,
@@ -331,7 +293,7 @@ const TplTreeNodeContent = React.memo(function TplTreeNodeContent(props: {
   });
   const isDrilledDescendant = useViewSelection(viewCtx, (state) => state.context?.component.uid === component.uid);
 
-  const { indicatedVs, hasRep, hasInteraction, customLabel, plumeDef, codeComponentRoot, codeComponentSlot } = props.presentation;
+  const { hasRep, hasInteraction, customLabel, plumeDef, codeComponentRoot, codeComponentSlot } = props.presentation;
   const matcher = useStore(outlineCtx.stateStore, (state) => state.matcher);
 
   const renderExpander = () => {
@@ -662,6 +624,9 @@ const TplTreeNodeContent = React.memo(function TplTreeNodeContent(props: {
       }}
       onClick={async (e) => {
         e.stopPropagation();
+        if (viewCtx.isDisposed || viewCtx.disposeSignal.aborted) {
+          return;
+        }
         const freestyleState = viewCtx.studioCtx.freestyleState();
         const dragInsertState = viewCtx.studioCtx.dragInsertState();
         if (freestyleState || dragInsertState) {
@@ -670,7 +635,7 @@ const TplTreeNodeContent = React.memo(function TplTreeNodeContent(props: {
           const extraInfo = state.spec.asyncExtraInfo
             ? await state.spec.asyncExtraInfo(viewCtx.studioCtx)
             : undefined;
-          if (extraInfo === false) {
+          if (extraInfo === false || viewCtx.isDisposed || viewCtx.disposeSignal.aborted) {
             return;
           }
           await viewCtx.studioCtx.changeUnsafe(() => {
@@ -686,10 +651,10 @@ const TplTreeNodeContent = React.memo(function TplTreeNodeContent(props: {
         }
         viewCtx.change(() => {
           if (item instanceof SlotSelection) {
-            const tplComponent = ensure(
-              item.toTplSlotSelection().tpl,
-              "SlotSelection in tpl-tree is expected to have a tpl",
-            );
+            const tplComponent = item.toTplSlotSelection().tpl;
+            if (!tplComponent || !isTplAttachedToSite(viewCtx.site, tplComponent)) {
+              return;
+            }
             const val = tryGetValForTpl(
               viewCtx,
               tplComponent,
@@ -709,6 +674,9 @@ const TplTreeNodeContent = React.memo(function TplTreeNodeContent(props: {
               viewCtx.setStudioFocusBySelectable(valSlotPlaceholder);
             }
           } else {
+            if (!isTplAttachedToSite(viewCtx.site, item)) {
+              return;
+            }
             // Each tpl can map to multiple vals.  We try to see the "best"
             // corresponding val we can use; see tryGetValForTpl() for what
             // "best" means.
@@ -738,6 +706,14 @@ const TplTreeNodeContent = React.memo(function TplTreeNodeContent(props: {
         }
       }}
       onMouseEnter={() => {
+        if (viewCtx.isDisposed || viewCtx.disposeSignal.aborted) {
+          return;
+        }
+        const targetTpl =
+          item instanceof SlotSelection ? item.toTplSlotSelection().tpl : item;
+        if (!targetTpl || !isTplAttachedToSite(viewCtx.site, targetTpl)) {
+          return;
+        }
         let val: Selectable | undefined;
         if (viewCtx.focusedSelectable()) {
           val = tryGetValForTpl(viewCtx, item, componentFrameNum);
@@ -760,6 +736,9 @@ const TplTreeNodeContent = React.memo(function TplTreeNodeContent(props: {
         }
       }}
       onMouseLeave={() => {
+        if (viewCtx.isDisposed || viewCtx.disposeSignal.aborted) {
+          return;
+        }
         viewCtx.change(() =>
           viewCtx.getViewOps().tryHoverObj(undefined, { exact: true }),
         );
@@ -791,40 +770,6 @@ const TplTreeNodeContent = React.memo(function TplTreeNodeContent(props: {
           onVisibleChange={visibleChangeCallback}
         />
       )}
-      {
-        <div
-          className={"tpltree__label__indicator"}
-          data-test-class="left-panel-indicator"
-          style={{ left: indentPadding(indent) + (isLeaf ? 4 : -12) }}
-        >
-          {indicatedVs && (
-            <Indicator
-              color={`var(${selectionControlsColor})`}
-              popover={() => (
-                <VariantSettingPopoverContent
-                  site={viewCtx.site}
-                  tpl={item as TplNode}
-                  vs={indicatedVs}
-                  viewCtx={viewCtx}
-                />
-              )}
-              popoverTitle={() => (
-                <VariantSettingPopoverTitle vs={indicatedVs} viewCtx={viewCtx}>
-                  <UiText
-                    message={
-                      indicatedVs.variants.length === 1
-                        ? 'Settings for variant "{name}"'
-                        : 'Settings for variants "{name}"'
-                    }
-                    values={{ name: variantComboName(indicatedVs.variants) }}
-                  />
-                </VariantSettingPopoverTitle>
-              )}
-              placement="right"
-            />
-          )}
-        </div>
-      }
     </div>
   );
 });
@@ -835,6 +780,13 @@ const TplTreeNode = React.memo(function TplTreeNode(props: TplTreeNodeProps) {
   const { viewCtx, item } = props;
   const input = useOutlineModelSnapshot(viewCtx);
   if (!input.length || viewCtx.disposeSignal.aborted || viewCtx.isDisposed) {
+    return null;
+  }
+  const owningComponent = $$$(item).tryGetOwningComponent();
+  if (
+    !owningComponent ||
+    !viewCtx.componentStackFrames().some((frame) => frame.tplComponent.component === owningComponent)
+  ) {
     return null;
   }
   if (isKnownTplTag(item) && !Tpls.isTplTextBlock(item)) {
@@ -1657,7 +1609,7 @@ const OutlineLayerRow = React.memo(function OutlineLayerRow(props: {
   style?: React.CSSProperties;
 }) {
   const { node, outlineCtx, dndManager, style } = props;
-  const viewCtx = ensure(outlineCtx.viewCtx(), "ViewCtx missing");
+  const viewCtx = outlineCtx.viewCtx();
   const lifetime = useCanvasViewInputs(viewCtx, noCanvasModelFields);
   const isOpen = node.isOpen;
   const setOpen = React.useCallback(
@@ -1665,7 +1617,7 @@ const OutlineLayerRow = React.memo(function OutlineLayerRow(props: {
     [outlineCtx, node.key],
   );
   const isDropParent = useStore(dndManager.store, () => dndManager.isDropParent(node.item));
-  if (!lifetime.alive) { return null; }
+  if (!viewCtx || !lifetime.alive) { return null; }
   return (
     <DraggableTreeNode
       id={node.key}

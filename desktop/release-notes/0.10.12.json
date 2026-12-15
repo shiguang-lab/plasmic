@@ -1,0 +1,7 @@
+{
+  "en": "- Removed the redundant variant configuration blue dot indicator in the layer tree and fixed crashes triggered by repeated layer node clicks or stale component/view transitions, adding an error boundary around the layer tree to keep the canvas intact.",
+  "zh-CN": "- 移除图层树节点前多余的变体配置蓝色小点指示器，并修复图层节点多次点击或组件/视图切换瞬间的报错问题，同时为图层树增加错误边界隔离以防止画布消失。",
+  "zh-TW": "- 移除圖層樹節點前多餘的變體配置藍色小點指示器，並修復圖層樹節點多次點擊或元件/視圖切換瞬間的報錯問題，同時為圖層樹增加錯誤邊界隔離以防止畫布消失。",
+  "ja": "- レイヤーツリー内の冗長なバリアント設定の青いドットインジケーターを削除し、レイヤーノードの連続クリックやコンポーネント／ビュー切り替え時に発生していたクラッシュを修正するとともに、キャンバスが消えるのを防ぐためレイヤーツリーにエラーバウンダリーを追加しました。",
+  "ko": "- 레이어 트리의 불필요한 배리언트 설정 파란 점 표시기를 제거하고, 레이어 노드 반복 클릭이나 컴포넌트/뷰 전환 시 발생하던 오류를 수정했으며 캔버스가 사라지지 않도록 레이어 트리에 오류 경계를 추가했습니다."
+}

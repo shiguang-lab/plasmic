@@ -156,7 +156,7 @@ export class OutlineCtx {
   };
   focusedNodeKeyPath = () => {
     const vc = this.studioCtx.focusedViewCtx();
-    if (!vc || vc !== this.viewCtx()) {
+    if (!vc || vc.isDisposed === true || vc.disposeSignal?.aborted === true || vc !== this.viewCtx()) {
       return [];
     }
 
@@ -577,7 +577,7 @@ function getNodeKeyPath(
 ): OutlineNodeKey[] {
   const frame = vc.arenaFrame();
 
-  if (!tplOrSelection) {
+  if (!tplOrSelection || (tplOrSelection instanceof SlotSelection && !tplOrSelection.toTplSlotSelection().tpl)) {
     return [makeNodeKey(frame)];
   }
   const isHiddenRoot =
