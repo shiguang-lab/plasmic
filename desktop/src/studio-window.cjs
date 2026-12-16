@@ -36,6 +36,15 @@ class StudioWindow extends EventEmitter {
     const [width, height] = this.window.getContentSize();
     view.setBounds({ x: 0, y: 0, width, height });
     const contents = view.webContents;
+    const resetZoom = () => {
+      if (contents.isDestroyed()) return;
+      Promise.resolve(contents.setVisualZoomLevelLimits?.(1, 1)).catch(() => {});
+      if (contents.getZoomLevel?.() !== 0) contents.setZoomLevel?.(0);
+    };
+    resetZoom();
+    for (const event of ["did-navigate", "dom-ready", "did-finish-load", "zoom-changed"]) {
+      contents.on(event, resetZoom);
+    }
     contents.on("page-title-updated", (_event, title) => {
       if (this.view === view && !this.window.isDestroyed()) this.window.setTitle(title);
     });

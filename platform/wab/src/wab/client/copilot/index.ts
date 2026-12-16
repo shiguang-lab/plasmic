@@ -351,7 +351,9 @@ const defineCopilotTool: typeof defineTool = (toolMeta, execute) =>
     const { finish, resolveTargets } = beginEditActivity(studio, toolMeta.toolName, input, caller, signal);
     try {
       const beforeDelete = ["deleteElement", "deleteComponent"].includes(toolMeta.toolName);
-      const before = presentOperationTarget(studio, toolMeta.toolName, input, undefined, signal);
+      const before = beforeDelete
+        ? presentOperationTarget(studio, toolMeta.toolName, input, undefined, signal)
+        : undefined;
       const output = await execute(studio, nativeInput as typeof input, caller, signal);
       if (toolMeta.toolName === "executeBatch") { resolveTargets(output.operations); }
       else if (toolMeta.toolName === "importWebPage") {

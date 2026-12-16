@@ -19,6 +19,11 @@ class View {
     contents.getTitle = () => 'Fixture';
     contents.isCrashed = () => false;
     contents.focus = () => {};
+    contents.zoomLevel = 0;
+    contents.visualZoomLimits = null;
+    contents.getZoomLevel = () => contents.zoomLevel;
+    contents.setZoomLevel = level => {contents.zoomLevel = level;};
+    contents.setVisualZoomLevelLimits = async (min, max) => {contents.visualZoomLimits = [min, max];};
   }
   setVisible(visible) {this.visible=visible;}
   setBounds(bounds) {this.bounds=bounds;}
@@ -105,4 +110,21 @@ test('failed Dashboard preparation can retry without disturbing the editor',asyn
   dashboard.loadURL=load;await studio.prepareDashboard();
   assert.equal(studio.webContents,editor);assert.equal(editor.isDestroyed(),false);
   assert.equal(dashboard.getURL(),'https://studio.test/projects');
+});
+test('locks Studio webContents zoom to 0 across creation, navigation, and zoom-changed',async()=>{
+  const {studio}=fixture();
+  const dashboard=studio.dashboard.webContents;
+  assert.deepEqual(dashboard.visualZoomLimits,[1,1]);
+  dashboard.zoomLevel=-1.5;
+  dashboard.emit('did-navigate',{},'https://studio.test/projects');
+  assert.equal(dashboard.getZoomLevel(),0);
+  dashboard.zoomLevel=1;
+  dashboard.emit('zoom-changed');
+  assert.equal(dashboard.getZoomLevel(),0);
+  await studio.loadURL('https://studio.test/projects/first');
+  const editor=studio.webContents;
+  assert.deepEqual(editor.visualZoomLimits,[1,1]);
+  editor.zoomLevel=-2;
+  editor.emit('did-finish-load');
+  assert.equal(editor.getZoomLevel(),0);
 });

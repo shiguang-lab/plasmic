@@ -1,0 +1,7 @@
+{
+  "en": "- Locked the Desktop Studio window zoom level to 100% and removed View menu zoom controls to prevent accidental UI scaling, and refined Copilot canvas target presentation to keep elements within the unobstructed workspace without unnecessary zooming.",
+  "zh-CN": "- 锁定桌面端 Studio 窗口缩放比例为 100% 并移除视图菜单中的缩放选项以防止界面误缩放，同时优化 Copilot 画布目标定位逻辑，在无遮挡工作区内优先平移展示而不随意改变缩放比例。",
+  "zh-TW": "- 鎖定桌面端 Studio 視窗縮放比例為 100% 並移除檢視選單中的縮放選項以防止介面誤縮放，同時優化 Copilot 畫布目標定位邏輯，在無遮擋工作區內優先平移展示而不隨意改變縮放比例。",
+  "ja": "- デスクトップ版 Studio ウィンドウのズーム倍率を 100% に固定して表示メニューのズーム操作を削除し意図しない拡大縮小を防ぎ、あわせて Copilot のキャンバス要素表示を最適化して不要なズーム変更なしに遮蔽のない作業領域内へ収めるようにしました。",
+  "ko": "- 데스크톱 Studio 창 확대/축소를 100%로 고정하고 보기 메뉴의 확대/축소 항목을 제거해 의도치 않은 UI 배율 변경을 방지했으며, Copilot 캔버스 대상 표시를 개선해 불필요한 줌 변경 없이 가려지지 않은 작업 영역 안에 요소를 배치하도록 했습니다."
+}

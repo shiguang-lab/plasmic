@@ -80,11 +80,18 @@ test("viewMenu disables editor view operations when no design editor is active",
   assert.equal(byId("desktop-view-focused-mode").label, "Turn off design mode");
   assert.equal(byId("desktop-view-auto-open-mode").label, "Turn on auto-open mode");
 
-  // Separators partition canvas guides, editor modes, data, app display, import, zoom, reload.
+  // Separators partition canvas guides, editor modes, data, app display, import, reload.
   const separatorIndices = menu.submenu
     .map((item, index) => (item.type === "separator" ? index : -1))
     .filter((index) => index >= 0);
-  assert.deepEqual(separatorIndices, [6, 11, 13, 17, 19, 23]);
+  assert.deepEqual(separatorIndices, [6, 11, 13, 17, 19]);
+
+  // Desktop View menu must not bind page-zoom accelerators that distort chrome and hijack canvas zoom.
+  const zoomAccelerators = new Set(["CmdOrCtrl+0", "CmdOrCtrl+Plus", "CmdOrCtrl+-"]);
+  assert.equal(
+    menu.submenu.some((item) => zoomAccelerators.has(item.accelerator)),
+    false,
+  );
 });
 
 test("viewMenu adapts labels and preconditions to active editor state and invokes actions", async () => {

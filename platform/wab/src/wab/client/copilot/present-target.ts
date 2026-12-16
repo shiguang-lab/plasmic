@@ -1,13 +1,10 @@
 import { getCanvasElementVisibility, revealCanvasElement } from "@/wab/client/components/canvas/canvas-scroll";
-import { getVisibleFrameRect } from "@/wab/client/components/canvas/HoverBox/visible-bounds";
-import { frameToClientRect } from "@/wab/client/coords";
 import type { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import { getArenaFrames } from "@/wab/shared/Arenas";
 import { assert, withTimeout } from "@/wab/shared/common";
 import { flattenTpls } from "@/wab/shared/core/tpls";
 import type { ToolPresentation } from "@/wab/shared/copilot/presentation";
 import { isValNode } from "@/wab/shared/core/val-nodes";
-import { Box } from "@/wab/shared/geom";
 import type { Component, TplNode } from "@/wab/shared/model/classes";
 
 const pendingPresentations = new WeakMap<StudioCtx, AbortController>();
@@ -75,10 +72,7 @@ export async function presentToolTarget(studio: StudioCtx, component: Component,
     revealCanvasElement(node);
     const visibility = getCanvasElementVisibility(node);
     if (visibility.visible && studio.viewportCtx) {
-      const bounds = Box.fromRect(frameToClientRect(getVisibleFrameRect(node).rect(), vc));
-      if (!studio.viewportCtx.clipperBox().containsBox(bounds)) {
-        studio.tryZoomToFitDomElement(node, vc);
-      }
+      studio.presentDomElementInViewport(node, vc);
     }
     const messages = {
       visible: "The target is visible through temporary content reveal, canvas positioning and scrolling, preserving the current canvas, Studio selection and canvas mode.",

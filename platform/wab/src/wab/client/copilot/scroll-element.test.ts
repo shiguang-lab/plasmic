@@ -106,11 +106,16 @@ async function visibleEditorFixture() {
   vi.spyOn(f.studioCtx, "change").mockImplementation(async fn => fn());
   const viewport = document.createElement("iframe");
   vi.mocked(f.vc.canvasCtx.viewport).mockReturnValue(viewport);
+  f.vc.canvasCtx.viewportContainerOffset = () => ({ left: 0, top: 0 });
   const viewportCtx = ensure(createViewportFixture().viewportCtx, "Viewport");
   vi.spyOn(viewportCtx, "clipperBox").mockReturnValue(Box.fromRect(new DOMRect(0, 0, 800, 600)));
   vi.spyOn(f.studioCtx, "viewportCtx", "get").mockReturnValue(viewportCtx);
-  const fit = vi.spyOn(f.studioCtx, "tryZoomToFitDomElement").mockImplementation(() => undefined);
-  return { ...f, viewport, fit };
+  // Drain deferred initial-frame auto-zoom scheduled by fixture()'s navigate() before spying on viewport calls.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const fit = vi.spyOn(f.studioCtx, "presentDomElementInViewport");
+  const scrollTo = vi.spyOn(viewportCtx, "scrollTo");
+  const zoomToBox = vi.spyOn(viewportCtx, "zoomToScalerBox");
+  return { ...f, viewport, viewportCtx, fit, scrollTo, zoomToBox };
 }
 
 it("automatically scrolls a targeted model read without selecting it", async () => {
@@ -125,22 +130,75 @@ it("automatically scrolls a targeted model read without selecting it", async () 
   expect(f.vc.setStudioFocusBySelectable).not.toHaveBeenCalled();
   expect(f.selection).not.toHaveBeenCalled();
   await vi.waitFor(() => expect(f.parent.scrollTop).toBe(420));
-  expect(f.fit).not.toHaveBeenCalled();
+  expect(f.fit).toHaveBeenCalledExactlyOnceWith(f.target, f.vc);
+  expect(f.scrollTo).not.toHaveBeenCalled();
+  expect(f.zoomToBox).not.toHaveBeenCalled();
   expect(businessHandler).not.toHaveBeenCalled();
   expect(f.studioCtx.isInteractiveMode).toBe(false);
   expect(f.studioCtx._changeCounter).toBe(counter);
   expect(f.studioCtx.appCtx.bundler.bundle(f.studioCtx.site, f.studioCtx.siteInfo.id, f.studioCtx.appCtx.lastBundleVersion)).toEqual(before);
 });
 
-it("locates a target outside the visible Studio workspace using the existing viewport fit", async () => {
+it("pans without zooming when an off-screen target fits inside the visible workspace", async () => {
   const f = await visibleEditorFixture();
   vi.mocked(f.studioCtx.focusedViewCtx).mockReturnValue(undefined);
   vi.spyOn(f.viewport, "getBoundingClientRect").mockReturnValue(new DOMRect(1200, 0, 600, 400));
+  const initialScale = f.viewportCtx.scale();
   expect((await f.call("read", { elements: [f.input] })).presentation.visible).toBeNull();
   await vi.waitFor(() => expect(f.fit).toHaveBeenCalled());
   expect(f.fit).toHaveBeenCalledExactlyOnceWith(f.target, f.vc);
+  expect(f.scrollTo).toHaveBeenCalledTimes(1);
+  expect(f.scrollTo.mock.calls[0][0].x).toBe(860);
+  expect(f.scrollTo.mock.calls[0][0].y).toBe(0);
+  expect(f.zoomToBox).not.toHaveBeenCalled();
+  expect(f.viewportCtx.scale()).toBe(initialScale);
   expect(f.vc.setStudioFocusByTpl).not.toHaveBeenCalled();
   expect(f.vc.setStudioFocusBySelectable).not.toHaveBeenCalled();
+});
+
+it("pans minimally without zooming when a target is partially obscured by a floating panel", async () => {
+  const f = await visibleEditorFixture();
+  const rightPane = document.createElement("div");
+  rightPane.className = "canvas-editor__right-pane";
+  document.body.append(rightPane);
+  vi.spyOn(rightPane, "getBoundingClientRect").mockReturnValue(new DOMRect(560, 50, 240, 500));
+  vi.spyOn(f.viewport, "getBoundingClientRect").mockReturnValue(new DOMRect(490, 0, 600, 400));
+  const initialScale = f.viewportCtx.scale();
+  expect(await f.present()).toMatchObject({ visible: true });
+  expect(f.scrollTo).toHaveBeenCalledTimes(1);
+  // Target spans 500..600 inside 0..560 unobstructed width; shifts past 540 (20px clear of rightPane).
+  expect(f.scrollTo.mock.calls[0][0].x).toBe(60);
+  expect(f.scrollTo.mock.calls[0][0].y).toBe(0);
+  expect(f.zoomToBox).not.toHaveBeenCalled();
+  expect(f.viewportCtx.scale()).toBe(initialScale);
+});
+
+it("does not zoom out when a large target already covers most of the visible workspace", async () => {
+  const f = await visibleEditorFixture();
+  vi.spyOn(f.viewportCtx, "clipperBox").mockReturnValue(Box.fromRect(new DOMRect(0, 0, 120, 80)));
+  const rect = () => new DOMRect(0, 0, 180, 90);
+  vi.spyOn(f.target, "getBoundingClientRect").mockImplementation(rect);
+  vi.spyOn(f.target, "getClientRects").mockImplementation(() => [rect()] as unknown as DOMRectList);
+  expect(await f.present()).toMatchObject({ visible: true });
+  expect(f.scrollTo).not.toHaveBeenCalled();
+  expect(f.zoomToBox).not.toHaveBeenCalled();
+});
+
+it("zooms out to 80% of the usable workspace when an off-screen target cannot fit at current zoom", async () => {
+  const f = await visibleEditorFixture();
+  vi.spyOn(f.viewportCtx, "clipperBox").mockReturnValue(Box.fromRect(new DOMRect(0, 0, 120, 80)));
+  vi.spyOn(f.viewport, "getBoundingClientRect").mockReturnValue(new DOMRect(400, 0, 200, 100));
+  const rect = () => new DOMRect(0, 0, 180, 90);
+  vi.spyOn(f.target, "getBoundingClientRect").mockImplementation(rect);
+  vi.spyOn(f.target, "getClientRects").mockImplementation(() => [rect()] as unknown as DOMRectList);
+  expect(await f.present()).toMatchObject({ visible: true });
+  expect(f.scrollTo).not.toHaveBeenCalled();
+  expect(f.zoomToBox).toHaveBeenCalledTimes(1);
+  expect(f.zoomToBox.mock.calls[0][1]).toEqual({
+    maxScale: 1,
+    minPadding: { left: 12, right: 12, top: 8, bottom: 8 },
+  });
+  expect(f.viewportCtx.scale()).toBeCloseTo(96 / 180);
 });
 
 it("scrolls a read target without selecting it or leaving interaction", async () => {
@@ -314,6 +372,7 @@ it("automatically scrolls an edited target without selecting it", async () => {
   const result = await f.call("changeElement", { ...f.input, name: "Updated" });
   expect(result.presentation, result.presentation?.message).toMatchObject({ ...f.input, visible: null, reason: "pending", phase: "after" });
   await vi.waitFor(() => expect(f.parent.scrollTop).toBe(420));
+  expect(f.fit).toHaveBeenCalledTimes(1);
   expect(f.vc.setStudioFocusByTpl).not.toHaveBeenCalled();
   expect(f.vc.setStudioFocusBySelectable).not.toHaveBeenCalled();
   expect(f.selection).not.toHaveBeenCalled();

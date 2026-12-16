@@ -208,32 +208,6 @@ function viewMenu({
       },
       { type: "separator" },
       {
-        label: t("Actual Size"),
-        accelerator: "CmdOrCtrl+0",
-        click: () => getStudioWindow()?.webContents.setZoomLevel(0),
-      },
-      {
-        label: t("Zoom In"),
-        accelerator: "CmdOrCtrl+Plus",
-        click: () => {
-          const studio = getStudioWindow();
-          if (studio) {
-            studio.webContents.setZoomLevel(studio.webContents.getZoomLevel() + 0.5);
-          }
-        },
-      },
-      {
-        label: t("Zoom Out"),
-        accelerator: "CmdOrCtrl+-",
-        click: () => {
-          const studio = getStudioWindow();
-          if (studio) {
-            studio.webContents.setZoomLevel(studio.webContents.getZoomLevel() - 0.5);
-          }
-        },
-      },
-      { type: "separator" },
-      {
         label: t("Reload"),
         accelerator: "CmdOrCtrl+R",
         click: () => getStudioWindow()?.webContents.reload(),

@@ -82,7 +82,7 @@ import {
   AlertSpec,
 } from "@/wab/client/components/widgets/plasmic/AlertBanner";
 import { personalProjectPaywallMessage } from "@/wab/client/components/widgets/plasmic/ShareDialogContent";
-import { clientToFramePt, frameToScalerRect } from "@/wab/client/coords";
+import { clientToFramePt, frameToClientRect, frameToScalerRect } from "@/wab/client/coords";
 import { CopilotActivity } from "@/wab/client/copilot/activity";
 import { preparePublishedComponentCatalogue, startComponentReuse } from "@/wab/client/copilot/component-reuse";
 import { DbCtx, WithDbCtx } from "@/wab/client/db";
@@ -5397,6 +5397,9 @@ export class StudioCtx extends WithDbCtx {
         ".canvas-editor__left-pane-container .editor-tool-rail-group",
       )
       ?.getBoundingClientRect();
+    const topBar = document
+      .querySelector<HTMLElement>(".canvas-editor__top-bar")
+      ?.getBoundingClientRect();
     const right = document
       .querySelector<HTMLElement>(".canvas-editor__right-pane")
       ?.getBoundingClientRect();
@@ -5412,7 +5415,9 @@ export class StudioCtx extends WithDbCtx {
       right: right?.width
         ? Math.max(DEFAULT_ZOOM_PADDING, clipper.right - right.left + 20)
         : DEFAULT_ZOOM_PADDING,
-      top: DEFAULT_ZOOM_PADDING,
+      top: topBar?.height
+        ? Math.max(DEFAULT_ZOOM_PADDING, topBar.bottom - clipper.top + 20)
+        : DEFAULT_ZOOM_PADDING,
       bottom: controls?.height
         ? Math.max(80, clipper.bottom - controls.top + 20)
         : 80,
@@ -5507,6 +5512,149 @@ export class StudioCtx extends WithDbCtx {
     }
 
     this.tryZoomToFitDomElement($focusedDom[0]);
+  }
+
+  private getVisibleWorkspaceBounds() {
+    const clipper = ensure(this.viewportCtx, "ViewportCtx is required").clipperBox();
+    const rect = clipper.rect();
+    const left = document
+      .querySelector<HTMLElement>(".canvas-editor__left-pane")
+      ?.getBoundingClientRect();
+    const rail = document
+      .querySelector<HTMLElement>(
+        ".canvas-editor__left-pane-container .editor-tool-rail-group",
+      )
+      ?.getBoundingClientRect();
+    const topBar = document
+      .querySelector<HTMLElement>(".canvas-editor__top-bar")
+      ?.getBoundingClientRect();
+    const right = document
+      .querySelector<HTMLElement>(".canvas-editor__right-pane")
+      ?.getBoundingClientRect();
+    const controls = document
+      .querySelector<HTMLElement>("[data-test-id=canvas-view-controls]")
+      ?.getBoundingClientRect();
+    let leftInset = Math.max(
+      0,
+      left?.width ? left.right - rect.left : 0,
+      rail?.width ? rail.right - rect.left : 0,
+    );
+    let rightInset = right?.width ? Math.max(0, rect.right - right.left) : 0;
+    let topInset = topBar?.height ? Math.max(0, topBar.bottom - rect.top) : 0;
+    let bottomInset = controls?.height ? Math.max(0, rect.bottom - controls.top) : 0;
+    if (leftInset + rightInset >= rect.width) {
+      leftInset = 0;
+      rightInset = 0;
+    }
+    if (topInset + bottomInset >= rect.height) {
+      topInset = 0;
+      bottomInset = 0;
+    }
+    return {
+      insets: { left: leftInset, right: rightInset, top: topInset, bottom: bottomInset },
+      visibleBox: Box.fromRect({
+        left: rect.left + leftInset,
+        top: rect.top + topInset,
+        width: rect.width - leftInset - rightInset,
+        height: rect.height - topInset - bottomInset,
+      }),
+    };
+  }
+
+  /**
+   * Brings a rendered DOM node into the unobstructed Studio workspace.
+   * Keeps the current zoom whenever the element already fits; zooms out to
+   * at most 80% of the usable workspace only when it overflows at current zoom.
+   */
+  presentDomElementInViewport(element: HTMLElement, vc = this.focusedViewCtx()) {
+    if (!vc || !this.viewportCtx) {
+      return;
+    }
+    const frameRect = getVisibleFrameRect(element).rect();
+    if (frameRect.width <= 0 || frameRect.height <= 0) {
+      return;
+    }
+    const bounds = Box.fromRect(frameToClientRect(frameRect, vc));
+    const { insets, visibleBox } = this.getVisibleWorkspaceBounds();
+    if (visibleBox.containsBox(bounds)) {
+      return;
+    }
+    const usableWidth = visibleBox.width();
+    const usableHeight = visibleBox.height();
+    const axisVisibleEnough = (
+      targetMin: number,
+      targetMax: number,
+      viewMin: number,
+      viewMax: number,
+    ) => {
+      const targetSize = targetMax - targetMin;
+      const viewSize = viewMax - viewMin;
+      if (targetSize <= viewSize) {
+        return targetMin >= viewMin && targetMax <= viewMax;
+      }
+      const overlap = Math.max(0, Math.min(targetMax, viewMax) - Math.max(targetMin, viewMin));
+      return overlap >= viewSize * 0.5;
+    };
+    if (
+      axisVisibleEnough(bounds.left(), bounds.right(), visibleBox.left(), visibleBox.right()) &&
+      axisVisibleEnough(bounds.top(), bounds.bottom(), visibleBox.top(), visibleBox.bottom())
+    ) {
+      return;
+    }
+    if (bounds.width() <= usableWidth && bounds.height() <= usableHeight) {
+      const axisPanDelta = (
+        targetMin: number,
+        targetMax: number,
+        targetMid: number,
+        viewMin: number,
+        viewMax: number,
+        viewMid: number,
+      ) => {
+        const comfort = Math.min(20, (viewMax - viewMin - (targetMax - targetMin)) / 2);
+        const safeMin = viewMin + comfort;
+        const safeMax = viewMax - comfort;
+        if (targetMin >= safeMin && targetMax <= safeMax) {
+          return 0;
+        }
+        if (targetMax <= viewMin || targetMin >= viewMax) {
+          return targetMid - viewMid;
+        }
+        return targetMin < safeMin ? targetMin - safeMin : targetMax - safeMax;
+      };
+      const dx = axisPanDelta(
+        bounds.left(),
+        bounds.right(),
+        bounds.midpt().x,
+        visibleBox.left(),
+        visibleBox.right(),
+        visibleBox.midpt().x,
+      );
+      const dy = axisPanDelta(
+        bounds.top(),
+        bounds.bottom(),
+        bounds.midpt().y,
+        visibleBox.top(),
+        visibleBox.bottom(),
+        visibleBox.midpt().y,
+      );
+      if (dx || dy) {
+        this.viewportCtx.scrollTo(this.viewportCtx.scroll().plus(new Pt(dx, dy)));
+      }
+      return;
+    }
+
+    const scalerRect = frameToScalerRect(frameRect, vc);
+    const padX = usableWidth * 0.1;
+    const padY = usableHeight * 0.1;
+    this.viewportCtx.zoomToScalerBox(Box.fromRect(scalerRect), {
+      maxScale: this.viewportCtx.scale(),
+      minPadding: {
+        left: insets.left + padX,
+        right: insets.right + padX,
+        top: insets.top + padY,
+        bottom: insets.bottom + padY,
+      },
+    });
   }
 
   tryZoomToFitDomElement(element: HTMLElement, vc = this.focusedViewCtx()) {
