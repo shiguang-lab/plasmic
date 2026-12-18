@@ -1,6 +1,7 @@
 import { useStudioArena } from "@/wab/client/studio-ctx/arena-state";
 import { CustomCssProps } from "@/wab/client/components/canvas/CanvasText";
 import {
+  hasValidSlateSelection,
   marksForToolbar,
   TplTagElement,
 } from "@/wab/client/components/canvas/slate";
@@ -219,6 +220,9 @@ function RichTextToolbar_(
     }
 
     // Update current block.
+    if (!hasValidSlateSelection(editor)) {
+      return;
+    }
     const blockElement = Editor.above(editor, {
       match: (n) =>
         SlateElement.isElement(n) &&
@@ -229,6 +233,10 @@ function RichTextToolbar_(
     setBlock(blockElement?.tag);
 
     // Update marks (CSS props in current selection).
+    if (!hasValidSlateSelection(editor, true)) {
+      setMarks({});
+      return;
+    }
     setMarks(marksForToolbar(editor) ?? {});
   }, [ctx]);
 

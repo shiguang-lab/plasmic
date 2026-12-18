@@ -116,6 +116,31 @@ export function resetNodes(
   }
 }
 
+/** Returns true when `editor.selection` resolves to existing nodes (optionally text leaves). */
+export function hasValidSlateSelection(
+  editor: slate.Editor,
+  requireTextLeaves = false,
+): boolean {
+  const { selection } = editor;
+  if (!selection) {
+    return false;
+  }
+  const { anchor, focus } = selection;
+  if (
+    !slate.Node.has(editor, anchor.path) ||
+    !slate.Node.has(editor, focus.path)
+  ) {
+    return false;
+  }
+  if (!requireTextLeaves) {
+    return true;
+  }
+  return (
+    slate.Text.isText(slate.Node.get(editor, anchor.path)) &&
+    slate.Text.isText(slate.Node.get(editor, focus.path))
+  );
+}
+
 /**
  * The built-in {@link Editor.marks} doesn't work at the boundary of two texts.
  *

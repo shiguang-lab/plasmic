@@ -14,24 +14,50 @@ export function useTagPlacement(
     visibility: "hidden",
     pointerEvents: "none",
   });
-  // Measure the current label before paint so a new node never uses the previous
-  // node's placement for a frame.
-  React.useLayoutEffect(() => {
+  const observersRef = React.useRef<{
+    mutations: MutationObserver;
+    resize: ResizeObserver;
+  } | null>(null);
+  const measureRef = React.useRef<() => void>(() => undefined);
+
+  const measure = React.useCallback(() => {
     const tag = tagRef.current;
     const container = tag?.parentElement;
     const parent = container?.parentElement;
-    if (!tag || !container || !parent || !viewCtx) {
+    const observers = observersRef.current;
+    if (
+      !tag ||
+      !container ||
+      !parent ||
+      !viewCtx ||
+      !observers ||
+      viewCtx.isDisposed === true ||
+      viewCtx.disposeSignal?.aborted === true
+    ) {
+      return;
+    }
+    const viewportCtx = viewCtx.viewportCtx;
+    if (!viewportCtx) {
+      return;
+    }
+    let iframe: HTMLIFrameElement;
+    let doc: Document;
+    try {
+      iframe = viewCtx.canvasCtx.viewport();
+      doc = viewCtx.canvasCtx.doc();
+    } catch {
+      return;
+    }
+    if (!iframe || !doc) {
       return;
     }
     const toolbarSelector =
       "[data-content-editor-mode], [data-content-editor-entry]";
     const overlay =
       tag.closest(".canvas-editor__canvas-container") ?? tag.ownerDocument.body;
-    const mutations = new MutationObserver(() => measure());
-    const resize = new ResizeObserver(() => measure());
-    const measure = () => {
+    const { mutations, resize } = observers;
+    const compute = () => {
       const bounds = parent.getBoundingClientRect();
-      const iframe = viewCtx.canvasCtx.viewport();
       const frameBounds = iframe.getBoundingClientRect();
       const scale = frameBounds.width / iframe.clientWidth;
       if (!Number.isFinite(scale) || scale <= 0) {
@@ -42,8 +68,7 @@ export function useTagPlacement(
         );
         return;
       }
-      const doc = viewCtx.canvasCtx.doc();
-      const canvasBounds = viewCtx.viewportCtx.clipperBox();
+      const canvasBounds = viewportCtx.clipperBox();
       const toolbars = Array.from(
         overlay.querySelectorAll<HTMLElement>(toolbarSelector),
       ).filter((element) => {
@@ -163,15 +188,42 @@ export function useTagPlacement(
         JSON.stringify(current) === JSON.stringify(next) ? current : next,
       );
     };
-    measure();
+    compute();
+  }, [tagRef, width, zoom, viewCtx, frameOutset]);
+
+  // Attach observers once per label/viewCtx lifetime and run the latest measurement
+  // before paint so a new node never uses the previous node's placement.
+  React.useLayoutEffect(() => {
+    const tag = tagRef.current;
+    const container = tag?.parentElement;
+    if (
+      !tag ||
+      !container ||
+      !viewCtx ||
+      viewCtx.isDisposed === true ||
+      viewCtx.disposeSignal?.aborted === true
+    ) {
+      return;
+    }
+    const overlay =
+      tag.closest(".canvas-editor__canvas-container") ?? tag.ownerDocument.body;
+    const mutations = new MutationObserver(() => measureRef.current());
+    const resize = new ResizeObserver(() => measureRef.current());
+    observersRef.current = { mutations, resize };
     mutations.observe(overlay, { childList: true });
     mutations.observe(container, { childList: true, subtree: true });
     resize.observe(tag);
     resize.observe(overlay);
     return () => {
+      observersRef.current = null;
       mutations.disconnect();
       resize.disconnect();
     };
+  }, [tagRef, viewCtx]);
+
+  React.useLayoutEffect(() => {
+    measureRef.current = measure;
+    measure();
   });
   return placement;
 }

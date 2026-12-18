@@ -35,6 +35,7 @@ import { FrameSelectionBox } from "@/wab/client/components/canvas/HoverBox/Frame
 import styles from "@/wab/client/components/canvas/HoverBox/HoverBox.module.scss";
 import { InlineAddButton } from "@/wab/client/components/canvas/HoverBox/InlineAddButton";
 import { MultiSelectionBox } from "@/wab/client/components/canvas/HoverBox/MultiSelectionBox";
+import { makeSelectableFullKey } from "@/wab/shared/core/selection";
 import { ResponsiveColumnsCanvasControls } from "@/wab/client/components/canvas/HoverBox/ResponsiveColumnsCanvasControls";
 import { SpacingVisualizer } from "@/wab/client/components/canvas/HoverBox/SpacingVisualizer";
 import { useTagPlacement } from "@/wab/client/components/canvas/HoverBox/useTagPlacement";
@@ -982,7 +983,7 @@ function HoverBox_(props: { viewCtx: ViewCtx; target: HoverBoxTarget }) {
   const recipe = React.useCallback<CanvasViewFieldRecipe>((field) => hoverBoxModelFields(viewCtx, target, field), [viewCtx, target, renderCount, root, variants]);
   const input = useCanvasViewInputs(viewCtx, recipe);
   const providers = React.useMemo(() => {
-    if (!input.alive) { return []; }
+    if (!input.alive || viewCtx.isDisposed === true) { return []; }
     const spacing = getControlledSpacingObj(isKnownArenaFrame(target) ? target : target.focusObj, viewCtx);
     const tpl = spacing?.tpl;
     const parent = tpl ? $$$(tpl).layoutParent().maybeOneTpl() : undefined;
@@ -1036,7 +1037,9 @@ function HoverBoxGeometry({
       : undefined;
 
   React.useEffect(() => {
+    if (viewCtx.isDisposed === true) { return; }
     const doc = viewCtx.canvasCtx.$doc()[0];
+    if (!doc) { return; }
     doc.addEventListener("scroll", forceUpdate, true);
     return () => doc.removeEventListener("scroll", forceUpdate, true);
   }, [viewCtx, forceUpdate]);
@@ -1161,8 +1164,16 @@ function HoverBoxes_(props: { studioCtx: StudioCtx }) {
   const targets = scope.alive ? computeHoverBoxTargets(studioCtx, studioSelection, selection) : [];
   return shouldHideHoverBox ? null : (
     <>
-      {targets.map((target, i) => (
-        <HoverBox key={i} viewCtx={viewCtx!} target={target} />
+      {targets.map((target) => (
+        <HoverBox
+          key={
+            isKnownArenaFrame(target)
+              ? `frame:${target.uid}`
+              : makeSelectableFullKey(target.focusObj)
+          }
+          viewCtx={viewCtx!}
+          target={target}
+        />
       ))}
     </>
   );

@@ -122,3 +122,17 @@ it("updates formatting when the selection changes on the same Slate editor", () 
   view.rerender(<RichTextToolbar ctx={context()} />);
   expect(screen.getByTestId("toolbar").getAttribute("data-bold")).toBe("false");
 });
+
+it("ignores stale out-of-bounds Slate selection paths instead of crashing React", () => {
+  const editor = createEditor();
+  editor.children = [
+    { type: "TplTag", tag: "p", children: [{ text: "hello" }] },
+  ] as any;
+  editor.selection = {
+    anchor: { path: [0, 3], offset: 0 },
+    focus: { path: [0, 3], offset: 2 },
+  };
+  const context = () => mock<EditingTextContext>({ editor });
+  render(<RichTextToolbar ctx={context()} />);
+  expect(screen.getByTestId("toolbar")).toBeTruthy();
+});

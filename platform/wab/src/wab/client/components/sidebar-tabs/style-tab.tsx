@@ -1,4 +1,5 @@
 import { isFixedSlotRoot } from "@/wab/client/components/canvas/fixed-slot-root";
+import { isLiveViewSelection } from "@/wab/client/components/studio/RightInspectorHeader";
 import { TextOnlySection } from "@/wab/client/components/sidebar-tabs/TypographySection";
 import { useContentEditorMode } from "@/wab/client/studio-ctx/content-editor-mode-state";
 import { useTargetedStylePanelInputs, useTargetedStylePanelValue } from "@/wab/client/studio-ctx/targeted-style-panel-inputs";
@@ -292,7 +293,11 @@ export const StyleTab = React.memo(function StyleTab(props: {
     return null;
   }
 
-  if (!viewCtx || !contextMatches) {
+  if (
+    !viewCtx ||
+    !contextMatches ||
+    !isLiveViewSelection(viewCtx, viewCtx.currentComponent()?.tplTree, studioCtx)
+  ) {
     return null;
   }
 
@@ -600,7 +605,7 @@ function NonBaseVariantTransitionsMessage_() {
 }
 
 function isMixinSet(tpl: TplNode, viewCtx: ViewCtx) {
-  if (!isTplVariantable(tpl)) {
+  if (!isTplVariantable(tpl) || !isLiveViewSelection(viewCtx, tpl)) {
     return false;
   }
   const vtm = viewCtx.variantTplMgr();
@@ -616,7 +621,7 @@ function isMixinSet(tpl: TplNode, viewCtx: ViewCtx) {
  * - There are any base variant animations (animations on tpl without private style selectors)
  */
 function shouldShowPrivateStyleVariantsSection(tpl: TplNode, viewCtx: ViewCtx) {
-  if (!isTplTag(tpl)) {
+  if (!isTplTag(tpl) || !isLiveViewSelection(viewCtx, tpl)) {
     return false;
   }
 

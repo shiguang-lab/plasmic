@@ -57,6 +57,7 @@ import { FocusedModeToolbar } from "@/wab/client/components/studio/FocusedModeTo
 import { GlobalCssVariables } from "@/wab/client/components/studio/GlobalCssVariables";
 import LeftPane from "@/wab/client/components/studio/LeftPane";
 import { RightPane } from "@/wab/client/components/studio/RightPane";
+import { StudioErrorBoundary } from "@/wab/client/components/studio/StudioErrorBoundary";
 import { TopFrameObserver } from "@/wab/client/components/studio/TopFrameObserver";
 import { CodePreviewPanel } from "@/wab/client/components/studio/code-preview/CodePreviewPanel";
 import { TopBar } from "@/wab/client/components/top-bar";
@@ -2370,15 +2371,31 @@ export function ViewEditor_(props: ViewEditorProps) {
                         )}
                         <PlayerBoxes />
                         {!props.renderInteractive && (
-                          <CanvasNavigationLinks studioCtx={studioCtx} />
+                          <StudioErrorBoundary studioCtx={studioCtx} fallback="none">
+                            <CanvasNavigationLinks studioCtx={studioCtx} />
+                          </StudioErrorBoundary>
                         )}
-                        {!props.renderInteractive && <CloneBoxes />}
-                        {!props.renderInteractive && <PreselectBoxes />}
                         {!props.renderInteractive && (
-                          <HoverBoxes studioCtx={studioCtx} />
+                          <StudioErrorBoundary studioCtx={studioCtx} fallback="none">
+                            <CloneBoxes />
+                          </StudioErrorBoundary>
                         )}
-                        <MeasureTool />
-                        <FreestyleBox />
+                        {!props.renderInteractive && (
+                          <StudioErrorBoundary studioCtx={studioCtx} fallback="none">
+                            <PreselectBoxes />
+                          </StudioErrorBoundary>
+                        )}
+                        {!props.renderInteractive && (
+                          <StudioErrorBoundary studioCtx={studioCtx} fallback="none">
+                            <HoverBoxes studioCtx={studioCtx} />
+                          </StudioErrorBoundary>
+                        )}
+                        <StudioErrorBoundary studioCtx={studioCtx} fallback="none">
+                          <MeasureTool />
+                        </StudioErrorBoundary>
+                        <StudioErrorBoundary studioCtx={studioCtx} fallback="none">
+                          <FreestyleBox />
+                        </StudioErrorBoundary>
                         {marqueeBox && (
                           <CanvasMarquee studioCtx={studioCtx} box={marqueeBox} />
                         )}
@@ -2411,14 +2428,30 @@ export function ViewEditor_(props: ViewEditorProps) {
                   </div>
                   <div className="canvas-editor__viewport-click-guard" />
                 </div>
-                {!publishedTemplate && !arenaInputs.focusedMode && <VariantsBar />}
+                {!publishedTemplate && !arenaInputs.focusedMode && (
+                  <StudioErrorBoundary
+                    studioCtx={studioCtx}
+                    resetKeys={[arenaInputs.current?.uid, viewCtx && !viewCtx.isDisposed ? viewCtx.arenaFrame().uid : undefined]}
+                    fallback="none"
+                  >
+                    <VariantsBar />
+                  </StudioErrorBoundary>
+                )}
               </Scrollbar>
               {overview && <PageOverview studio={studioCtx} />}
               {!overview && !showEditor && (
                 <StudioLoading />
               )}
               <CanvasDndOverlay container={canvasContainer} />
-              {!publishedTemplate && <EditingTextToolbar viewCtx={viewCtx} />}
+              {!publishedTemplate && (
+                <StudioErrorBoundary
+                  studioCtx={studioCtx}
+                  resetKeys={[viewCtx && !viewCtx.isDisposed ? viewCtx.arenaFrame().uid : undefined]}
+                  fallback="none"
+                >
+                  <EditingTextToolbar viewCtx={viewCtx} />
+                </StudioErrorBoundary>
+              )}
               {DEVFLAGS.codePreview && (
                 <CodePreviewPanel studioCtx={studioCtx} />
               )}
@@ -2434,7 +2467,15 @@ export function ViewEditor_(props: ViewEditorProps) {
                 </>
               )}
             </div>
-            {!overview && <RightPane studioCtx={studioCtx} canvasLoading={canvasLoading} />}
+            {!overview && (
+              <StudioErrorBoundary
+                studioCtx={studioCtx}
+                resetKeys={[arenaInputs.current?.uid, viewCtx && !viewCtx.isDisposed ? viewCtx.arenaFrame().uid : undefined]}
+                fallbackClassName="canvas-editor__right-pane flex flex-col items-center justify-center p-md gap-sm"
+              >
+                <RightPane studioCtx={studioCtx} canvasLoading={canvasLoading} />
+              </StudioErrorBoundary>
+            )}
           </div>
 
           <DevContainer

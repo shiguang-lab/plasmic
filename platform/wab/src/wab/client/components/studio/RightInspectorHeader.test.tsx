@@ -361,4 +361,66 @@ describe("RightInspectorHeader", () => {
       studioCtx.dispose();
     }
   });
+
+  it("falls back safely instead of crashing when selectedTpl is detached or focusedViewCtx is disposed", async () => {
+    vi.spyOn(ViewCtx.prototype, "isVisible").mockReturnValue(false);
+    vi.spyOn(ViewCtx.prototype, "scheduleSync").mockImplementation(() => undefined);
+    const site = createSite();
+    const manager = new TplMgr({ site });
+    const page = manager.addComponent({
+      name: "PageOne",
+      type: ComponentType.Page,
+    });
+    const frame = mkArenaFrame({
+      site,
+      component: page,
+      name: "PageOne",
+      width: 400,
+      height: 200,
+    });
+    site.arenas.push(mkMixedArena("PageOne", [frame]));
+    const { studioCtx, appCtx } = fakeStudioCtx({
+      site,
+      initialUrl: "/projects/test?arena_type=custom&arena=PageOne",
+    });
+    await waitFor(() => expect(studioCtx.initialRouteReady).toBe(true));
+    const viewCtx = ensure(
+      studioCtx.tryGetViewCtxForFrame(frame),
+      "Page ViewCtx",
+    );
+    studioCtx.setStudioFocusOnFrameContents(frame);
+    const detachedTpl = mkTplTagX("div", { name: "Detached" });
+
+    const mounted = render(
+      <AppCtxContext.Provider value={appCtx}>
+        <StudioCtxContext.Provider value={studioCtx}>
+          <RightInspectorHeader
+            studioCtx={studioCtx}
+            focusedViewCtx={viewCtx}
+            selectedTpl={detachedTpl}
+            focusedComponent={page}
+            isMultiSelection={false}
+            isFrameSelection={false}
+            selectionCount={1}
+            inspectorTitle="Detached"
+            rightTabKey={RightTabKey.style}
+            contentOnly={false}
+            onOpenComponentSettings={() => {}}
+          />
+        </StudioCtxContext.Provider>
+      </AppCtxContext.Provider>,
+    );
+    try {
+      expect(
+        mounted.container.querySelector('[data-test-id="inspector-element-name"]'),
+      ).toBeNull();
+      expect(
+        mounted.container.querySelector('[data-test-id="page-settings-button"]'),
+      ).not.toBeNull();
+    } finally {
+      mounted.unmount();
+      await studioCtx.awaitEval();
+      studioCtx.dispose();
+    }
+  });
 });

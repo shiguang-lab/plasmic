@@ -1,0 +1,7 @@
+{
+  "en": "- Fixed edit-mode canvas click crashes caused by stale inspector selections, `useTagPlacement` / `HoverBoxes` lifecycle races, and out-of-bounds Slate rich-text selections, and isolated Studio canvas overlays and the right inspector pane with `ErrorBoundary` recovery.",
+  "zh-CN": "- 修复编辑态画布点击时因属性栏选区失效、`useTagPlacement` / `HoverBoxes` 生命周期竞态及富文本选区越界导致的崩溃问题，并为画布覆盖层与右侧属性栏增加 `ErrorBoundary` 局部容错恢复。",
+  "zh-TW": "- 修復編輯態畫布點擊時因屬性欄選區失效、`useTagPlacement` / `HoverBoxes` 生命週期競態及富文字選區越界導致的崩潰問題，並為畫布覆蓋層與右側屬性欄增加 `ErrorBoundary` 局部容錯恢復。",
+  "ja": "- 編集モードでキャンバスをクリックした際に発生していた、インスペクター選択の失効、`useTagPlacement` / `HoverBoxes` のライフサイクル競合、リッチテキスト選択範囲の境界外参照によるクラッシュを修正し、キャンバスオーバーレイと右インスペクターペインに `ErrorBoundary` による局所復旧を追加しました。",
+  "ko": "- 편집 모드에서 캔버스를 클릭할 때 발생하던 속성 패널 선택 무효화, `useTagPlacement` / `HoverBoxes` 생명주기 경합 및 서식 있는 텍스트 선택 범위 오류로 인한 크래시를 수정하고, 캔버스 오버레이와 오른쪽 속성 패널에 `ErrorBoundary` 복구 격리를 추가했습니다."
+}

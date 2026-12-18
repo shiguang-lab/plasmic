@@ -1369,7 +1369,7 @@ export class ViewOps {
     }
     const editHandle = handle.enterEdit();
     if (editHandle !== undefined) {
-      notification.warning({ message: blockedText });
+      notification.warning({ message: editHandle });
       return;
     }
     const variantTplMgr = this.viewCtx().variantTplMgr();

@@ -11,8 +11,10 @@ import { RightTabKey } from "@/wab/client/studio-ctx/StudioCtx";
 import { ViewCtx } from "@/wab/client/studio-ctx/view-ctx";
 import { ensure } from "@/wab/shared/common";
 import { ComponentType } from "@/wab/shared/core/components";
+import { mkTplTagX } from "@/wab/shared/core/tpls";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import React from "react";
+import { createRoot } from "react-dom/client";
 
 vi.mock("@/wab/client/components/sidebar-tabs/PageURLParametersSection", () => ({ PageURLParametersSection: () => null }));
 vi.mock("@/wab/client/components/sidebar-tabs/PageMinRoleSection", () => ({ PageMinRoleSection: () => null }));
@@ -171,4 +173,37 @@ it("releases the mounted old PageTab before a real draft load replaces models an
     await waitFor(() => expect(container.querySelector('[data-test-id="page-panel"]')).not.toBeNull());
     expect(container.querySelector('[data-testid="page-title-control"]')).not.toBeNull(); expect(errors).not.toHaveBeenCalled();
   } finally { unmount(); studio.dispose(); }
+});
+
+it("keeps React 19 root mounted without throwing when resolved selectedTpl is detached", async () => {
+  vi.spyOn(ViewCtx.prototype, "isVisible").mockReturnValue(false);
+  const { studioCtx: studio } = fakeStudioCtx();
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const uncaught: unknown[] = [];
+  const root = createRoot(host, {
+    onUncaughtError: (error) => uncaught.push(error),
+  });
+  try {
+    await waitFor(() => expect(studio.initialRouteReady).toBe(true));
+    await studio.changeUnsafe(() => studio.addComponent("DetachSafe", { type: ComponentType.Page }));
+    const view = ensure(studio.focusedOrFirstViewCtx(), "Page view");
+    studio.setStudioFocusOnFrameContents(view.arenaFrame());
+    await studio.changeUnsafe(() => {
+      view.selection.setTpls([mkTplTagX("div", { name: "Detached" })]);
+    });
+    await act(async () => {
+      root.render(
+        <StudioCtxContext.Provider value={studio}>
+          <RightPane studioCtx={studio} canvasLoading={false} />
+        </StudioCtxContext.Provider>,
+      );
+    });
+    expect(uncaught).toHaveLength(0);
+    expect(host.childElementCount).toBe(1);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    studio.dispose();
+  }
 });

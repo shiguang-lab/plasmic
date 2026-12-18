@@ -46,6 +46,7 @@ import {
   isPageComponent,
 } from "@/wab/shared/core/components";
 import { getApplicableSelectors } from "@/wab/shared/core/styles";
+import { isTplAttachedToSite } from "@/wab/shared/core/sites";
 import {
   canToggleVisibility,
   isComponentRoot,
@@ -53,7 +54,9 @@ import {
   isTplCodeComponent,
   isTplSlot,
   isTplTag,
+  isTplVariantable,
   summarizeUnnamedTpl,
+  tryGetTplOwnerComponent,
 } from "@/wab/shared/core/tpls";
 import {
   Component,
@@ -125,8 +128,56 @@ function getHeaderSubtitleMeta(
   return {};
 }
 
+export function isLiveViewSelection(
+  viewCtx: ViewCtx | undefined,
+  tpl: TplNode | undefined,
+  studioCtx = viewCtx?.studioCtx,
+): tpl is TplNode {
+  if (
+    !tpl ||
+    !viewCtx ||
+    viewCtx.isDisposed ||
+    viewCtx.disposeSignal?.aborted
+  ) {
+    return false;
+  }
+  const site = studioCtx?.site;
+  if (
+    site &&
+    Array.isArray(site.arenas) &&
+    Array.isArray(site.components) &&
+    !isTplAttachedToSite(site, tpl)
+  ) {
+    return false;
+  }
+  const stackFrames = viewCtx.componentStackFrames?.();
+  if (Array.isArray(stackFrames)) {
+    if (stackFrames.length === 0) {
+      return false;
+    }
+    const owner = tryGetTplOwnerComponent(tpl);
+    if (owner && !stackFrames.some((frame) => frame.component === owner)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 const ElementVisibilityQuickToggle = React.memo(
   function ElementVisibilityQuickToggle(props: {
+    tpl: TplNode;
+    viewCtx: ViewCtx;
+  }) {
+    const { tpl, viewCtx } = props;
+    if (!isLiveViewSelection(viewCtx, tpl) || !isTplVariantable(tpl)) {
+      return null;
+    }
+    return <ElementVisibilityQuickToggleInner tpl={tpl} viewCtx={viewCtx} />;
+  },
+);
+
+const ElementVisibilityQuickToggleInner = React.memo(
+  function ElementVisibilityQuickToggleInner(props: {
     tpl: TplNode;
     viewCtx: ViewCtx;
   }) {
@@ -210,6 +261,17 @@ const selectVariantGlobal = (variantState: { global: unknown }) =>
   variantState.global;
 
 const VariantStateSwitcher = React.memo(function VariantStateSwitcher(props: {
+  studioCtx: StudioCtx;
+  viewCtx: ViewCtx;
+  tpl: TplNode;
+}) {
+  if (!isLiveViewSelection(props.viewCtx, props.tpl)) {
+    return null;
+  }
+  return <VariantStateSwitcherInner {...props} />;
+});
+
+const VariantStateSwitcherInner = React.memo(function VariantStateSwitcherInner(props: {
   studioCtx: StudioCtx;
   viewCtx: ViewCtx;
   tpl: TplNode;
@@ -545,15 +607,17 @@ export const RightInspectorHeader = React.memo(function RightInspectorHeader(pro
     [focusedComponent, studioCtx.modelSnapshots],
   );
   const componentName = useStore(componentNameStore);
+  const hasLiveSelection = isLiveViewSelection(focusedViewCtx, selectedTpl, studioCtx);
+  const liveSelectedTpl = hasLiveSelection ? selectedTpl : undefined;
   const tplNameStore = React.useMemo(() => {
-    if (!selectedTpl || !studioCtx.modelSnapshots) {
+    if (!liveSelectedTpl || !studioCtx.modelSnapshots) {
       return createStore(() => "");
     }
-    if (isTplSlot(selectedTpl)) {
-      return createStore(() => selectedTpl.param.variable.name);
+    if (isTplSlot(liveSelectedTpl)) {
+      return createStore(() => liveSelectedTpl.param.variable.name);
     }
-    return studioCtx.modelSnapshots.field(selectedTpl, "name");
-  }, [selectedTpl, studioCtx.modelSnapshots]);
+    return studioCtx.modelSnapshots.field(liveSelectedTpl, "name");
+  }, [liveSelectedTpl, studioCtx.modelSnapshots]);
   const tplName = useStore(tplNameStore);
 
   if (isMultiSelection) {
@@ -579,6 +643,7 @@ export const RightInspectorHeader = React.memo(function RightInspectorHeader(pro
   const isDataTab = rightTabKey === RightTabKey.component;
   const showElementHeader =
     !isDataTab &&
+    hasLiveSelection &&
     !!focusedViewCtx &&
     !!selectedTpl &&
     (!focusedComponent || !isFrameComponent(focusedComponent));
@@ -672,15 +737,19 @@ export const RightInspectorHeader = React.memo(function RightInspectorHeader(pro
     );
   }
 
-  const tpl = selectedTpl;
-  const viewCtx = focusedViewCtx;
-  const effective = viewCtx.variantTplMgr().effectiveVariantSetting(tpl);
+  const tpl = selectedTpl!;
+  const viewCtx = focusedViewCtx!;
+  const effective = isTplVariantable(tpl)
+    ? viewCtx.variantTplMgr().effectiveVariantSetting(tpl)
+    : undefined;
   const currentValue = isTplSlot(tpl)
     ? tpl.param.variable.name
     : tplName ?? "";
   const placeholder = isTplSlot(tpl)
     ? uiT("(unnamed slot)")
-    : summarizeUnnamedTpl(tpl, effective.rsh());
+    : effective
+      ? summarizeUnnamedTpl(tpl, effective.rsh())
+      : "";
   const nodeIcon = isTplComponent(tpl) ? (
     <span className="editor-inspector-node-icon component-fg">
       <Icon icon={ComponentIcon} />
@@ -689,11 +758,11 @@ export const RightInspectorHeader = React.memo(function RightInspectorHeader(pro
     <span className="editor-inspector-node-icon component-fg">
       <Icon icon={SlotIcon} />
     </span>
-  ) : (
+  ) : effective ? (
     <span className="editor-inspector-node-icon tag-fg">
       {createNodeIcon(tpl, effective)}
     </span>
-  );
+  ) : null;
 
   const canShowVisibilityToggle =
     !inspection && !contentOnly && !partDisplayName && canToggleVisibility(tpl, viewCtx);

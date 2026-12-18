@@ -210,3 +210,27 @@ it("repositions the label after the toolbar moves without another selection chan
   expect(screen.getByTestId("placement").style.left).toBe("0px");
   expect(screen.getByTestId("placement").style.top).toBe("-25px");
 });
+
+it("stays safe when viewCtx is disposed or iframe viewport is unavailable", () => {
+  const vc = mockDeepAuto<ViewCtx>();
+  Object.defineProperty(vc, "isDisposed", { value: true });
+  vc.canvasCtx.viewport.mockImplementation(() => {
+    throw new Error("Expected instance of HTMLIFrameElement");
+  });
+
+  function DisposingLabel() {
+    const ref = React.useRef<HTMLDivElement | null>(null);
+    const placement = useTagPlacement(ref, 100, 1, vc, 0);
+    return (
+      <div>
+        <div data-testid="placement" style={placement}>
+          <div ref={ref}>Label</div>
+        </div>
+      </div>
+    );
+  }
+
+  render(<DisposingLabel />);
+  expect(vc.canvasCtx.viewport).not.toHaveBeenCalled();
+  expect(screen.getByTestId("placement").style.visibility).toBe("hidden");
+});

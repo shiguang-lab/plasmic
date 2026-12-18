@@ -42,6 +42,8 @@ export const RightPane = React.memo(function RightPane({
   const rightTabKey = useRightTabKey(studioCtx);
   const collapsed = useStore(studioCtx.rightPanelStore, (state) => state.collapsed);
   const [selectedFrames, focusedViewCtx] = useStudioSelection(studioCtx, useShallow((state) => [state.frames, state.view] as const));
+  const liveFocusedViewCtx =
+    focusedViewCtx && !focusedViewCtx.isDisposed ? focusedViewCtx : undefined;
   const [hover, setHover] = React.useState(false);
   const [componentSettingsOpen, setComponentSettingsOpen] = React.useState(false);
   const pending = useInspectorPending(studioCtx);
@@ -51,17 +53,21 @@ export const RightPane = React.memo(function RightPane({
     selectPanelsHidden,
   );
 
-  const selection = useViewSelection(focusedViewCtx, useShallow((state) => ({ part: state.part, targets: state.targets, tpls: state.tpls })));
+  const selection = useViewSelection(liveFocusedViewCtx, useShallow((state) => ({ part: state.part, targets: state.targets, tpls: state.tpls })));
   const isFrameSelection = selectedFrames.length > 1;
   const selectionCount = isFrameSelection
     ? selectedFrames.length
     : selection.targets.length;
   const isMultiSelection = selectionCount > 1;
   const focusedOrFirstViewCtx = useFocusedOrFirstViewCtx(studioCtx);
+  const liveFocusedOrFirstViewCtx =
+    focusedOrFirstViewCtx && !focusedOrFirstViewCtx.isDisposed
+      ? focusedOrFirstViewCtx
+      : undefined;
   const selectedRef = selection.tpls[0];
   const selectedTpl = selectedRef ? studioCtx.modelSnapshots.resolve(selectedRef) : undefined;
-  const focusedComponent = focusedOrFirstViewCtx?.component;
-  const contentOnly = !!focusedViewCtx && isFixedSlotRoot(focusedViewCtx, selectedTpl);
+  const focusedComponent = liveFocusedOrFirstViewCtx?.component;
+  const contentOnly = !!liveFocusedViewCtx && isFixedSlotRoot(liveFocusedViewCtx, selectedTpl);
 
   React.useEffect(() => {
     setComponentSettingsOpen(false);
@@ -77,7 +83,7 @@ export const RightPane = React.memo(function RightPane({
 
   // Element tabs are shown if an artboard is focused
   // and element is selected (not frame)
-  if (focusedViewCtx && selectedFrames.length === 0) {
+  if (liveFocusedViewCtx && selectedFrames.length === 0) {
     if (!contentOnly) {
       tabs.push(
         new widgets.Tab({
@@ -87,7 +93,7 @@ export const RightPane = React.memo(function RightPane({
             <StyleTabContext.Provider value="design">
               <StyleTab
                 studioCtx={studioCtx}
-                viewCtx={focusedViewCtx}
+                viewCtx={liveFocusedViewCtx}
               />
             </StyleTabContext.Provider>
           ),
@@ -101,7 +107,7 @@ export const RightPane = React.memo(function RightPane({
           key: RightTabKey.props,
           contents: () => (
             <StyleTabContext.Provider value="props">
-              <StyleTab studioCtx={studioCtx} viewCtx={focusedViewCtx} />
+              <StyleTab studioCtx={studioCtx} viewCtx={liveFocusedViewCtx} />
             </StyleTabContext.Provider>
           ),
         }),
@@ -114,7 +120,7 @@ export const RightPane = React.memo(function RightPane({
           key: RightTabKey.interactions,
           contents: () => (
             <StyleTabContext.Provider value="interactions">
-              <StyleTab studioCtx={studioCtx} viewCtx={focusedViewCtx} />
+              <StyleTab studioCtx={studioCtx} viewCtx={liveFocusedViewCtx} />
             </StyleTabContext.Provider>
           ),
         }),
@@ -193,7 +199,7 @@ export const RightPane = React.memo(function RightPane({
           <InspectorReadOnly.Provider value={readOnly}>
             <RightInspectorHeader
               studioCtx={studioCtx}
-              focusedViewCtx={selectedFrames.length === 0 ? focusedViewCtx : undefined}
+              focusedViewCtx={selectedFrames.length === 0 ? liveFocusedViewCtx : undefined}
               selectedTpl={selectedTpl}
               focusedComponent={focusedComponent}
               isMultiSelection={isMultiSelection}
@@ -207,8 +213,8 @@ export const RightPane = React.memo(function RightPane({
             />
             {isFrameSelection ? (
               !pending && <FrameSelectionPanel studioCtx={studioCtx} />
-            ) : isMultiSelection && focusedViewCtx ? (
-              !pending && <MultiSelectionPanel viewCtx={focusedViewCtx} />
+            ) : isMultiSelection && liveFocusedViewCtx ? (
+              !pending && <MultiSelectionPanel viewCtx={liveFocusedViewCtx} />
             ) : (
               <Tabs
                 className="editor-inspector-tabs"
