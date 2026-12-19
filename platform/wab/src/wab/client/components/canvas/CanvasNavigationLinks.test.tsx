@@ -253,3 +253,48 @@ it("renders links once late-mounted source controls appear without dragging any 
     expect(linkButton.getAttribute("d")).toContain("0 48");
   } finally { mounted.unmount(); scaler.remove(); await studio.awaitEval(); studio.dispose(); }
 });
+
+it("renders persistent flow connectors with labels, updates on frame move, and supports deleting via Studio undo", async () => {
+  const { addArenaConnector, readArenaConnectors } = await import("@/wab/shared/copilot/canvas-flow");
+  vi.spyOn(ViewCtx.prototype, "isVisible").mockReturnValue(false);
+  vi.spyOn(ViewCtx.prototype, "scheduleSync").mockImplementation(() => undefined);
+  vi.spyOn(ViewCtx.prototype, "awaitSync").mockResolvedValue(undefined);
+  const site = createSite(), manager = new TplMgr({ site });
+  const a = manager.addComponent({ name: "Home", type: ComponentType.Page });
+  const b = manager.addComponent({ name: "Checkout", type: ComponentType.Page });
+  const frames = [a, b].map((component, index) => mkArenaFrame({ site, component, name: component.name, width: 375, height: 812, left: index * 520, top: 0 }));
+  const arena = mkMixedArena("MobileFlow", frames);
+  addArenaConnector(arena, { sourceFrameUuid: frames[0].uuid, targetFrameUuid: frames[1].uuid, label: "点击去结算" });
+  site.arenas.push(arena);
+  const { studioCtx: studio } = fakeStudioCtx({ site, initialUrl: "/projects/test?arena_type=custom&arena=MobileFlow" });
+  vi.spyOn(studio, "tryZoomToFitArena").mockImplementation(() => undefined);
+  await waitFor(() => expect(studio.initialRouteReady).toBe(true));
+  const scaler = document.body.appendChild(document.createElement("div"));
+  scaler.className = "canvas-editor__scaler";
+  const views = frames.map((frame) => {
+    const view = ensure(studio.tryGetViewCtxForFrame(frame), "Connector artboard view");
+    const container = scaler.appendChild(document.createElement("div"));
+    const iframe = container.appendChild(document.createElement("iframe"));
+    vi.spyOn(iframe, "getBoundingClientRect").mockImplementation(() => new DOMRect(frame.left ?? 0, frame.top ?? 0, frame.width, frame.height));
+    view.canvasCtx.$viewport = () => $(iframe);
+    view.canvasCtx.$doc = () => $(ensure(iframe.contentDocument, "Artboard document"));
+    return view;
+  });
+  studio.viewportCtx = views[0].viewportCtx;
+  vi.spyOn(studio.viewportCtx, "canvasPadding").mockReturnValue(Pt.zero());
+  const mounted = render(<CanvasNavigationLinks studioCtx={studio} />);
+  try {
+    const connectorBtn = await screen.findByRole("button", { name: "点击去结算 (Home → Checkout)" });
+    expect(connectorBtn.getAttribute("d")).toContain("520");
+    // Label pill is visible even before selection.
+    const pill = screen.getByRole("button", { name: "点击去结算" });
+    await act(async () => {
+      await studio.changeUnsafe(() => { frames[1].left = 680; });
+    });
+    await waitFor(() => expect(connectorBtn.getAttribute("d")).toContain("680"));
+    fireEvent.click(pill);
+    const deleteBtn = await screen.findByRole("button", { name: "Delete" });
+    fireEvent.click(deleteBtn);
+    await waitFor(() => expect(readArenaConnectors(arena)).toEqual([]));
+  } finally { mounted.unmount(); scaler.remove(); await studio.awaitEval(); studio.dispose(); }
+});

@@ -252,8 +252,7 @@ export function StudioFrame({
     },
   );
 
-  const editorRoute = !projectLocation?.isPreview &&
-    !APP_ROUTES.projectDocs.parse(currentLocation.pathname, false);
+  const editorRoute = !projectLocation?.isPreview;
   const showComposer = editorRoute && !publishedTemplate && (!project || editorPerm) &&
     !topFrameChromeProps.aiPanelOpen;
   const openAiChat = React.useRef<(() => Promise<void>) | undefined>(undefined);

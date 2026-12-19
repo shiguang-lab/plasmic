@@ -59,7 +59,6 @@ app
       "design_reference",
       "execute",
       "execute_batch",
-      "export_code",
       "export_design",
       "export_pages",
       "generate_image",

@@ -125,7 +125,6 @@ export function StudioStartupBoundary({
         </div>
       )}
       {projectId && !isPreview && !projectLocation?.publishedTemplate &&
-        !APP_ROUTES.projectDocs.parse(location.pathname, false) &&
         state.composer?.visible !== false && (
           <CanvasAiComposer
             key={projectId}

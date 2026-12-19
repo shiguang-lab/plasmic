@@ -40,7 +40,6 @@ import CommentButton from "../../components/CommentButton"; // plasmic-import: J
 import FreeTrial from "../../components/FreeTrial"; // plasmic-import: p3GgKAlaQe/component
 import ArenaSwitcher from "../../components/top-bar/ArenaSwitcher"; // plasmic-import: OAMl2pw5C9W/component
 import BranchSwitcher from "../../components/top-bar/BranchSwitcher"; // plasmic-import: IQWpmX8J3t/component
-import CodeButton from "../../components/top-bar/CodeButton"; // plasmic-import: FCNHcPh1ZR/component
 import LivePopOutButton from "../../components/top-bar/LivePopOutButton"; // plasmic-import: ND5ZuEZMUe/component
 import PublishButton from "../../components/top-bar/PublishButton"; // plasmic-import: yXRcEjTceQ/component
 import SaveIndicator from "../../components/top-bar/SaveIndicator"; // plasmic-import: HYPZr2nWSgs/component
@@ -121,7 +120,6 @@ export type PlasmicTopBar__OverridesType = {
   livePopOutButton?: Flex__<typeof LivePopOutButton>;
   commentButton?: Flex__<typeof CommentButton>;
   aiButton?: Flex__<typeof AiButton>;
-  codeButton?: Flex__<typeof CodeButton>;
   shareButton?: Flex__<typeof ShareButton>;
   publishButton?: Flex__<typeof PublishButton>;
   stop?: Flex__<typeof Button>;
@@ -624,18 +622,6 @@ function PlasmicTopBar__RenderFunc(props: {
           </div>
         </div>
         <div className={classNames("all", sty.freeBox___3DoVm)}>
-          <CodeButton
-            data-plasmic-name={"codeButton"}
-            data-plasmic-override={overrides.codeButton}
-            className={classNames("__wab_instance", {
-              [sty.codeButtonmode_preview]: hasVariant(
-                $state,
-                "mode",
-                "preview"
-              ),
-            })}
-          />
-
           {(hasVariant($state, "mode", "preview") ? false : true) ? (
             <ShareButton
               data-plasmic-name={"shareButton"}
@@ -777,7 +763,6 @@ const PlasmicDescendants = {
     "livePopOutButton",
     "commentButton",
     "aiButton",
-    "codeButton",
     "shareButton",
     "publishButton",
     "stop",
@@ -828,7 +813,6 @@ const PlasmicDescendants = {
     "livePopOutButton",
     "commentButton",
     "aiButton",
-    "codeButton",
     "shareButton",
     "publishButton",
     "stop",
@@ -842,7 +826,6 @@ const PlasmicDescendants = {
   livePopOutButton: ["livePopOutButton"],
   commentButton: ["commentButton"],
   aiButton: ["aiButton"],
-  codeButton: ["codeButton"],
   shareButton: ["shareButton"],
   publishButton: ["publishButton"],
   stop: ["stop"],
@@ -877,7 +860,6 @@ type NodeDefaultElementType = {
   livePopOutButton: typeof LivePopOutButton;
   commentButton: typeof CommentButton;
   aiButton: typeof AiButton;
-  codeButton: typeof CodeButton;
   shareButton: typeof ShareButton;
   publishButton: typeof PublishButton;
   stop: typeof Button;
@@ -1097,13 +1079,6 @@ function PlasmicTopBar__aiButton<T extends PlasmicTopBar__aiButtonProps>(props: 
 }
 PlasmicTopBar__aiButton.displayName = "PlasmicTopBar.aiButton";
 
-type PlasmicTopBar__codeButtonProps = NodeComponentProps<"codeButton"> & {key?: React.Key};
-function PlasmicTopBar__codeButton<T extends PlasmicTopBar__codeButtonProps>(props: T & StrictProps<T, PlasmicTopBar__codeButtonProps>) {
-  const {variants, args, overrides} = useNodeRenderOpts("codeButton", props);
-  return <PlasmicTopBar__RenderFunc variants={variants} args={args} overrides={overrides} forNode={"codeButton"} />;
-}
-PlasmicTopBar__codeButton.displayName = "PlasmicTopBar.codeButton";
-
 type PlasmicTopBar__shareButtonProps = NodeComponentProps<"shareButton"> & {key?: React.Key};
 function PlasmicTopBar__shareButton<T extends PlasmicTopBar__shareButtonProps>(props: T & StrictProps<T, PlasmicTopBar__shareButtonProps>) {
   const {variants, args, overrides} = useNodeRenderOpts("shareButton", props);
@@ -1162,7 +1137,6 @@ export const PlasmicTopBar = Object.assign(
     livePopOutButton: PlasmicTopBar__livePopOutButton,
     commentButton: PlasmicTopBar__commentButton,
     aiButton: PlasmicTopBar__aiButton,
-    codeButton: PlasmicTopBar__codeButton,
     shareButton: PlasmicTopBar__shareButton,
     publishButton: PlasmicTopBar__publishButton,
     stop: PlasmicTopBar__stop,

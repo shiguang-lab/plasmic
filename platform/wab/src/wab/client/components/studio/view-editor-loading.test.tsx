@@ -35,7 +35,6 @@ vi.mock("@/wab/client/components/canvas/CanvasContentEditorControls", () => ({ C
 vi.mock("@/wab/client/components/studio/CanvasViewControls", () => ({ CanvasViewControls: () => null }));
 vi.mock("@/wab/client/components/studio/FocusedModeToolbar/FocusedModeToolbar", () => ({ FocusedModeToolbar: () => null }));
 vi.mock("@/wab/client/components/studio/GlobalCssVariables", () => ({ GlobalCssVariables: () => null }));
-vi.mock("@/wab/client/components/studio/code-preview/CodePreviewPanel", () => ({ CodePreviewPanel: () => null }));
 vi.mock("@/wab/client/components/top-bar/TopBar", () => ({ TopBar: () => null }));
 vi.mock("@/wab/client/components/PageSettingsDialog", () => ({ PageSettingsDialog: () => null }));
 vi.mock("@/wab/client/components/AutoOpenBanner", () => ({ default: () => null }));

@@ -48,7 +48,6 @@ test("public MCP output preserves the next-step inputs without UI state, permiss
   const calls = [];
   const stop = await startRpc(profile, async (method, input) => {
     calls.push(method);
-    if (method === "export_code") return { path: input.outputPath, files: Array.from({ length: 120 }, (_, i) => `Component${i}.tsx`) };
     return controller.dispatch(method, input);
   });
   const client = new Client({ name: "scope-test", version: "1" });
@@ -102,16 +101,6 @@ test("public MCP output preserves the next-step inputs without UI state, permiss
     const clipped = await call("make_vector", { width: 100, height: 100, operation: "intersect", paths: [...paths, "M20 0h20v40h-20Z"] });
     assert.ok(Math.abs(clipped.area - 800) < 1e-8);
     for (const [key, value] of Object.entries({ x: 20, y: 0, width: 20, height: 40 })) assert.ok(Math.abs(clipped.bounds[key] - value) < 1e-8);
-    const exported = await call("export_code", { outputPath: "/tmp/test-export" });
-    assert.equal(exported.fileCount, 120);
-    const files = [];
-    offset = 0;
-    do {
-      const page = await call("read_result", { resultId: exported.files.resultId, offset });
-      files.push(...page.entries.map((entry) => entry.value)); offset = page.nextOffset;
-    } while (offset !== undefined);
-    assert.equal(files.at(-1), "Component119.tsx");
-    assert.equal(calls.filter((method) => method === "export_code").length, 1);
     controller.editor = async () => ({ output: "<EditorContext>unparsed</EditorContext>" });
     const invalid = await client.callTool({ name: "execute", arguments: { name: "getEditorContext", input: {} } });
     assert.equal(invalid.isError, true);

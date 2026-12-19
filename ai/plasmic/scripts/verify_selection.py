@@ -349,8 +349,69 @@ APP_SHELL = 'plasmic-overseas-app-shell'
 OVERLAYS = {'plasmicantd6modal', 'plasmicantd6drawer'}
 DEVICE_KINDS = ('desktop', 'phone', 'tablet', 'responsive')
 PHONE_PRESET_HINT = re.compile(r'(?:iphone|android|pixel|galaxy|\bphone\b)', re.I)
-PC_ADMIN_ONLY_COMPONENTS = {'plasmicoverseasappshell', 'plasmicoverseassearchform', 'plasmicantd6table'}
+TABLET_PRESET_HINT = re.compile(r'(?:ipad|tablet|surface\s*pro)', re.I)
+PC_ONLY_LIBRARY_PREFIXES = ('plasmicoverseas', 'plasmicantd6', 'plasmicantd5', 'plasmicreactui')
+MOBILE_ONLY_LIBRARY_PREFIXES = ('plasmicantdmobile', 'plasmicvant', 'plasmicnutui', 'plasmicmobile', 'plasmictaro')
 OVERSEAS_TEMPLATE_ID = 'pDf4kvKBxRRLAHnjbGRwGu'
+PX_WIDTH_RE = re.compile(r'(?:^|;)\s*width\s*:\s*(\d+(?:\.\d+)?)\s*px\b', re.I)
+
+
+def is_pc_only_component(name):
+    return norm(name).startswith(PC_ONLY_LIBRARY_PREFIXES)
+
+
+def is_mobile_only_component(name):
+    return norm(name).startswith(MOBILE_ONLY_LIBRARY_PREFIXES)
+
+
+def _extract_px_width(spec):
+    if not isinstance(spec, dict):
+        return None
+    for candidate in (spec.get('width'), (spec.get('props') or {}).get('width') if isinstance(spec.get('props'), dict) else None):
+        if isinstance(candidate, (int, float)) and not isinstance(candidate, bool):
+            return float(candidate)
+        if isinstance(candidate, str):
+            m = re.fullmatch(r'\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*', candidate, re.I)
+            if m:
+                return float(m.group(1))
+    for style_container in (spec, spec.get('props') if isinstance(spec.get('props'), dict) else None):
+        if not isinstance(style_container, dict):
+            continue
+        style = style_container.get('style')
+        if isinstance(style, str):
+            m = PX_WIDTH_RE.search(style)
+            if m:
+                return float(m.group(1))
+        elif isinstance(style, dict) and style.get('width') is not None:
+            w = _extract_px_width({'width': style.get('width')})
+            if w is not None:
+                return w
+    return None
+
+
+def is_mobile_container(spec):
+    if not isinstance(spec, dict):
+        return False
+    if spec.get('device') in ('phone', 'tablet', 'mobile'):
+        return True
+    preset = spec.get('devicePreset')
+    if isinstance(preset, str) and (PHONE_PRESET_HINT.search(preset) or TABLET_PRESET_HINT.search(preset)):
+        return True
+    if norm(spec.get('component', '')) == 'plasmicantd6tablecolumn':
+        return False
+    width = _extract_px_width(spec)
+    return width is not None and 320 <= width <= 500
+
+
+def has_mobile_frame(plan):
+    if not isinstance(plan, dict):
+        return False
+    for key in ('nodes', 'components'):
+        items = plan.get(key)
+        if isinstance(items, list) and any(is_mobile_container(item) for item in items):
+            return True
+    regions = (plan.get('pageStructure') or {}).get('regions') if isinstance(plan.get('pageStructure'), dict) else None
+    return isinstance(regions, list) and any(is_mobile_container(region) for region in regions)
 
 
 def is_phone_page(plan):
@@ -361,8 +422,52 @@ def is_phone_page(plan):
     return device is None and isinstance(preset, str) and bool(PHONE_PRESET_HINT.search(preset))
 
 
+def is_mobile_page(plan):
+    if not isinstance(plan, dict):
+        return False
+    device = plan.get('device')
+    if device in ('phone', 'tablet'):
+        return True
+    preset = plan.get('devicePreset')
+    if device is None and isinstance(preset, str) and (PHONE_PRESET_HINT.search(preset) or TABLET_PRESET_HINT.search(preset)):
+        return True
+    width = _extract_px_width(plan)
+    return width is not None and 0 < width <= 500
+
+
+def _mobile_owned_nodes(plan):
+    """Return nodeNames of components/nodes that are mobile containers or descendants of one."""
+    mobile_names = set()
+    owners = {}
+    for key in ('nodes', 'components'):
+        for item in plan.get(key) or []:
+            if not isinstance(item, dict) or not isinstance(item.get('nodeName'), str):
+                continue
+            name = item['nodeName']
+            if is_mobile_container(item):
+                mobile_names.add(name)
+            owner = item.get('owner') if isinstance(item.get('owner'), dict) else {}
+            if isinstance(owner.get('nodeName'), str):
+                owners[name] = owner['nodeName']
+    regions = (plan.get('pageStructure') or {}).get('regions') if isinstance(plan.get('pageStructure'), dict) else None
+    if isinstance(regions, list):
+        for region in regions:
+            if isinstance(region, dict) and isinstance(region.get('nodeName'), str) and is_mobile_container(region):
+                mobile_names.add(region['nodeName'])
+    resolved = set(mobile_names)
+    for name in list(owners):
+        cur, seen = name, set()
+        while cur in owners and cur not in seen:
+            seen.add(cur)
+            cur = owners[cur]
+            if cur in mobile_names:
+                resolved.add(name)
+                break
+    return resolved
+
+
 def device_errors(plan):
-    """Validate optional device/devicePreset and enforce PC vs Phone isolation."""
+    """Validate optional device/devicePreset and enforce strict PC vs Mobile library isolation."""
     errors = []
     device = plan.get('device')
     preset = plan.get('devicePreset')
@@ -377,17 +482,26 @@ def device_errors(plan):
         elif preset.strip().lower() == 'mobile':
             errors.append({'check': 'devicePreset', 'pointer': '/devicePreset', 'rule': LAYOUT_VIEWPORT_RULE,
                            'message': 'There is no "mobile" Studio preset; select a built-in Phone or Tablet preset from devicePresets (defaulting Phone to the first Phone entry, e.g. "iPhone 14 & 15 Pro Max")'})
-    if is_phone_page(plan):
-        if plan.get('pageType') in PAGE_TYPES:
-            errors.append({'check': 'pageType', 'pointer': '/pageType', 'rule': 'references/design/page-types.md#non-admin',
-                           'allowedValues': ['non-admin'],
-                           'message': 'Phone/mobile Pages must use pageType "non-admin" rather than PC admin page types'})
-        for i, spec in enumerate(component_declarations(plan)):
-            if norm(spec.get('component', '')) in PC_ADMIN_ONLY_COMPONENTS:
-                errors.append({'check': 'deviceLibraryMismatch', 'pointer': f'/components/{i}/component',
-                               'node': spec.get('nodeName'), 'component': spec.get('component'),
-                               'rule': LIBRARY_BRANCH_RULE,
-                               'message': 'PC-only Overseas/Antd6 admin components (AppShell, SearchForm, Table) cannot be used on Phone/mobile Pages'})
+    mobile_page = is_mobile_page(plan)
+    mobile_nodes = _mobile_owned_nodes(plan)
+    if is_phone_page(plan) and plan.get('pageType') in PAGE_TYPES:
+        errors.append({'check': 'pageType', 'pointer': '/pageType', 'rule': 'references/design/page-types.md#non-admin',
+                       'allowedValues': ['non-admin'],
+                       'message': 'Phone/mobile Pages must use pageType "non-admin" rather than PC admin page types'})
+    for i, spec in enumerate(component_declarations(plan)):
+        comp = spec.get('component', '')
+        in_mobile = mobile_page or spec.get('nodeName') in mobile_nodes or is_mobile_container(spec)
+        if in_mobile and is_pc_only_component(comp):
+            errors.append({'check': 'deviceLibraryMismatch', 'pointer': f'/components/{i}/component',
+                           'node': spec.get('nodeName'), 'component': comp,
+                           'rule': LIBRARY_BRANCH_RULE,
+                           'message': 'Mobile Pages and mobile frames (<=500px, e.g. 375px) must only use mobile component libraries or custom components; PC component libraries (Overseas, Antd6, Antd5, React UI) are forbidden'})
+        elif not in_mobile and device == 'desktop' and is_mobile_only_component(comp):
+            errors.append({'check': 'deviceLibraryMismatch', 'pointer': f'/components/{i}/component',
+                           'node': spec.get('nodeName'), 'component': comp,
+                           'rule': LIBRARY_BRANCH_RULE,
+                           'message': 'PC Pages must not use mobile-only component libraries outside a mobile frame'})
+    if mobile_page:
         templates = plan.get('templates')
         if isinstance(templates, list):
             for i, entry in enumerate(templates):
@@ -763,7 +877,8 @@ def project_reads(stage='compose', root=None):
     if libraries & ADMIN_LIBRARIES:
         paths.append('references/libraries/antd_v6/selection.md')
     conditions = {'recordPage': any(p.get('recordPage') is True for p in pages),
-                  'actionContracts': any(isinstance(p.get('actionContracts'), list) and p['actionContracts'] for p in pages)}
+                  'actionContracts': any(isinstance(p.get('actionContracts'), list) and p['actionContracts'] for p in pages),
+                  'mobile': any(is_mobile_page(p) or has_mobile_frame(p) for p in pages)}
     for condition, applies in conditions.items():
         if applies:
             paths += data['projectRulesWhen'].get(condition, [])

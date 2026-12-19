@@ -725,7 +725,6 @@ function TopBarContent({ preview }: TopBarProps) {
 
           ...{ "data-test-id": "exit-live-mode-btn" },
         }}
-        codeButton={{ render: () => null }}
         zoomButton={preview ? {} : { render: () => null }}
         viewButton={{ render: () => null }}
         shareButton={{ wrap: () => null }}

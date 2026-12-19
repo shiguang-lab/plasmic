@@ -1027,5 +1027,58 @@ class ModeRecordPageTests(unittest.TestCase):
         self.assertEqual(record_context_errors({"pages": [self.page()]}), [])
 
 
+class DeviceLibraryIsolationTests(unittest.TestCase):
+    def test_saved_375_mobile_frame_rejects_pc_components_and_allows_custom(self):
+        from verify_forms import TextTree
+        from verify_structure import check_device_library_isolation
+
+        markup = (
+            '<div data-plasmic-name="Root">'
+            '<plasmic-component data-plasmic-name="DesktopAction" data-plasmic-component="plasmic-antd6-button"></plasmic-component>'
+            '<div data-plasmic-name="MobilePreview" style="width:375px;height:812px;overflow:hidden">'
+            '<plasmic-component data-plasmic-name="CustomCard" data-plasmic-component="CustomMobileCard"></plasmic-component>'
+            '<plasmic-component data-plasmic-name="LeakedButton" data-plasmic-component="plasmic-antd6-button"></plasmic-component>'
+            '</div>'
+            '</div>'
+        )
+        root = TextTree(markup).root
+        plan = {"path": "/preview", "device": "desktop", "devicePreset": "Desktop"}
+        errors = check_device_library_isolation(plan, root, {"devicePreset": "Desktop"}, "/preview")
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(errors[0]["check"], "deviceLibraryMismatch")
+        self.assertEqual(errors[0]["node"], "LeakedButton")
+
+    def test_saved_mobile_page_rejects_pc_components(self):
+        from verify_forms import TextTree
+        from verify_structure import check_device_library_isolation
+
+        markup = (
+            '<div data-plasmic-name="Root">'
+            '<plasmic-component data-plasmic-name="Nav" data-plasmic-component="CustomNavBar"></plasmic-component>'
+            '<plasmic-component data-plasmic-name="BadInput" data-plasmic-component="plasmic-antd6-input"></plasmic-component>'
+            '</div>'
+        )
+        root = TextTree(markup).root
+        plan = {"path": "/m", "device": "phone", "devicePreset": "iPhone 14 & 15 Pro Max"}
+        errors = check_device_library_isolation(plan, root, {}, "/m")
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(errors[0]["node"], "BadInput")
+
+    def test_saved_pc_page_rejects_mobile_only_components(self):
+        from verify_forms import TextTree
+        from verify_structure import check_device_library_isolation
+
+        markup = (
+            '<div data-plasmic-name="Root">'
+            '<plasmic-component data-plasmic-name="BadMobileBtn" data-plasmic-component="plasmic-antd-mobile-button"></plasmic-component>'
+            '</div>'
+        )
+        root = TextTree(markup).root
+        plan = {"path": "/admin", "device": "desktop", "devicePreset": "Desktop"}
+        errors = check_device_library_isolation(plan, root, {}, "/admin")
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(errors[0]["node"], "BadMobileBtn")
+
+
 if __name__ == "__main__":
     unittest.main()

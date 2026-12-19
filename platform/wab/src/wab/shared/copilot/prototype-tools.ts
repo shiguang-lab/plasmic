@@ -237,7 +237,50 @@ const EDIT_TOOL_META = {
         target: z.object({ pageUuid: uuid, name: z.string(), inGroup: z.boolean() }).nullable(),
       })),
       pagesWithoutInbound: z.array(z.object({ pageUuid: uuid, name: z.string() })),
+      connectors: z.array(z.object({
+        id: uuid,
+        sourceFrameUuid: uuid,
+        sourceElementUuid: uuid.optional(),
+        targetFrameUuid: uuid,
+        label: z.string().optional(),
+      })),
     }),
+  },
+  createConnector: {
+    toolName: "createConnector",
+    title: "Create flow connector",
+    description: "Create a persistent visual flow connector arrow between two artboards in a custom canvas group, with an optional action/condition label and optional source element anchor.",
+    inputSchema: z.object({
+      canvasName: uuid,
+      sourceFrameUuid: uuid,
+      sourceElementUuid: uuid.optional(),
+      targetFrameUuid: uuid,
+      label: z.string().optional(),
+    }).strict(),
+    outputSchema: mutationReceiptSchema,
+  },
+  updateConnector: {
+    toolName: "updateConnector",
+    title: "Update flow connector",
+    description: "Update the label, target artboard, or source element anchor of an existing flow connector in a custom canvas group.",
+    inputSchema: z.object({
+      canvasName: uuid,
+      connectorId: uuid,
+      label: z.string().optional(),
+      targetFrameUuid: uuid.optional(),
+      sourceElementUuid: uuid.nullable().optional(),
+    }).strict(),
+    outputSchema: mutationReceiptSchema,
+  },
+  deleteConnector: {
+    toolName: "deleteConnector",
+    title: "Delete flow connector",
+    description: "Remove a flow connector from a custom canvas group.",
+    inputSchema: z.object({
+      canvasName: uuid,
+      connectorId: uuid,
+    }).strict(),
+    outputSchema: mutationReceiptSchema,
   },
   reorderArtboards: {
     toolName: "reorderArtboards",
@@ -1094,6 +1137,42 @@ export const prototypeMutationSchema = z.discriminatedUnion("name", [
       as: z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/).optional(),
       name: z.literal("deleteElement"),
       input: EDIT_TOOL_META.deleteElement.inputSchema,
+    })
+    .strict(),
+  z
+    .object({
+      as: z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/).optional(),
+      name: z.literal("createConnector"),
+      input: z.object({
+        canvasName: uuid,
+        sourceFrameUuid: uuid,
+        sourceElementUuid: uuid.optional(),
+        targetFrameUuid: uuid,
+        label: z.string().optional(),
+      }).strict(),
+    })
+    .strict(),
+  z
+    .object({
+      as: z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/).optional(),
+      name: z.literal("updateConnector"),
+      input: z.object({
+        canvasName: uuid,
+        connectorId: uuid,
+        label: z.string().optional(),
+        targetFrameUuid: uuid.optional(),
+        sourceElementUuid: uuid.nullable().optional(),
+      }).strict(),
+    })
+    .strict(),
+  z
+    .object({
+      as: z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/).optional(),
+      name: z.literal("deleteConnector"),
+      input: z.object({
+        canvasName: uuid,
+        connectorId: uuid,
+      }).strict(),
     })
     .strict(),
   z

@@ -13,12 +13,15 @@ Select the library and API version before reading component rules or composition
 
 ## PC vs mobile library branch
 
-Select libraries according to the resolved device form factor before choosing components:
+Select libraries according to the resolved device form factor before choosing components, and enforce **strict bidirectional isolation** whether the mobile UI is a standalone mobile Page or a mobile-sized frame (such as a `375px` frame) inside a Page:
 
-- **PC / Desktop branch (`desktop`)**: Overseas admin tasks use `Overseas` (`plasmic-overseas-app-shell`, `plasmic-overseas-search-form`), `Ant Design v6` (`plasmic-antd6-*`) and `React UI` (`plasmic-react-ui-action-group`). Other PC tasks use the project's installed library.
-- **Mobile branch (`phone` / `tablet`)**:
-  - **Do not use PC-admin-only components on Phone Pages**: `plasmic-overseas-app-shell` (PC sidebar/header shell), `plasmic-overseas-search-form` (PC 4-column query card), `plasmic-react-ui-action-group` (desktop table row actions), desktop `plasmic-antd6-table` and multi-column `Form` recipes belong to the PC branch and must not be inserted into mobile phone layouts.
-  - Inspect `importedProjects` and `listLibraries` first to see what mobile-capable libraries are available in the project or Component Store. Use mobile templates discovered via `search_templates({ device: "mobile" })`, installed mobile-compatible components (such as [Material UI](material_ui/index.md) `AppBar`, `BottomNavigation`, `MobileStepper`, `Tabs`, `Card`, `Drawer`, `TextField`), or native Flex/HTML semantic containers with mobile-appropriate touch targets and spacing. If no mobile library is installed and the intended component source is undecided, confirm with the user before composing.
+- **PC / Desktop branch (`desktop`)**:
+  - Overseas admin tasks use `Overseas` (`plasmic-overseas-*`), `Ant Design v6` (`plasmic-antd6-*`) and `React UI` (`plasmic-react-ui-*`). Other PC tasks use the project's installed PC/cross-device libraries or custom components.
+  - **Strictly forbidden on PC Pages/frames**: mobile-only component libraries (`plasmic-antd-mobile-*`, `plasmic-vant-*`, `plasmic-nutui-*`, `plasmic-mobile-*`, `plasmic-taro-*`), except inside an explicitly scoped mobile preview frame (`width <= 500px`).
+- **Mobile branch (`phone` / `tablet`, or any `<= 500px` mobile frame such as `375px`)**:
+  - Read [Mobile UI design and strict library isolation](../mobile/index.md).
+  - **Strictly forbidden on Mobile Pages and inside mobile frames (`<= 500px`)**: all PC component library registrations — `Overseas` (`plasmic-overseas-*`), `Ant Design v6` (`plasmic-antd6-*`), `Ant Design v5` (`plasmic-antd5-*`), and `React UI` (`plasmic-react-ui-*`). Never insert PC components inside a mobile Page or a `375px` mobile frame.
+  - **Allowed**: installed mobile-only libraries, custom project components, cross-device libraries explicitly suited for mobile (such as [Material UI](material_ui/index.md) `AppBar`, `BottomNavigation`, `MobileStepper`, `Tabs`, `Card`, `Drawer`, `TextField`), icon packs, and native Flex/HTML semantic containers with mobile-appropriate touch targets and spacing. If no mobile library or custom mobile component is installed and the intended component source is undecided, confirm with the user before composing.
 
 ## Native component selection
 

@@ -1,5 +1,11 @@
 import { supportsArenaMetadata } from "@/wab/shared/model/bundle-schema";
-import { readCanvasFlow, reorderArtboards } from "@/wab/shared/copilot/canvas-flow";
+import {
+  addArenaConnector,
+  deleteArenaConnector,
+  readCanvasFlow,
+  reorderArtboards,
+  updateArenaConnector,
+} from "@/wab/shared/copilot/canvas-flow";
 import { COMMENT_TOOLS } from "@/wab/client/copilot/comments";
 import { resolveBatchInput, type MutationReceipt, type MutationIdentity } from "@/wab/shared/copilot/mutation-receipt";
 import { flushSync } from "react-dom";
@@ -971,6 +977,48 @@ function planMutation(studio: StudioCtx, operation: PrototypeMutation, assets: M
     const { canvasName, frameUuids } = operation.input;
     const arena = findCanvas(studio, canvasName);
     return { components: [], apply: () => reorderArtboards(arena, frameUuids) };
+  }
+  if (operation.name === "createConnector") {
+    const { canvasName, sourceFrameUuid, sourceElementUuid, targetFrameUuid, label } = operation.input;
+    const arena = findCanvas(studio, canvasName);
+    return {
+      components: [],
+      apply: () => {
+        const created = addArenaConnector(arena, {
+          sourceFrameUuid,
+          sourceElementUuid,
+          targetFrameUuid,
+          label,
+        });
+        return { message: `Created connector ${created.id}` };
+      },
+    };
+  }
+  if (operation.name === "updateConnector") {
+    const { canvasName, connectorId, label, targetFrameUuid, sourceElementUuid } = operation.input;
+    const arena = findCanvas(studio, canvasName);
+    return {
+      components: [],
+      apply: () => {
+        updateArenaConnector(arena, connectorId, {
+          label,
+          targetFrameUuid,
+          sourceElementUuid,
+        });
+        return { message: `Updated connector ${connectorId}` };
+      },
+    };
+  }
+  if (operation.name === "deleteConnector") {
+    const { canvasName, connectorId } = operation.input;
+    const arena = findCanvas(studio, canvasName);
+    return {
+      components: [],
+      apply: () => {
+        assert(deleteArenaConnector(arena, connectorId), `Connector ${connectorId} not found`);
+        return { message: `Deleted connector ${connectorId}` };
+      },
+    };
   }
   if (operation.name === "updateArtboard") {
     const input = operation.input;
@@ -2364,6 +2412,15 @@ export const COPILOT_TOOLS: Record<string, CopilotTool<any>> = {
   ),
   reorderArtboards: defineCopilotTool(meta.reorderArtboards, (studio, input) =>
     runMutation(studio, { name: "reorderArtboards", input }),
+  ),
+  createConnector: defineCopilotTool(meta.createConnector, (studio, input) =>
+    runMutation(studio, { name: "createConnector", input }),
+  ),
+  updateConnector: defineCopilotTool(meta.updateConnector, (studio, input) =>
+    runMutation(studio, { name: "updateConnector", input }),
+  ),
+  deleteConnector: defineCopilotTool(meta.deleteConnector, (studio, input) =>
+    runMutation(studio, { name: "deleteConnector", input }),
   ),
   updateArtboard: defineCopilotTool(meta.updateArtboard, (studio, input) =>
     runMutation(studio, { name: "updateArtboard", input }),

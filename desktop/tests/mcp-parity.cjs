@@ -76,7 +76,6 @@ function unsupportedMethod(command, env, method) {
     if (method === "execute" && input.name === "validate") throw Object.assign(new Error("Preview blocked"), {
       stack: "Error: Preview blocked\n    at fixture", context: { code: "CONTEXT_MISMATCH", operationExecuted: false, actual: { mode: "preview" } },
     });
-    if (method === "export_code") return { files: Array.from({ length: 120 }, (_, i) => "Component" + i + ".tsx"), outputPath: input.outputPath };
     if (method === "get_screenshot") return { data: "d2VicA==", mimeType: "image/webp", width: 1, height: 1 };
     if (method === "reference_browser") return { visible: true, url: "https://example.org", privateHistory: "hidden", selection: { selector: "#target", ancestors: [{ tag: "div" }], privateData: true } };
     return { ready: true };
@@ -123,13 +122,8 @@ function unsupportedMethod(command, env, method) {
         const ordered = decode(await call("read_result", { resultId: ref.resultId, path: ["nested"], offset: 2, limit: 1 }));
         assert.equal(ordered.entries[0].key, "z");
         assert.equal(ordered.nextOffset, 3);
-        const exported = decode(await call("export_code", { outputPath: "/tmp/parity-export" }));
-        assert.equal(exported.fileCount, 120);
-        const files = []; offset = 0;
-        do { const page = decode(await call("read_result", { resultId: exported.files.resultId, offset })); files.push(...page.entries.map(e => e.value)); offset = page.nextOffset; } while (offset !== undefined);
-        assert.equal(files.at(-1), "Component119.tsx");
         if (expected) assert.deepEqual(actual, expected); else expected = actual;
-        report.cases.push({ label, toolCount: actual.tools.length, comparedCalls: actual.cases.length, unicodePages: pages, continuations, exportFiles: files.length, orderedPagination: true });
+        report.cases.push({ label, toolCount: actual.tools.length, comparedCalls: actual.cases.length, unicodePages: pages, continuations, orderedPagination: true });
       } finally { await client.close(); }
     }
     report.passed = true;

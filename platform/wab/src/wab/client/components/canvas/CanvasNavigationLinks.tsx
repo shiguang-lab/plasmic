@@ -18,12 +18,20 @@ import { getFrameHeight } from "@/wab/shared/Arenas";
 import { isCodeComponent, isPageComponent } from "@/wab/shared/core/components";
 import { collectPageNavigations, PageNavigation } from "@/wab/shared/core/page-navigation";
 import { Box, Rect } from "@/wab/shared/geom";
-import { ArenaFrame, isKnownTplComponent } from "@/wab/shared/model/classes";
-import { DeleteOutlined } from "@ant-design/icons";
-import { Button } from "antd";
+import { Arena, ArenaFrame, isKnownArena, isKnownTplComponent } from "@/wab/shared/model/classes";
+import {
+  CanvasFlowConnector,
+  deleteArenaConnector,
+  readArenaConnectors,
+  updateArenaConnector,
+} from "@/wab/shared/copilot/canvas-flow";
+import { flattenTpls } from "@/wab/shared/core/tpls";
+import { CheckOutlined, DeleteOutlined, EditOutlined } from "@ant-design/icons";
+import { Button, Input } from "antd";
 import { ok } from "neverthrow";
 import * as React from "react";
 import ResizeObserver from "resize-observer-polyfill";
+import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
 interface FrameTarget { frame: ArenaFrame; view?: ViewCtx; }
@@ -88,6 +96,8 @@ function measureSource(view: ViewCtx, link: PageNavigation, frame: Rect): Rect |
 
 export const CanvasNavigationLinks = React.memo(function CanvasNavigationLinks({ studioCtx }: { studioCtx: StudioCtx }) {
   const world = useCurrentModelWorld(studioCtx);
+  const currentArena = useStudioArena(studioCtx, (state) => state.current);
+  const resolvedArena = currentArena ? world.models.resolve(currentArena) : null;
   const kind = useStudioArena(studioCtx, (state) => state.kind);
   const refs = useStudioArena(studioCtx, (state) => state.frames);
   const entries = useViewRegistry(studioCtx, (state) => state);
@@ -96,7 +106,7 @@ export const CanvasNavigationLinks = React.memo(function CanvasNavigationLinks({
   const [selected, setSelected] = React.useState<string>();
   const frames = React.useMemo(() => refs.map((ref) => ({ frame: world.models.resolve(ref), view: entries.find((entry) => entry.frame === ref)?.view })), [refs, entries, world]);
   React.useEffect(() => {
-    if (selected && !frames.some(({ frame }) => selected.startsWith(`${frame.uuid}:`))) { setSelected(undefined); }
+    if (selected && !selected.startsWith("connector:") && !frames.some(({ frame }) => selected.startsWith(`${frame.uuid}:`))) { setSelected(undefined); }
   }, [frames, selected]);
   React.useEffect(() => {
     if (!selected) { return; }
@@ -109,7 +119,12 @@ export const CanvasNavigationLinks = React.memo(function CanvasNavigationLinks({
     return () => docs.forEach((doc) => { doc.removeEventListener("pointerdown", dismiss); doc.removeEventListener("keydown", escape); });
   }, [selected, frames]);
   if (kind !== "mixed" || hidden || contentEditor || !world.isCurrent()) { return null; }
-  return <>{entries.filter((entry) => refs.includes(entry.frame)).map((entry) => <ReadyNavigationFrame key={entry.frame.uid} entry={entry} frames={frames} selected={selected} onSelect={setSelected} />)}</>;
+  return <>
+    {isKnownArena(resolvedArena) && (
+      <ArenaConnectorsLayer studioCtx={studioCtx} arena={resolvedArena} frames={frames} selected={selected} onSelect={setSelected} />
+    )}
+    {entries.filter((entry) => refs.includes(entry.frame)).map((entry) => <ReadyNavigationFrame key={entry.frame.uid} entry={entry} frames={frames} selected={selected} onSelect={setSelected} />)}
+  </>;
 });
 
 function ReadyNavigationFrame(props: { entry: ViewRegistryEntry; frames: FrameTarget[]; selected?: string; onSelect: (id?: string) => void }) {
@@ -295,4 +310,328 @@ function NavigationFrame({ view, frames, selected, onSelect }: { view: ViewCtx; 
       </div>;
     })}
   </div>;
+}
+
+interface MeasuredConnector {
+  connector: CanvasFlowConnector;
+  sourceName: string;
+  targetName: string;
+  route: NavigationRoute;
+}
+
+function measureConnectorSource(target: FrameTarget, outer: Rect, elementUuid?: string): Rect {
+  if (elementUuid && target.view && !target.view.disposeSignal.aborted) {
+    const tpl = flattenTpls(target.frame.container.component.tplTree).find((node) => node.uuid === elementUuid);
+    if (tpl) {
+      const [, doms] = target.view.maybeDomsForTpl(tpl, { ignoreFocusedCloneKey: true });
+      const element = (doms ?? []).find((node) => node.isConnected);
+      if (element) {
+        const visible = measureElement(element);
+        if (visible && visible.width() > 0) {
+          const rect = frameBounds(target.view.studioCtx, target);
+          return {
+            left: rect.left + visible.left(),
+            top: rect.top + visible.top(),
+            width: visible.width(),
+            height: visible.height(),
+          };
+        }
+      }
+    }
+  }
+  return {
+    left: outer.left + outer.width - 2,
+    top: outer.top + outer.height / 2 - 1,
+    width: 2,
+    height: 2,
+  };
+}
+
+function ArenaConnectorsLayer({
+  studioCtx,
+  arena,
+  frames,
+  selected,
+  onSelect,
+}: {
+  studioCtx: StudioCtx;
+  arena: Arena;
+  frames: FrameTarget[];
+  selected?: string;
+  onSelect: (id?: string) => void;
+}) {
+  const { t } = useI18n();
+  const zoom = useCanvasZoom(studioCtx);
+  const metadataRaw = useStore(studioCtx.modelSnapshots.field(arena, "metadata"));
+  const connectors = React.useMemo(() => readArenaConnectors(arena), [arena, metadataRaw, frames]);
+  const [measured, setMeasured] = React.useState<MeasuredConnector[]>([]);
+  const [hovered, setHovered] = React.useState<string>();
+  const [editingId, setEditingId] = React.useState<string>();
+  const [draftLabel, setDraftLabel] = React.useState<string>("");
+  const markerId = `flow-connector-${React.useId().replace(/:/g, "")}`;
+
+  React.useEffect(() => {
+    if (selected?.startsWith("connector:") && !connectors.some((c) => `connector:${c.id}` === selected)) {
+      onSelect(undefined);
+    }
+  }, [connectors, selected, onSelect]);
+
+  React.useLayoutEffect(() => {
+    if (!connectors.length) {
+      setMeasured([]);
+      return;
+    }
+    let active = true;
+    let pending: number | undefined;
+    let signature = "";
+    const update = () => {
+      pending = undefined;
+      if (!active) { return; }
+      const rects = frames.map((target) => ({
+        target,
+        outer: frameBounds(studioCtx, target, true),
+        headers: frameHeaderBounds(studioCtx, target),
+      }));
+      const allOuters = rects.map((r) => r.outer);
+      const allHeaders = rects.flatMap((r) => r.headers);
+      const next: MeasuredConnector[] = [];
+      for (const connector of connectors) {
+        const src = rects.find((r) => r.target.frame.uuid === connector.sourceFrameUuid);
+        const dst = rects.find((r) => r.target.frame.uuid === connector.targetFrameUuid);
+        if (!src || !dst) { continue; }
+        const sourceRect = measureConnectorSource(src.target, src.outer, connector.sourceElementUuid);
+        const route = routeNavigation(sourceRect, src.outer, dst.outer, allOuters, allHeaders);
+        if (route) {
+          next.push({
+            connector,
+            sourceName: src.target.frame.container.component.name || src.target.frame.name,
+            targetName: dst.target.frame.container.component.name || dst.target.frame.name,
+            route,
+          });
+        }
+      }
+      const nextSig = JSON.stringify(
+        next.map((item) => [item.connector.id, item.connector.label, item.route.path]),
+      );
+      if (nextSig !== signature) {
+        signature = nextSig;
+        setMeasured(next);
+      }
+      if (studioCtx.draggingObjectStore.getState() || studioCtx.transformingObjectStore.getState()) {
+        schedule();
+      }
+    };
+    const schedule = () => {
+      if (active && pending === undefined) {
+        pending = requestAnimationFrame(update);
+      }
+    };
+    const stopViewport = subscribeViewport(studioCtx, (s) => s, schedule);
+    const stopDrag = studioCtx.draggingObjectStore.subscribe(schedule);
+    const stopTransform = studioCtx.transformingObjectStore.subscribe(schedule);
+    const framesChanged = studioCtx.framesChanged.add(schedule);
+    const frameFieldStops = frames.flatMap((item) =>
+      (["left", "top", "width", "height"] as const).map((prop) =>
+        studioCtx.modelSnapshots.field(item.frame, prop).subscribe(schedule),
+      ),
+    );
+    const resize = new ResizeObserver(schedule);
+    for (const item of frames) {
+      const viewport = item.view?.canvasCtx.$viewport()[0];
+      if (viewport) {
+        resize.observe(viewport);
+      }
+    }
+    schedule();
+    return () => {
+      active = false;
+      if (pending !== undefined) { cancelAnimationFrame(pending); }
+      resize.disconnect();
+      stopViewport();
+      stopDrag();
+      stopTransform();
+      framesChanged.detach();
+      frameFieldStops.forEach((unsub) => unsub());
+    };
+  }, [studioCtx, frames, connectors]);
+
+  if (!connectors.length) {
+    return null;
+  }
+
+  return (
+    <div
+      className={styles.layer}
+      data-test-id="canvas-navigation-links"
+      onPointerDownCapture={(event) => event.stopPropagation()}
+      onMouseDownCapture={(event) => event.stopPropagation()}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <svg className={styles.svg} aria-label="Flow connectors">
+        <defs>
+          <marker
+            id={markerId}
+            viewBox="0 0 10 10"
+            refX={9}
+            refY={5}
+            markerUnits="userSpaceOnUse"
+            markerWidth={7 / zoom}
+            markerHeight={7 / zoom}
+            orient="auto-start-reverse"
+          >
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor" />
+          </marker>
+        </defs>
+        {measured.map((item) => {
+          const id = `connector:${item.connector.id}`;
+          const emphasis = selected === id || hovered === id;
+          const faded = selected && selected !== id;
+          const label = item.connector.label
+            ? `${item.connector.label} (${item.sourceName} → ${item.targetName})`
+            : `${item.sourceName} → ${item.targetName}`;
+          return (
+            <g key={id}>
+              <path
+                d={item.route.path}
+                fill="none"
+                stroke="currentColor"
+                vectorEffect="non-scaling-stroke"
+                strokeWidth={emphasis ? 2 : 1.25}
+                opacity={faded ? 0.2 : emphasis ? 1 : 0.72}
+                markerEnd={`url(#${markerId})`}
+              />
+              <path
+                className={styles.hit}
+                d={item.route.path}
+                fill="none"
+                stroke="transparent"
+                vectorEffect="non-scaling-stroke"
+                strokeWidth={12}
+                role="button"
+                tabIndex={0}
+                aria-label={label}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setEditingId(undefined);
+                  onSelect(selected === id ? undefined : id);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    onSelect(id);
+                  }
+                  if (event.key === "Escape") {
+                    onSelect(undefined);
+                  }
+                }}
+                onMouseEnter={() => setHovered(id)}
+                onMouseLeave={() => setHovered(undefined)}
+              />
+            </g>
+          );
+        })}
+      </svg>
+      {measured.map((item) => {
+        const id = `connector:${item.connector.id}`;
+        const active = selected === id;
+        const isEditing = editingId === item.connector.id;
+        if (!item.connector.label && !active) {
+          return null;
+        }
+        const point = item.route.label;
+        const commitLabel = () => {
+          setEditingId(undefined);
+          void studioCtx.change(() => {
+            updateArenaConnector(arena, item.connector.id, { label: draftLabel });
+            return ok();
+          });
+        };
+        return (
+          <div
+            key={id}
+            className={styles.label}
+            style={{
+              left: point.x,
+              top: point.y,
+              transform: `translate(-50%, -50%) scale(${1 / zoom})`,
+            }}
+            onPointerDown={(event) => event.stopPropagation()}
+            onMouseEnter={() => setHovered(id)}
+            onMouseLeave={() => setHovered(undefined)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setEditingId(undefined);
+                onSelect(undefined);
+              }
+            }}
+          >
+            {isEditing ? (
+              <>
+                <Input
+                  size="small"
+                  autoFocus
+                  value={draftLabel}
+                  placeholder="Connector label"
+                  style={{ width: 160 }}
+                  onChange={(e) => setDraftLabel(e.target.value)}
+                  onPressEnter={commitLabel}
+                  onBlur={commitLabel}
+                />
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<CheckOutlined />}
+                  aria-label={t("Save")}
+                  onClick={commitLabel}
+                />
+              </>
+            ) : (
+              <>
+                <button
+                  className={styles.labelText}
+                  onClick={() => {
+                    setEditingId(undefined);
+                    onSelect(active ? undefined : id);
+                  }}
+                >
+                  {item.connector.label || `${item.sourceName} → ${item.targetName}`}
+                </button>
+                {active && !studioCtx.isPublishedTemplate && (
+                  <>
+                    <Button
+                      type="text"
+                      size="small"
+                      icon={<EditOutlined />}
+                      aria-label={t("Edit")}
+                      disabled={!studioCtx.canEditProject()}
+                      onClick={() => {
+                        setDraftLabel(item.connector.label ?? "");
+                        setEditingId(item.connector.id);
+                      }}
+                    />
+                    <Button
+                      type="text"
+                      danger
+                      size="small"
+                      icon={<DeleteOutlined />}
+                      aria-label={t("Delete")}
+                      disabled={!studioCtx.canEditProject()}
+                      onClick={() => {
+                        void studioCtx.change(() => {
+                          deleteArenaConnector(arena, item.connector.id);
+                          return ok();
+                        });
+                        onSelect(undefined);
+                      }}
+                    />
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
 }

@@ -917,7 +917,7 @@ export class StudioCtx extends WithDbCtx {
     this.fontManager.installAllUsedFonts([$(document.head)]);
     this.disposals.push(this.fontManager.observeHostFonts(getHostWindow()));
 
-    this.setDocsMode(!!APP_ROUTES.projectDocs.parse(location.pathname, false));
+    this.setDocsMode(false);
     const initialLoadTimer = setTimeout(() => {
       if (!this.activeCanvasReady || !this.initialViewportReady) {
         this.reportCanvasLoadError(

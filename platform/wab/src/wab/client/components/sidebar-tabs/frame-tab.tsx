@@ -54,6 +54,7 @@ export const FramePanel = React.memo(function FramePanel(props: FramePanelProps)
     viewCtx.variantTplMgr().getRootVariantCombo(),
   );
   const isStretchable = defaultSize.width === "stretch";
+
   return (
     <div className={styles.root}>
       {
@@ -198,6 +199,14 @@ const FrameSizeSection = React.memo(function FrameSizeSection(
   const height = useStore(models.field(frame, "height"));
   const viewMode = useStore(models.field(frame, "viewMode"));
   useStore(models.field(frame.container.component, "type"));
+  const widthRowRef = React.useRef<HTMLDivElement>(null);
+  const focusCustomWidth = React.useCallback(() => {
+    const input = widthRowRef.current?.querySelector("input");
+    if (input instanceof HTMLInputElement) {
+      input.focus();
+      input.select();
+    }
+  }, []);
   const inputs = { isActive: () => !viewCtx.disposeSignal.aborted && viewCtx.studioCtx.modelSnapshots === models };
   if (!inputs.isActive()) { return null; }
 
@@ -238,10 +247,14 @@ const FrameSizeSection = React.memo(function FrameSizeSection(
 
                     viewCtx.studioCtx.spreadNewFrameSize(frame);
                   }),
+                onSelectCustom: focusCustomWidth,
               })
             }
           >
-            <button className="right-panel-input-background select-dropdown__button flex-fill">
+            <button
+              data-test-id="artboard-device-dropdown"
+              className="right-panel-input-background select-dropdown__button flex-fill"
+            >
               <div className="select-dropdown__container">
                 <span className="select-dropdown__selected">
                   {(() => {
@@ -253,7 +266,7 @@ const FrameSizeSection = React.memo(function FrameSizeSection(
                         size.height === height,
                     );
                     if (!curSize) {
-                      return "Custom";
+                      return uiT("Custom");
                     } else {
                       return curSize.name;
                     }
@@ -265,16 +278,18 @@ const FrameSizeSection = React.memo(function FrameSizeSection(
           </widgets.IFrameAwareDropdownMenu>
         </LabeledItemRow>
       )}
-      <LabeledItemRow label={uiT("Width")}>
-        <DimTokenSpinner
-          data-test-id="artboard-size-width"
-          allowedUnits={["px"]}
-          value={`${width}px`}
-          noClear
-          onChange={(val) => changeSize("width", ensure(val, "noClear"))}
-          allowFunctions={false}
-        />
-      </LabeledItemRow>
+      <div ref={widthRowRef}>
+        <LabeledItemRow label={uiT("Width")}>
+          <DimTokenSpinner
+            data-test-id="artboard-size-width"
+            allowedUnits={["px"]}
+            value={`${width}px`}
+            noClear
+            onChange={(val) => changeSize("width", ensure(val, "noClear"))}
+            allowFunctions={false}
+          />
+        </LabeledItemRow>
+      </div>
       <LabeledItemRow label={uiT("Height")}>
         <DimTokenSpinner
           data-test-id="artboard-size-height"

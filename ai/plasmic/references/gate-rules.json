@@ -31,6 +31,7 @@
     "control": "references/requirement-alignment.md#behavior-and-field-matrix",
     "copyCoverage": "references/design/content-review.md#saved-model-acceptance",
     "decisionPending": "references/planning.md#plan-decisions",
+    "deviceLibraryMismatch": "references/libraries/index.md#pc-vs-mobile-library-branch",
     "elementFallback": "references/libraries/index.md#native-component-selection",
     "expectation": "references/requirement-alignment.md#structural-gate",
     "nativeComponent": "references/requirement-alignment.md#presentation-copy-and-native-components",
@@ -93,6 +94,9 @@
     ],
     "actionContracts": [
       "references/design/permissions.md"
+    ],
+    "mobile": [
+      "references/mobile/index.md"
     ]
   },
   "pageRules": {

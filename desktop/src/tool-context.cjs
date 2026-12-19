@@ -29,7 +29,7 @@ function requiredContext(method, input = {}) {
     if (input.liveCanvas) return { surface: "editor", previewKind: [null, "interactive"] };
     return { surface: "editor", ...(input.componentUuid || method === "export_pages" ? {} : { previewKind: [null, "interactive"], ...(!input.frameUuid ? { canvas: true } : {}) }) };
   }
-  if (["import_image", "import_svg", "export_code", "import_reference", "capture_browser", "browser"].includes(method)
+  if (["import_image", "import_svg", "import_reference", "capture_browser", "browser"].includes(method)
     || method === "reference_browser" && input.action !== "close"
     || ["make_vector", "vectorize_image"].includes(method) && input.componentUuid) {
     return { ...editableContext };

@@ -143,8 +143,7 @@ function LoggedInContainer(props: LoggedInContainerProps) {
     render: () => {
       const projectLocation = parseProjectLocation(appCtx.history.location);
       const projectId = ensure(
-        projectLocation?.projectId ??
-          APP_ROUTES.projectDocs.parse(appCtx.history.location.pathname, false)?.projectId,
+        projectLocation?.projectId,
         "Project route not resolved",
       );
       return <ProjectEntry key={projectLocation?.publishedTemplate ? `${projectId}:published` : undefined} appCtx={appCtx} onRefreshUi={onRefreshUi} projectId={projectId as import("@/wab/shared/ApiSchema").ProjectId} />;

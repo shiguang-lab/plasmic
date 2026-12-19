@@ -260,7 +260,6 @@ export function StudioInitializer(props: StudioInitializerProps) {
     loadingContents={() => loadingStudioCtx && loadingPreviewCtx ? <LoadedStudio studioCtx={loadingStudioCtx} previewCtx={loadingPreviewCtx} canvasLoading /> : <StudioChrome />}
   />;
 }
-function loadDocsPortal() { return importAndRetry(() => import("@/wab/client/components/docs/DocsPortal")).then(({default: DocsPortal}) => DocsPortal); }
 function loadPreview() { return importAndRetry(() => import("@/wab/client/components/live/Preview")).then(({default: Preview}) => Preview); }
 function LoadedStudio({studioCtx, previewCtx, canvasLoading = false}: {studioCtx: StudioCtx; previewCtx: PreviewCtx; canvasLoading?: boolean}) {
       const viewCtx = useStudioSelection(studioCtx, (state) => state.view);
@@ -292,25 +291,6 @@ function LoadedStudio({studioCtx, previewCtx, canvasLoading = false}: {studioCtx
                         </Helmet>
                       );
                     },
-                  }),
-                  switchCase({
-                    route: APP_ROUTES.projectDocs,
-                    render: () => (
-                      <>
-                        {<style>{`.studio { visibility: hidden; }`}</style>}
-                        <widgets.Loadable
-                          loader={() =>
-                            loadDocsPortal()
-                          }
-                          contents={(DocsPortal) => (
-                            <DocsPortal
-                              hostFrameCtx={previewCtx.hostFrameCtx}
-                              studioCtx={studioCtx}
-                            />
-                          )}
-                        />
-                      </>
-                    ),
                   }),
                   switchCase<{}>({
                     route: [

@@ -5,7 +5,7 @@ const operationLabels = {
   rename_project: "Renaming project", move_project: "Moving project", clone_project: "Copying project",
   open_template: "Opening template", list_templates: "Reading templates", search_templates: "Searching templates", read_template: "Reading template", open_design: "Opening project", open_workspace: "Opening workspace", open_org: "Opening organization",
   list_projects: "Reading projects", get_project: "Reading projects", list_workspaces: "Reading workspaces", get_workspace: "Reading workspaces", list_orgs: "Reading organizations", get_org: "Reading organizations",
-  generate_image: "Generating image", search_stock_images: "Searching images", export_code: "Exporting code",
+  generate_image: "Generating image", search_stock_images: "Searching images",
 };
 const quiet = new Set(["get_app_state", "get_build_info", "get_image_service_status", "report_task"]);
 const view = new Set(["openPageOverview", "navigate", "navigateCanvas", "restoreEditorView", "selectElement", "scrollElementIntoView", "setCanvasPageHeight", "setInteractiveMode"]);

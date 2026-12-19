@@ -422,6 +422,58 @@ class SelectionCliModeTests(unittest.TestCase):
                                  'mode': 'reference', 'adaptation': 'PC'}]
         self.assertTrue(any(e.get('check') == 'templateSource' for e in plan_errors(bad_tpl)))
 
+    def test_strict_pc_mobile_library_isolation_across_pages_and_375_frames(self):
+        # Mobile page rejects any PC component library (Antd6, Antd5, React UI, Overseas),
+        # while allowing custom components and icon packs.
+        for pc_comp in ('plasmic-antd6-button', 'plasmic-antd5-input', 'plasmic-react-ui-action-group', 'plasmic-overseas-search-form'):
+            mobile_page = {
+                'path': '/m/home', 'name': '移动端', 'device': 'phone', 'devicePreset': 'iPhone 14 & 15 Pro Max',
+                'pageType': 'non-admin',
+                'components': [component('BadWidget', pc_comp, role='widget', source='REQ', purpose='Leak')],
+            }
+            self.assertTrue(any(e.get('check') == 'deviceLibraryMismatch' for e in plan_errors(mobile_page)), pc_comp)
+
+        allowed_mobile = {
+            'path': '/m/home', 'name': '移动端', 'device': 'phone', 'devicePreset': 'iPhone 14 & 15 Pro Max',
+            'pageType': 'non-admin',
+            'components': [
+                component('CustomHeader', 'CustomMobileHeader', role='widget', source='REQ', purpose='Custom mobile header'),
+                component('HomeIcon', 'plasmic-antd-icon-home-outlined', role='widget', source='REQ', purpose='Icon'),
+            ],
+        }
+        self.assertFalse(any(e.get('check') == 'deviceLibraryMismatch' for e in plan_errors(allowed_mobile)))
+
+        # PC page with a 375px mobile frame rejects PC components inside that frame,
+        # while allowing PC components outside it and custom components inside it.
+        pc_with_375_bad = {
+            'path': '/pc/preview', 'name': '预览页', 'device': 'desktop', 'devicePreset': 'Desktop',
+            'pageType': 'non-admin',
+            'nodes': [{'nodeName': 'MobileFrame', 'width': 375}],
+            'components': [
+                component('DesktopBtn', 'plasmic-antd6-button', role='widget', source='REQ', purpose='Desktop action'),
+                {**component('LeakedBtn', 'plasmic-antd6-button', role='widget', source='REQ', purpose='Mobile action'),
+                 'owner': {'nodeName': 'MobileFrame', 'slot': 'children'}},
+            ],
+        }
+        errors = [e for e in plan_errors(pc_with_375_bad) if e.get('check') == 'deviceLibraryMismatch']
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(errors[0].get('node'), 'LeakedBtn')
+
+        pc_with_375_good = copy.deepcopy(pc_with_375_bad)
+        pc_with_375_good['components'][1] = {
+            **component('MobileCard', 'CustomMobileCard', role='widget', source='REQ', purpose='Mobile card'),
+            'owner': {'nodeName': 'MobileFrame', 'slot': 'children'},
+        }
+        self.assertFalse(any(e.get('check') == 'deviceLibraryMismatch' for e in plan_errors(pc_with_375_good)))
+
+        # PC page rejects mobile-only component libraries outside a mobile frame.
+        pc_with_mobile_lib = {
+            'path': '/pc/admin', 'name': '后台', 'device': 'desktop', 'devicePreset': 'Desktop',
+            'pageType': 'non-admin',
+            'components': [component('MobileBtn', 'plasmic-antd-mobile-button', role='widget', source='REQ', purpose='Wrong')],
+        }
+        self.assertTrue(any(e.get('check') == 'deviceLibraryMismatch' for e in plan_errors(pc_with_mobile_lib)))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -208,12 +208,6 @@ func (b *bridge) call(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallT
 			value = browserOutput(str(args["action"]), value)
 		}
 		m := fields(value)
-		if name == "export_code" {
-			if files, ok := m["files"].([]any); ok {
-				m["fileCount"] = len(files)
-				m["files"] = b.results.retain(files)
-			}
-		}
 		var image []byte
 		mime := ""
 		if contains([]string{"get_screenshot", "read_image", "capture_browser", "generate_image", "reference_browser", "design_reference", "preview"}, name) && str(m["data"]) != "" {

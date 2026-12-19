@@ -24,6 +24,9 @@ const EDITOR_METHODS = [
   "readPageReferences",
   "readCanvasFlow",
   "reorderArtboards",
+  "createConnector",
+  "updateConnector",
+  "deleteConnector",
   "updateArtboard",
   "setPageViewport",
   "deleteBreakpoint",
@@ -412,23 +415,6 @@ tools.push(
         },
       }),
       required: ["width", "height", "paths"],
-    },
-  },
-  {
-    name: "export_code",
-    description:
-      "Save the active project and request editable React/TypeScript/CSS from the NAS Plasmic code generator. Writes a new absolute output directory, including the complete codegen bundle for assets/dependencies. Does not install dependencies or publish the prototype.",
-    inputSchema: {
-      ...object({
-        outputPath: { type: "string", minLength: 1 },
-        componentUuids: {
-          type: "array",
-          minItems: 1,
-          maxItems: 30,
-          items: { type: "string", minLength: 1 },
-        },
-      }),
-      required: ["outputPath"],
     },
   },
   {

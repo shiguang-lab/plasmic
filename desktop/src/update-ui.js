@@ -82,7 +82,19 @@
     #plasmic-desktop-update .update-tooltip::before { content: ""; position: absolute; top: -4px; left: var(--update-tooltip-arrow-x); width: 8px; height: 8px; background: inherit; transform: translateX(-50%) rotate(45deg); }
     #plasmic-desktop-update[data-tooltip-side=above] .update-tooltip::before { top: auto; bottom: -4px; }
     @keyframes plasmic-update-spin { to { transform: rotate(360deg); } }
-    @media (prefers-reduced-motion: reduce) { #plasmic-desktop-update * { transition: none !important; animation: none !important; } }
+    #plasmic-desktop-update-toast { position: fixed; right: 20px; bottom: 20px; z-index: 2147483640; box-sizing: border-box; display: flex; align-items: center; gap: 8px; max-width: min(460px, calc(100vw - 32px)); min-height: 44px; max-height: 60px; padding: 8px 10px 8px 12px; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); border-radius: 12px; background: var(--ui-surface, #1f1f23); color: var(--ui-text, #f4f4f5); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24); overflow: hidden; font: 12px/1.4 -apple-system, BlinkMacSystemFont, sans-serif; -webkit-app-region: no-drag; }
+    #plasmic-desktop-update-toast[hidden] { display: none; }
+    #plasmic-desktop-update-toast .toast-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 16px; height: 16px; color: #0285ff; }
+    #plasmic-desktop-update-toast svg { width: 16px; height: 16px; }
+    #plasmic-desktop-update-toast .toast-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+    #plasmic-desktop-update-toast .toast-secondary { flex-shrink: 0; height: 26px; padding: 0 8px; border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; font: 500 12px/24px -apple-system, BlinkMacSystemFont, sans-serif; white-space: nowrap; }
+    #plasmic-desktop-update-toast .toast-secondary:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+    #plasmic-desktop-update-toast .toast-secondary[aria-pressed="true"] { border-color: #0285ff; color: #0285ff; background: color-mix(in srgb, #0285ff 12%, transparent); }
+    #plasmic-desktop-update-toast .toast-action { flex-shrink: 0; height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: #0285ff; color: #ffffff; cursor: pointer; font: 500 12px/26px -apple-system, BlinkMacSystemFont, sans-serif; white-space: nowrap; }
+    #plasmic-desktop-update-toast .toast-action:disabled { opacity: 0.6; cursor: default; }
+    #plasmic-desktop-update-toast .toast-dismiss { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; opacity: 0.65; cursor: pointer; font-size: 14px; line-height: 1; }
+    #plasmic-desktop-update-toast .toast-dismiss:hover { opacity: 1; background: color-mix(in srgb, currentColor 10%, transparent); }
+    @media (prefers-reduced-motion: reduce) { #plasmic-desktop-update *, #plasmic-desktop-update-toast * { transition: none !important; animation: none !important; } }
   `;
   document.head.append(style);
   const control = document.createElement("span");
@@ -135,6 +147,93 @@
   });
   button.append(icon);
   control.append(button, tooltip);
+  let dismissedStage = "";
+  let autoRestartVersion = "";
+  const toast = document.createElement("div");
+  toast.id = "plasmic-desktop-update-toast";
+  toast.setAttribute("role", "status");
+  toast.setAttribute("aria-live", "polite");
+  toast.hidden = true;
+  const toastIcon = document.createElement("span");
+  toastIcon.className = "toast-icon";
+  toastIcon.setAttribute("aria-hidden", "true");
+  const toastText = document.createElement("span");
+  toastText.className = "toast-text";
+  const toastSecondary = document.createElement("button");
+  toastSecondary.className = "toast-secondary";
+  toastSecondary.type = "button";
+  const toastAction = document.createElement("button");
+  toastAction.className = "toast-action";
+  toastAction.type = "button";
+  const toastDismiss = document.createElement("button");
+  toastDismiss.className = "toast-dismiss";
+  toastDismiss.type = "button";
+  toastDismiss.textContent = "×";
+  toast.append(toastIcon, toastText, toastSecondary, toastAction, toastDismiss);
+  const dismissToast = () => {
+    if (latestStatus) {
+      dismissedStage = `${latestStatus.version || ""}:${latestStatus.phase === "downloaded" ? "downloaded" : "progress"}`;
+    }
+    toast.hidden = true;
+  };
+  toastText.onclick = () => {
+    void runCommand("open");
+  };
+  toastSecondary.onclick = () => {
+    if (!latestStatus) {
+      return;
+    }
+    if (latestStatus.phase === "downloaded") {
+      dismissToast();
+      return;
+    }
+    const ver = latestStatus.version || "";
+    autoRestartVersion = autoRestartVersion === ver ? "" : ver;
+    render(latestStatus);
+  };
+  toastAction.onclick = () => {
+    void runCommand(latestStatus?.phase === "downloaded" ? "install" : "open");
+  };
+  toastDismiss.onclick = dismissToast;
+  const syncToast = (status, description, iconMarkup) => {
+    if (!isMain) {
+      return;
+    }
+    if (document.body && !toast.parentElement) {
+      document.body.append(toast);
+    }
+    const { phase, version = "" } = status;
+    if (phase === "downloaded" && version && autoRestartVersion === version) {
+      autoRestartVersion = "";
+      void runCommand("install");
+      return;
+    }
+    const active = ["available", "downloading", "downloaded", "installing"].includes(phase);
+    const stageKey = `${version}:${phase === "downloaded" ? "downloaded" : "progress"}`;
+    if (!active || (phase !== "installing" && dismissedStage === stageKey)) {
+      toast.hidden = true;
+      return;
+    }
+    toast.dataset.phase = phase;
+    toast.hidden = false;
+    toastIcon.innerHTML = iconMarkup;
+    toastText.textContent = description;
+    toastText.title = description;
+    toastDismiss.setAttribute("aria-label", t("Close"));
+    toastDismiss.hidden = phase === "installing";
+    const isDownloading = phase === "available" || phase === "downloading";
+    const armed = isDownloading && !!version && autoRestartVersion === version;
+    toastSecondary.hidden = phase === "installing";
+    toastSecondary.setAttribute("aria-pressed", String(armed));
+    toastSecondary.textContent = phase === "downloaded"
+      ? t("Update on next restart")
+      : armed
+        ? t("Auto-restart on")
+        : t("Auto-restart when ready");
+    toastAction.hidden = phase === "installing";
+    toastAction.textContent = phase === "downloaded" ? t("Restart and Install") : t("Details");
+    toastAction.disabled = phase === "installing";
+  };
   const render = (status) => {
     latestStatus = status;
     const { phase, version, percent = 0 } = status;
@@ -168,9 +267,11 @@
     const busy = ["available", "installing"].includes(phase);
     button.disabled = busy;
     button.setAttribute("aria-busy", String(busy));
-    icon.innerHTML = phase === "installing"
+    const iconMarkup = phase === "installing"
       ? `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path class="update-spinner" style="transform-origin:8px 8px" d="M8 2a6 6 0 1 1-6 6"/></svg>`
       : `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="download"><path d="M8 2v8m-3-3 3 3 3-3M3 11v3h10v-3"/></svg>`;
+    icon.innerHTML = iconMarkup;
+    syncToast(status, description, iconMarkup);
   };
   async function runCommand(action) {
     if (!isMain) {
@@ -195,6 +296,9 @@
   };
   let observedDocument;
   function place() {
+    if (isMain && document.body && !toast.parentElement) {
+      document.body.append(toast);
+    }
     const uiDocument = isMain
       ? document
       : document.querySelector("iframe.__wab_studio-frame")?.contentDocument ||

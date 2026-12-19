@@ -1,6 +1,6 @@
 import { getActivatedVariantsForFrame } from "@/wab/shared/Arenas";
 import { DEFAULT_MARGIN_FOR_NEW_FRAMES } from "@/wab/shared/canvas-constants";
-import { assert, ensure } from "@/wab/shared/common";
+import { assert, ensure, mkShortId } from "@/wab/shared/common";
 import { isPageComponent } from "@/wab/shared/core/components";
 import { tryExtractString } from "@/wab/shared/core/exprs";
 import { collectPageNavigations } from "@/wab/shared/core/page-navigation";
@@ -31,6 +31,139 @@ export function reorderArtboards(arena: Arena, frameUuids: string[]) {
   if (ordered.some((frame, index) => frame !== arena.children[index])) {
     arena.children = ordered;
   }
+}
+
+export const FLOW_CONNECTORS_METADATA_KEY = "flowConnectors";
+
+export interface CanvasFlowConnector {
+  id: string;
+  sourceFrameUuid: string;
+  sourceElementUuid?: string;
+  targetFrameUuid: string;
+  label?: string;
+}
+
+function writeArenaConnectors(arena: Arena, connectors: CanvasFlowConnector[]) {
+  const nextMeta = { ...(arena.metadata ?? {}) };
+  if (connectors.length === 0) {
+    delete nextMeta[FLOW_CONNECTORS_METADATA_KEY];
+  } else {
+    nextMeta[FLOW_CONNECTORS_METADATA_KEY] = JSON.stringify(connectors);
+  }
+  arena.metadata = Object.keys(nextMeta).length > 0 ? nextMeta : undefined;
+}
+
+export function readArenaConnectors(arena: Arena): CanvasFlowConnector[] {
+  const raw = arena.metadata?.[FLOW_CONNECTORS_METADATA_KEY];
+  if (!raw) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    const validFrames = new Set(arena.children.map((frame) => frame.uuid));
+    return parsed.filter(
+      (item): item is CanvasFlowConnector =>
+        !!item &&
+        typeof item === "object" &&
+        typeof item.id === "string" &&
+        typeof item.sourceFrameUuid === "string" &&
+        typeof item.targetFrameUuid === "string" &&
+        validFrames.has(item.sourceFrameUuid) &&
+        validFrames.has(item.targetFrameUuid) &&
+        item.sourceFrameUuid !== item.targetFrameUuid,
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function addArenaConnector(
+  arena: Arena,
+  input: {
+    sourceFrameUuid: string;
+    sourceElementUuid?: string;
+    targetFrameUuid: string;
+    label?: string;
+  },
+): CanvasFlowConnector {
+  const frameIds = new Set(arena.children.map((frame) => frame.uuid));
+  assert(
+    frameIds.has(input.sourceFrameUuid),
+    `Source frame ${input.sourceFrameUuid} is outside group ${arena.name}`,
+  );
+  assert(
+    frameIds.has(input.targetFrameUuid),
+    `Target frame ${input.targetFrameUuid} is outside group ${arena.name}`,
+  );
+  assert(
+    input.sourceFrameUuid !== input.targetFrameUuid,
+    "Connector source and target frames must be different",
+  );
+  const label = input.label?.trim() || undefined;
+  const connector: CanvasFlowConnector = {
+    id: mkShortId(),
+    sourceFrameUuid: input.sourceFrameUuid,
+    ...(input.sourceElementUuid ? { sourceElementUuid: input.sourceElementUuid } : {}),
+    targetFrameUuid: input.targetFrameUuid,
+    ...(label ? { label } : {}),
+  };
+  const existing = readArenaConnectors(arena);
+  writeArenaConnectors(arena, [...existing, connector]);
+  return connector;
+}
+
+export function updateArenaConnector(
+  arena: Arena,
+  connectorId: string,
+  patch: {
+    label?: string;
+    targetFrameUuid?: string;
+    sourceElementUuid?: string | null;
+  },
+): CanvasFlowConnector {
+  const existing = readArenaConnectors(arena);
+  const index = existing.findIndex((item) => item.id === connectorId);
+  assert(index >= 0, `Connector ${connectorId} not found in group ${arena.name}`);
+  const current = existing[index];
+  const nextTarget = patch.targetFrameUuid ?? current.targetFrameUuid;
+  assert(
+    arena.children.some((frame) => frame.uuid === nextTarget),
+    `Target frame ${nextTarget} is outside group ${arena.name}`,
+  );
+  assert(
+    current.sourceFrameUuid !== nextTarget,
+    "Connector source and target frames must be different",
+  );
+  const nextLabel =
+    patch.label !== undefined ? patch.label.trim() || undefined : current.label;
+  const nextElement =
+    patch.sourceElementUuid === null
+      ? undefined
+      : patch.sourceElementUuid ?? current.sourceElementUuid;
+  const updated: CanvasFlowConnector = {
+    id: current.id,
+    sourceFrameUuid: current.sourceFrameUuid,
+    ...(nextElement ? { sourceElementUuid: nextElement } : {}),
+    targetFrameUuid: nextTarget,
+    ...(nextLabel ? { label: nextLabel } : {}),
+  };
+  const next = [...existing];
+  next[index] = updated;
+  writeArenaConnectors(arena, next);
+  return updated;
+}
+
+export function deleteArenaConnector(arena: Arena, connectorId: string): boolean {
+  const existing = readArenaConnectors(arena);
+  const next = existing.filter((item) => item.id !== connectorId);
+  if (next.length === existing.length) {
+    return false;
+  }
+  writeArenaConnectors(arena, next);
+  return true;
 }
 
 export function readCanvasFlow(site: Site, arena: Arena) {
@@ -90,6 +223,7 @@ export function readCanvasFlow(site: Site, arena: Arena) {
     canvasName: arena.name,
     frames,
     links,
+    connectors: readArenaConnectors(arena),
     pagesWithoutInbound: [...groupPages]
       .filter((page) => !inbound.has(page.uuid))
       .map((page) => ({ pageUuid: page.uuid, name: page.name })),

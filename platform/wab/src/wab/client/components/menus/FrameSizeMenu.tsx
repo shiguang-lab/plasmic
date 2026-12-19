@@ -7,9 +7,11 @@ import React from "react";
 
 export function makeFrameSizeMenu({
   onClick,
+  onSelectCustom,
   studioCtx,
 }: {
   onClick: (size: FrameSize) => void;
+  onSelectCustom?: () => void;
   studioCtx: StudioCtx;
 }) {
   return (
@@ -31,6 +33,11 @@ export function makeFrameSizeMenu({
           ))}
         </Menu.SubMenu>
       ))}
+      {onSelectCustom && (
+        <Menu.Item key="custom" onClick={onSelectCustom}>
+          <UiText message={"Custom"} />
+        </Menu.Item>
+      )}
       <Menu.Divider />
       <Menu.Item
         onClick={() =>

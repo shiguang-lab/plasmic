@@ -11,7 +11,11 @@ from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
 from verify_bindings import role_menu
-from verify_selection import ROLES, RETIRED_COLUMN_PROPS, column_presentation_errors
+from verify_selection import (
+    ROLES, RETIRED_COLUMN_PROPS, column_presentation_errors,
+    is_mobile_page, is_mobile_container, is_pc_only_component, is_mobile_only_component,
+    PHONE_PRESET_HINT, TABLET_PRESET_HINT, LIBRARY_BRANCH_RULE,
+)
 from verify_forms import TextTree, walk, node_name, props, identity, slot, content
 
 
@@ -766,6 +770,85 @@ def record_context_errors(plan, page_path=None):
     return errors
 
 
+MOBILE_FRAME_WIDTHS = {320, 360, 375, 390, 393, 412, 414, 428, 430}
+MOBILE_FRAME_NAME_HINT = re.compile(r"(?:mobile|phone|h5|screen|mockup|移动端|手机)", re.I)
+STYLE_PX_WIDTH_RE = re.compile(r"(?:^|;)\s*width\s*:\s*(\d+(?:\.\d+)?)\s*px\b", re.I)
+STYLE_PX_HEIGHT_RE = re.compile(r"(?:^|;)\s*(?:min-)?height\s*:\s*(\d+(?:\.\d+)?)\s*px\b", re.I)
+
+
+def check_device_library_isolation(plan, root, page, path):
+    """Enforce strict PC vs Mobile component library isolation on Pages and <=500px mobile frames."""
+    plan = plan if isinstance(plan, dict) else {}
+    mobile_plan_nodes = set()
+    for key in ("nodes", "components"):
+        for item in plan.get(key) or []:
+            if isinstance(item, dict) and isinstance(item.get("nodeName"), str) and is_mobile_container(item):
+                mobile_plan_nodes.add(item["nodeName"])
+    regions = (plan.get("pageStructure") or {}).get("regions") if isinstance(plan.get("pageStructure"), dict) else None
+    if isinstance(regions, list):
+        for region in regions:
+            if isinstance(region, dict) and isinstance(region.get("nodeName"), str) and is_mobile_container(region):
+                mobile_plan_nodes.add(region["nodeName"])
+
+    preset = page.get("devicePreset") or (page.get("pageMeta") or {}).get("devicePreset")
+    page_width = page.get("width")
+    page_is_mobile = (
+        is_mobile_page(plan)
+        or (isinstance(preset, str) and bool(PHONE_PRESET_HINT.search(preset) or TABLET_PRESET_HINT.search(preset)))
+        or (isinstance(page_width, (int, float)) and not isinstance(page_width, bool) and 0 < page_width <= 500)
+    )
+    page_is_pc = (
+        plan.get("device") == "desktop"
+        or (not page_is_mobile and isinstance(preset, str) and "desktop" in preset.lower())
+        or (not page_is_mobile and isinstance(page_width, (int, float)) and not isinstance(page_width, bool) and page_width > 500)
+    )
+
+    def is_mobile_frame_node(node):
+        name = node_name(node) or ""
+        if name in mobile_plan_nodes:
+            return True
+        style = (node.get("attrs") or {}).get("style") or ""
+        if not isinstance(style, str):
+            return False
+        wm = STYLE_PX_WIDTH_RE.search(style)
+        if not wm:
+            return False
+        width = float(wm.group(1))
+        if int(round(width)) in MOBILE_FRAME_WIDTHS and abs(width - round(width)) < 0.01:
+            return True
+        if 320 <= width <= 500:
+            hm = STYLE_PX_HEIGHT_RE.search(style)
+            height = float(hm.group(1)) if hm else 0
+            return height >= 500 or bool(MOBILE_FRAME_NAME_HINT.search(name))
+        return False
+
+    errors = []
+
+    def walk_scope(node, in_mobile):
+        if not isinstance(node, dict):
+            return
+        node_in_mobile = in_mobile or is_mobile_frame_node(node)
+        if node.get("tag") == "plasmic-component":
+            comp = (node.get("attrs") or {}).get("data-plasmic-component", "")
+            if node_in_mobile and is_pc_only_component(comp):
+                errors.append({
+                    "check": "deviceLibraryMismatch", "path": path,
+                    "node": node_name(node), "component": comp, "rule": LIBRARY_BRANCH_RULE,
+                    "message": "Mobile pages and mobile frames (<=500px, e.g. 375px) must only use mobile component libraries, custom components, or native elements; PC component libraries are forbidden",
+                })
+            elif not node_in_mobile and page_is_pc and is_mobile_only_component(comp):
+                errors.append({
+                    "check": "deviceLibraryMismatch", "path": path,
+                    "node": node_name(node), "component": comp, "rule": LIBRARY_BRANCH_RULE,
+                    "message": "PC pages must not use mobile-only component libraries outside a mobile frame",
+                })
+        for child in node.get("children") or []:
+            walk_scope(child, node_in_mobile)
+
+    walk_scope(root, page_is_mobile)
+    return errors
+
+
 def check(expectation, overview, readback, page_path=None):
     errors = []
     planned = expectation.get("pages", [])
@@ -830,6 +913,7 @@ def check(expectation, overview, readback, page_path=None):
             errors.append({"check": "naming", "path": path, "invalid": invalid, "duplicates": duplicates, "message": "Explicit editable node names must be English PascalCase and distinct within the owning Page; meaning still requires review"})
         plan = next((p for p in planned if p.get("path") == path), {})
         errors.extend(check_components(nodes, path, plan))
+        errors.extend(check_device_library_isolation(plan, root, page, path))
         errors.extend(check_search_forms(plan, root, path))
         errors.extend({**error, "path": path} for error in verify_component_policy.plan_errors(plan))
         errors.extend({**error, "path": path} for error in verify_component_policy.check_page(plan, page))

@@ -59,7 +59,6 @@ import LeftPane from "@/wab/client/components/studio/LeftPane";
 import { RightPane } from "@/wab/client/components/studio/RightPane";
 import { StudioErrorBoundary } from "@/wab/client/components/studio/StudioErrorBoundary";
 import { TopFrameObserver } from "@/wab/client/components/studio/TopFrameObserver";
-import { CodePreviewPanel } from "@/wab/client/components/studio/code-preview/CodePreviewPanel";
 import { TopBar } from "@/wab/client/components/top-bar";
 import { makeFrameMenu } from "@/wab/client/components/frame-menu";
 import { getContextMenuForFocusedTpl } from "@/wab/client/components/tpl-menu";
@@ -2451,9 +2450,6 @@ export function ViewEditor_(props: ViewEditorProps) {
                 >
                   <EditingTextToolbar viewCtx={viewCtx} />
                 </StudioErrorBoundary>
-              )}
-              {DEVFLAGS.codePreview && (
-                <CodePreviewPanel studioCtx={studioCtx} />
               )}
               <PlayerCursors />
               {!publishedTemplate && <FocusedModeToolbar studioCtx={studioCtx} />}

@@ -97,18 +97,6 @@ export const APP_ROUTES = {
   projectSlug: route("/projects/:projectId/-/:slug"),
   projectPreview: route("/projects/:projectId/preview"),
   projectPresentation: route("/d/:code"),
-  projectDocs: route("/projects/:projectId/docs"),
-  projectDocsComponents: route(
-    "/projects/:projectId/docs/:codegenType/components",
-  ),
-  projectDocsComponent: route(
-    "/projects/:projectId/docs/:codegenType/component/:componentIdOrClassName",
-  ),
-  projectDocsIcons: route("/projects/:projectId/docs/:codegenType/icons"),
-  projectDocsIcon: route(
-    "/projects/:projectId/docs/:codegenType/icon/:iconIdOrClassName",
-  ),
-  projectDocsCodegenType: route("/projects/:projectId/docs/:codegenType"),
   starter: route("/starters/:starterTag"),
   fork: route("/fork/:projectId"),
   admin: route("/admin{/:tab}"),

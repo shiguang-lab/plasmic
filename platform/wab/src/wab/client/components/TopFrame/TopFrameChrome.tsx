@@ -322,10 +322,7 @@ export function TopFrameChrome(props: TopFrameChromeProps) {
             style={region}
           />
         ))}
-      {!fullPreview &&
-        (APP_ROUTES.projectDocs.parse(pathname, false) ? null : (
-          <TopFrameDialogs {...props} />
-        ))}
+      {!fullPreview && <TopFrameDialogs {...props} />}
       <ForwardShortcuts />
       <ShareFileDrag />
       <AnonymousChatUserStudioLock appCtx={appCtx} projectId={project.id} />
