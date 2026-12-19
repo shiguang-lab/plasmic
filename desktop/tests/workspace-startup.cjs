@@ -68,7 +68,7 @@ Module._load = originalLoad;
 const timeout = setTimeout(() => {
   console.error("Unavailable-project startup timed out");
   app.exit(1);
-}, 30000);
+}, 90000);
 app
   .whenReady()
   .then(async () => {

@@ -82,7 +82,7 @@ class StudioWindow extends EventEmitter {
   release(view) {
     if (!view) return;
     if (this.editor === view) this.editor = undefined;
-    if (this.dashboard === view) { this.dashboard = undefined; this.dashboardLoad = undefined; }
+    if (this.dashboard === view) { this.dashboard = undefined; this.dashboardLoad = undefined; this.dashboardTargetUrl = undefined; }
     this.emit("contents-released", view.webContents);
     if (!this.window.isDestroyed()) this.window.contentView.removeChildView(view);
     if (!view.webContents.isDestroyed()) view.webContents.close({ waitForBeforeUnload: false });
@@ -102,16 +102,24 @@ class StudioWindow extends EventEmitter {
   }
   loadDashboard(url) {
     const view = this.dashboard;
+    this.dashboardTargetUrl = url;
     const pending = view.webContents.loadURL(url).then(() => {
       if (!this.window.isDestroyed() && this.dashboard === view) {
         view.webContents.send("desktop:view-state", { active: view === this.view });
       }
     }).catch(error => {
-      if (this.dashboard === view) this.dashboardInvalid = true;
+      if (this.dashboard === view && this.dashboardLoad === pending) {
+        this.dashboardInvalid = true;
+      }
       throw error;
     });
     this.dashboardLoad = pending;
-    const clear = () => { if (this.dashboardLoad === pending) this.dashboardLoad = undefined; };
+    const clear = () => {
+      if (this.dashboardLoad === pending) {
+        this.dashboardLoad = undefined;
+        this.dashboardTargetUrl = undefined;
+      }
+    };
     void pending.then(clear, clear);
     return pending;
   }
@@ -154,7 +162,16 @@ class StudioWindow extends EventEmitter {
         // Standalone auth documents and explicit reload/recovery need a fresh
         // document. Ordinary returns reuse the mounted Dashboard and its state.
         const auth = value => new URL(value || this.origin).pathname.startsWith("/desktop/");
-        if (!current || this.dashboardInvalid || contents.isCrashed() || auth(url) || auth(current)) {
+        const matchingPreload =
+          this.dashboardLoad &&
+          !this.dashboardInvalid &&
+          !contents.isCrashed() &&
+          !auth(url) &&
+          !auth(current) &&
+          this.dashboardTargetUrl === url;
+        if (matchingPreload) {
+          await this.dashboardLoad;
+        } else if (!current || this.dashboardInvalid || contents.isCrashed() || auth(url) || auth(current)) {
           this.dashboardInvalid = false;
           await this.loadDashboard(url);
         } else if (this.dashboardLoad) await this.dashboardLoad;

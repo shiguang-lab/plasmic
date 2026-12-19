@@ -128,3 +128,28 @@ test('locks Studio webContents zoom to 0 across creation, navigation, and zoom-c
   editor.emit('did-finish-load');
   assert.equal(editor.getZoomLevel(),0);
 });
+test('reuses an in-flight Dashboard preload when navigating to the same URL before it commits',async()=>{
+  const {studio}=fixture();
+  await studio.loadURL('https://studio.test/projects/first');
+  await studio.dashboardLoad;
+  const dashboard=studio.dashboard.webContents;
+  let finish;
+  const origLoad=dashboard.loadURL;
+  dashboard.url='';
+  dashboard.loadURL=async url=>{
+    dashboard.loads.push(url);
+    await new Promise(resolve=>{finish=resolve;});
+    dashboard.url=url;
+    dashboard.emit('did-navigate',{},url);
+  };
+  const preload=studio.prepareDashboard();
+  const loadsBefore=dashboard.loads.length;
+  const nav=studio.loadURL('https://studio.test/projects');
+  await new Promise(setImmediate);
+  assert.equal(dashboard.loads.length,loadsBefore,'must await the in-flight preload instead of aborting it');
+  finish();
+  await Promise.all([preload,nav]);
+  assert.equal(studio.webContents,dashboard);
+  assert.equal(dashboard.getURL(),'https://studio.test/projects');
+  dashboard.loadURL=origLoad;
+});
