@@ -1,70 +1,83 @@
 # Mobile UI design and strict library isolation
 
-This guide governs all mobile (`phone` and `tablet`) experiences, whether authored as a standalone mobile Page or as a mobile-sized frame (such as a `375px` frame) inside a Page.
+This guide governs all mobile (`phone`) design work. Mobile designs use **one unified authoring mode**: a **custom auto-hug canvas (`widthMode: "hug"`, `heightMode: "hug"`)** containing side-by-side **`375px` drawn mobile frames**, state/variant annotations, frameless local-component/module specs, and SVG flow connectors. Do **not** offer a choice between modes, and do **not** create standalone `Phone` preset pages with Studio `DeviceFrame` chrome or split screens across `MixedArena` artboards for `createConnector`.
+
+## Required mobile library dependency (install Material UI first)
+
+**Hard rule**: Before composing any mobile `375px` frame, check `importedProjects` for a mobile-capable library (`material-ui` or an installed mobile-only library). **Do not start designing without installing the dependency.**
+
+- If `material-ui` (`Material UI`, e.g. catalog `projectId: 6s6zaCj9UsXky6jkxuNpst`) is **not** yet installed in the project, discover its current catalog entry via `listLibraries` / `getLibrary`, install it via `installLibrary`, and read live component contracts (`read` with `fromProject`, `view: "contract"`) **before** authoring `375px` frames.
+- Map fitting semantic/interactive widgets inside `375px` frames to registered Material UI components styled via `sx` to match the design (for example `Button`, `Chip`, `Alert`, `List` / `ListItemButton`, `AppBar`, `BottomNavigation`, `Card`, `Dialog`), rather than redrawing available controls with raw HTML `<div>`/`<span>`.
+- Reserve native Flex/HTML/SVG/assets for bespoke brand shapes, notched badges/coupons, translucent custom bars, peeking carousels, drawn `9:41` status bar / Home Indicator, and `FlowConnectorsOverlay` connectors.
 
 ## Strict PC vs mobile component library isolation
 
 **Hard rule**: Mobile and PC component libraries are strictly isolated. Never mix them.
 
-- **Inside a mobile Page or mobile frame (`width <= 500px`, e.g. `375px` frame)**:
-  - **Allowed**: Mobile-only component libraries (when installed, e.g. `antd-mobile`, `vant`, `nutui`, `taro`), cross-device libraries explicitly suited for mobile (such as `Material UI` `BottomNavigation`, `AppBar`, `MobileStepper`, `Drawer`, `Tabs`, `Card`), **custom project components**, icon packs, and native Flex/HTML semantic elements.
-  - **Strictly forbidden**: Any PC component library registration, including `Overseas` (`plasmic-overseas-*`), `Ant Design v6` (`plasmic-antd6-*`), `Ant Design v5` (`plasmic-antd5-*`), and `React UI` (`plasmic-react-ui-*`). Do not insert PC `Button`, `Input`, `Form`, `Table`, `Card`, `Modal`, `AppShell`, or `SearchForm` into a mobile Page or a `375px` mobile frame.
+- **Inside every `375px` mobile frame (or any mobile container with `width <= 500px`)**:
+  - **Allowed**: Installed **Material UI** (`plasmic-material-ui-*`), mobile-only component libraries (when installed, e.g. `antd-mobile`, `vant`, `nutui`, `taro`), **custom project components**, icon packs, and native Flex/HTML/SVG/image assets for bespoke visuals.
+  - **Strictly forbidden**: Any PC component library registration, including `Overseas` (`plasmic-overseas-*`), `Ant Design v6` (`plasmic-antd6-*`), `Ant Design v5` (`plasmic-antd5-*`), and `React UI` (`plasmic-react-ui-*`). Do not insert PC `Button`, `Input`, `Form`, `Table`, `Card`, `Modal`, `AppShell`, or `SearchForm` inside a `375px` mobile frame.
 - **Inside a PC Page or desktop frame**:
   - **Strictly forbidden**: Mobile-only component libraries (`plasmic-antd-mobile-*`, `plasmic-vant-*`, `plasmic-nutui-*`, `plasmic-mobile-*`, `plasmic-taro-*`), except inside an explicitly scoped mobile preview frame (`width <= 500px`).
-- **Custom components**: Project-local custom components are allowed in whichever device scope they are designed for; verify their width, touch targets, and layout fit the target frame.
+- **When a project already has PC libraries installed** (for example an `Overseas` / `Antd6` / `React UI` project with a `移动端` canvas group):
+  - Still install **`Material UI` (`material-ui`)** before composing mobile frames — never fall back to PC components and never leave mobile frames without a registered UI library dependency.
+  - Keep the mobile overview Page inside its dedicated business canvas group (e.g. `移动端`), separated from PC admin Pages (e.g. `PC 后台`).
 
-If a mobile task lands in a project that only has PC libraries (`Overseas` / `Antd6` / `Antd5` / `React UI`) installed and no mobile library or custom mobile components exist yet, confirm with the user whether to install a mobile library or compose with custom components and native Flex/HTML—never fall back to PC components.
+## Unified mobile canvas structure (single mode)
 
-## Mobile design patterns (let the user choose)
+Always author mobile flows, screens, variants, overlays, error states, and special modules on **one custom auto-hug canvas Page** (`pageType: "non-admin"`):
 
-When starting a mobile design without an explicit mode choice from the user, present both options below (marking the recommended option) and let the user choose before creating Pages or frames:
+- **Outer canvas**:
+  - Create one Page and place its artboard on the mobile canvas group (e.g. `移动端`) with **`widthMode: "hug"` and `heightMode: "hug"`** (via `createArtboard` / `updateArtboard`, or toggling `自适应` on Width and Height in Studio). This disables Studio's native `DeviceFrame` chrome and lets the canvas expand freely without clipping at `1440×1024` or fixed caps.
+  - Set the Page root (`MobileStaticCanvas`) to `display: flex; flex-direction: column; align-items: flex-start; position: relative;` with generous outer canvas padding (e.g. `padding: 56px 96px 72px 84px`) so artboards and flow lines never touch canvas edges.
+- **Canvas sections (recommended vertical flow)**:
+  1. **Canvas header**: Concise title + subtitle describing scope, `375px` frame spec (`9:41` status bar + Home Indicator), and auto-hug canvas.
+  2. **Primary flow row(s)** (e.g. `01 首页与公告通知态`): Lay out default screen and in-place state variants (announcement states, carousel positions, floating hints/overlays) horizontally inside a Flex row (`column-gap: 84–100px+`).
+  3. **Detail, branch & exception row(s)** (e.g. `02 公告详情 · FAQ 入口与异常状态`): Place secondary screens, category entries, and error/toast states in a row below with generous vertical clearance (`padding-top: 120px+`, forming a `140–168px+` horizontal flow corridor below the tallest card above).
+  4. **Frameless local-component / module spec row** (e.g. `03 局部组件与特殊状态示意`): Showcase reusable or special-behavior modules **without** a phone outer frame — for example stacked announcement states, floating hint/toast specs, and **continuous unrolled horizontal carousel tracks** (actual card width + real gap + inner track width, not isolated screenshots). Align this section's width flush with the widest screen row above.
+- **Screen / state column (`Flex` vertical, `row-gap: 12px`)**:
+  1. **Screen header**: Flow index + screen title + concise state badge (e.g. `P-01 首页 · 默认态`, `默认态` / `分支` / `异常态`).
+  2. **`375px` drawn mobile frame (`PhoneOuterFrame`)**:
+     - `display: flex; flex-direction: column; position: relative; width: 375px; overflow: hidden;` (keep outer corners sharp or rounded strictly per user/design requirement).
+     - Draw the mobile chrome directly inside the frame: `9:41` status bar (`height: 44px`, signal/Wi-Fi/battery SVG) at top, app header/body/tab bar in middle, and bottom safe-area Home Indicator (`height: 26px`, centered `134×5px` pill) at bottom.
+     - **Rendering hygiene**: Paint one continuous vertical `linear-gradient` on `PhoneOuterFrame` across the header/status area (keeping child status bar/nav backgrounds transparent) to eliminate subpixel hairline seams when zoomed out. Use `border: none` plus `box-shadow: 0 0 0 1px rgba(15,23,42,0.09), ...` instead of a translucent CSS `border` so top gradient colors never bleed into the bottom `1px` edge.
+     - For carousels inside `375px` frames, clip the track at `375px` and position cards accurately so neighboring slides peek left/right according to the active slide state.
+  3. **Annotation card (`AnnotationCard`)**: Placed below the `375px` frame (`width: 375px`), summarizing entry trigger, visual/interaction rules, edge cases, and return anchors. Explanatory text on this canvas is intentionally visible and **exempt** from the "no explanatory text in business UI" rule.
 
-1. **Multi-state visual canvas (`375px` frames + annotations) — Recommended**:
-   - **What it is**: Lay out multiple `375px` (or `390px`) wide mobile frames side-by-side on a custom canvas alongside all state variants (empty, loading, error, modal/sheet open) and explanatory text annotations/cards, matching Figma / Pencil workflows.
-   - **Best for**: UI/product design, full-flow overview, and multi-state visual review.
-   - **Rules**: Follow the [Figma-style multi-state canvas recipe](#figma-style-multi-state-canvas-recipe) below, declare each `375px` frame as mobile in the plan (`width: 375`), and enforce strict mobile-only component isolation for every descendant inside each frame.
-2. **Standalone Mobile Page (`Phone` / `Tablet` preset)**:
-   - **What it is**: Create each screen as a separate Studio Page with a built-in `Phone` or `Tablet` preset, native `DeviceFrame` chrome, safe areas, and routes.
-   - **Best for**: Interactive Preview demos requiring native device framing and page-to-page navigation.
-   - **Rules**: Query `devicePresets` (`read` `collection:"devicePresets"`) and pass an explicit `Phone` or `Tablet` preset `name` to `createComponent`, `setPageViewport`, `createArtboard`, and `updateArtboard` (defaulting Phone to the first `Phone` entry, currently `iPhone 14 & 15 Pro Max`). Never omit `preset` and never pass `"mobile"`.
+## Flow connectors inside the canvas (SVG + HTML pills)
 
-## Figma-style multi-state canvas recipe
+All flow arrows live **inside the single wide canvas Page** — do **not** split an overview Page into separate artboards to call `createConnector` (native `createConnector` only connects separate `MixedArena` artboards and cannot anchor between internal elements inside one Page DOM).
 
-Use this layout structure when the user selects **Multi-state visual canvas (`375px` frames + annotations)**:
+1. **Reserve spacing first**:
+   - Horizontal column gutters: **`84–100px+`** (room for parallel vertical lanes spaced **`20–24px`** apart without touching frame edges).
+   - Vertical corridor between stacked rows: **`120–168px+`** (and leverage wide empty space below shorter columns for cross-column horizontal lanes).
+2. **Measure real pixel coordinates after spacing**:
+   - Apply spacing changes first, capture `get_screenshot({ fullContent: true })`, and measure exact clickable-element edges, frame edges, and row heights from the rendered canvas before writing path coordinates — never guess Y offsets.
+3. **Render a single non-interactive overlay (`FlowConnectorsOverlay`)**:
+   - Append a full-canvas `position: absolute; left: 0; top: 0; width: <W>px; height: <H>px; pointer-events: none; z-index: 20;` layer containing:
+     - **One `<svg viewBox="0 0 W H">`**:
+       - Rounded orthogonal paths (`Q` corner bends), distinct stroke colors per branch, dashed stroke for error/fallback paths (e.g. `stroke-dasharray="7 5"`).
+       - Background-colored halo stroke (`6–7px` matching canvas background) beneath crossing horizontal lines so intersections stay crisp and legible.
+       - Explicit `<polygon>` arrowheads (avoid `<marker>` ID scoping issues in Plasmic).
+       - Start anchor dots (`<circle>` white ring + colored inner dot) pinned directly to the clickable source element's edge.
+     - **Absolute-positioned HTML pill badges** (`white-space: nowrap`, rounded border, soft tint fill, subtle shadow) centered inside open gutter/corridor stretches via fixed-width centered flex wrappers (`position: absolute; left; top; width; height; display: flex; align-items: center; justify-content: center;`). Prefer HTML pills over SVG `<text>` for sharp CJK/Latin typography and direct editability.
+4. **Return flows**: For long-distance return jumps back to Home or an earlier screen, place a concise return-anchor note (`↩ 返回 [01 首页]`) inside the screen's `AnnotationCard` rather than drawing crossing lines back across unrelated frames.
 
-- **Outer canvas**: Use a `Custom` artboard with **`widthMode: "hug"` and `heightMode: "hug"`** (via `createArtboard` / `updateArtboard`, or toggling `自适应` on Width and Height in the artboard config popover) and a horizontal Flex root (`display: flex; flex-direction: row; align-items: flex-start; gap: 48px; padding: 48px; background: #F5F5F7`). The artboard automatically grows and shrinks to hug all `375px` frames and annotation cards without hardcoding canvas dimensions or clipping at a `1440×1024` box (or `4096px` fixed-width cap). Note: hug mode disables device-frame chrome and automatic screen-variant switching on that outer canvas artboard. Alternatively, place each `375px` screen as an independent artboard on a `MixedArena` freeform canvas (the outer arena expands automatically to fit all artboards) when you need native Studio connectors (`createConnector`) between screens.
-- **Screen / state column (`Flex` vertical, `gap: 16px`)**:
-  1. **Screen header**: Flow index + screen title + state badge (e.g. `01 首页 · 默认态`, `01 首页 · 空态`).
-  2. **`375px` mobile frame**: `width: 375px; min-height: 812px; background: #FFFFFF; border-radius: 24px; overflow: hidden;` (with an explicit `height` or `min-height` and inner bounded scroll container when needed). Every descendant inside this frame must strictly obey mobile library isolation.
-  3. **Annotation / text card**: Placed beside or below the `375px` frame (`width: 280px–375px`, card surface with subtle border/background) documenting interaction triggers, field rules, edge cases, and state transitions. Explanatory text on this canvas is intentionally visible and **exempt** from the "no explanatory text in business UI" rule.
-- **Flow connectors (native Studio connectors + structured patterns)**:
-  - **Between artboards in a custom canvas group (`MixedArena`)**: Use the native editor connector operations (`createConnector`, `updateConnector`, `deleteConnector`, inspected via `readCanvasFlow`) to connect source and target artboards (`sourceFrameUuid` → `targetFrameUuid`, optional `sourceElementUuid`) with concise action/condition labels (e.g. `点击「去结算」`, `校验失败`, `确认提交`). Native connectors automatically re-route when artboards are dragged or resized.
-  - **1-to-N branching & return flows**:
-    - For branching outcomes (e.g., submit → success / error / modal), create one native connector per branch with distinct condition labels, or stack branch state frames vertically/horizontally.
-    - For long-distance return jumps (e.g., returning to Home from a deep step), prefer a concise return-anchor badge (e.g. `↩ 返回 [01 首页]`) instead of crossing lines across unrelated frames.
-  - **Inside a single wide canvas Page**: When multiple `375px` frames live inside one Page DOM rather than separate artboards, draw horizontal/branching `<svg>` arrow connectors between screen columns with action-label pills.
-
-## Safe area and native device chrome
-
-- **No duplicate OS chrome**: Studio's `Phone` and `Tablet` presets automatically render `DeviceFrame` (`9:41` status bar, Dynamic Island/notch, Home Indicator, rounded corners). Do not draw a duplicate OS status bar (`9:41`, battery/signal icons, notch) inside the Page DOM.
-- **Top safe area (`statusBarHeight`)**: Reserve `59px` on Dynamic Island / modern Android portrait phones, `47px` on notch phones (`iPhone 13 & 14`), `20px` on home-button phones (`iPhone SE` / `iPhone 8`), and `24px` on tablets. Place app `NavBar`, titles, and back actions below `statusBarHeight`.
-- **Bottom & corner safe area**: Reserve `20–34px` bottom padding on fixed bottom bars (`TabBar` / `BottomNavigation`), sticky CTAs, and scrollable containers for the Home Indicator, and keep interactive controls at least `16px` clear horizontally.
-
-## Mobile structure and interaction patterns
+## Mobile structure and template discovery
 
 - **Page type**: Always use `pageType: "non-admin"` for mobile Pages.
 - **Template discovery**: Call `search_templates({ query, device: "mobile" })` and inspect matches with `read_template` before composing. Skip PC admin template `pDf4kvKBxRRLAHnjbGRwGu`.
-- **Layout & density**:
-  - Single-column vertical flow; avoid multi-column desktop grids and horizontal data tables.
-  - Use mobile navigation (`NavBar` top bar, `TabBar` / `BottomNavigation` bottom tabs, `Drawer` / `ActionSheet` / `Popup` overlays).
-  - Minimum touch target size `44×44px` for interactive controls; `12–16px` horizontal page padding; full-width or balanced bottom-pinned primary CTAs.
-  - Scrolling belongs to a bounded content container via the shared `Scrollbar` contract rather than stretching artboard height.
+- **Mobile design cues**:
+  - Single-column vertical flow inside each `375px` frame; avoid desktop multi-column grids and horizontal data tables.
+  - Minimum `44×44px` touch targets for primary interactive controls; `12–20px` horizontal page padding; consistent bottom tab bar / CTA spacing.
+  - Match assets, icons, typography, and micro-details 1:1 with any provided visual source or prototype.
 
 ## Mobile verification scope
 
-- **Multi-state visual canvas (`375px` frames + annotations)**:
-  - **Run**: `verify_selection.py` (enforces strict mobile library isolation inside `375px` frames), `verify_structure.py` (enforces saved-model `check_device_library_isolation` and PascalCase naming), and full-canvas screenshot visual inspection.
-  - **Skip**: `runtimeCases`, Preview interaction state-machine rounds (since all states are statically laid out as separate `375px` frames), `scale.md`, `verify_forms.py`, `verify_descriptions.py`, `verify_overlays.py`, `verify_shell_height.py`, and `pDf4kvKBxRRLAHnjbGRwGu`.
-- **Standalone Mobile Page (`Phone` / `Tablet` preset)**:
-  - **Run**: `verify_selection.py` (enforces `device`, `devicePreset`, `non-admin`, and strict mobile library isolation), `verify_structure.py`, `collect-only`, `verify_review.py`, target-viewport Preview inspection, and save/reopen `compare_models.py`.
-  - **Skip**: PC-admin-only `scale.md`, `verify_forms.py`, `verify_descriptions.py`, `verify_overlays.py`, `verify_shell_height.py`, and `pDf4kvKBxRRLAHnjbGRwGu`. Report coverage limits explicitly.
+- **Run**:
+  - Dependency check confirming `material-ui` (or another installed mobile UI library) is present in `importedProjects` and fitting widgets use registered components
+  - `verify_selection.py` (enforces `non-admin` and strict PC vs mobile library isolation inside `375px` frames)
+  - `verify_structure.py` (enforces saved-model `check_device_library_isolation` — rejecting any PC library component inside `375px` frames — and PascalCase internal node naming)
+  - `validate` + `save`
+  - Full-canvas `get_screenshot({ fullContent: true })` visual inspection confirming: hug canvas sizing, outer padding, zero clipping/overlap, crisp `FlowConnectorsOverlay` anchor alignment and readable pill labels, frameless local-component specs, and visual parity.
+- **Skip**: `runtimeCases`, Preview state-machine rounds, `scale.md`, `verify_forms.py`, `verify_descriptions.py`, `verify_overlays.py`, `verify_shell_height.py`, and `pDf4kvKBxRRLAHnjbGRwGu`. Report these scope exclusions explicitly.

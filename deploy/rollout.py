@@ -75,7 +75,12 @@ class Deployment:
         self.compose("exec", "-T", "edge", "nginx", "-t")
         self.compose("exec", "-T", "edge", "nginx", "-s", "reload")
 
-    def deploy(self):
+    def verify_local_images(self):
+        tag = self.env["IMAGE_TAG"]
+        for service in ("server", "web", "preview"):
+            self.run("docker", "image", "inspect", f"ghcr.io/shiguang-lab/plasmic-{service}:{tag}")
+
+    def deploy(self, skip_pull=False):
         path = self.directory / "edge/default.conf"
         previous = path.read_text()
         env_file = self.directory / ".env"
@@ -86,7 +91,10 @@ class Deployment:
         services = ["server" + suffix, "preview" + suffix, "web" + suffix]
         if not self.healthy("edge"):
             raise RuntimeError("install and verify the stable edge before using rolling upgrades")
-        self.compose("pull", *services, "ai-worker")
+        if skip_pull:
+            self.verify_local_images()
+        else:
+            self.compose("pull", *services, "ai-worker")
         # Startup automatically runs migrations. Refuse schema changes before
         # starting a standby against the live database; those require maintenance.
         migrations = self.compose("run", "--rm", "--no-deps", services[0],
@@ -128,16 +136,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag", nargs="?")
     parser.add_argument("--init", action="store_true", help="initialize the edge once, before first startup")
+    parser.add_argument(
+        "--skip-pull",
+        action="store_true",
+        help="use images already loaded locally (for example via pull-oci.py) after verifying they exist",
+    )
     args = parser.parse_args()
     if bool(args.tag) == args.init:
         parser.error("provide either a numeric release tag or --init")
+    if args.init and args.skip_pull:
+        parser.error("--skip-pull cannot be used with --init")
     directory = Path(__file__).resolve().parent
     with (directory / ".rollout.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if args.init:
             initialize_edge(directory)
         else:
-            Deployment(directory, args.tag).deploy()
+            Deployment(directory, args.tag).deploy(skip_pull=args.skip_pull)
 
 
 if __name__ == "__main__":

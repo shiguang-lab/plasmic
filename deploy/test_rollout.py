@@ -14,6 +14,12 @@ class FakeDeployment(rollout.Deployment):
         self.calls = []
         self.fail = fail
 
+    def run(self, *args):
+        self.calls.append(args)
+        if self.fail == "missing-image" and args[:3] == ("docker", "image", "inspect"):
+            raise RuntimeError("image not found locally")
+        return ""
+
     def healthy(self, service):
         return True
 
@@ -108,6 +114,24 @@ class RolloutTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             deployment.deploy()
         self.assertEqual(deployment.calls, [])
+
+    def test_skip_pull_verifies_local_images_and_skips_registry_pull(self):
+        deployment = FakeDeployment(self.directory)
+        deployment.deploy(skip_pull=True)
+        self.assertFalse(any(c[0] == "pull" for c in deployment.calls))
+        for service in ("server", "web", "preview"):
+            self.assertIn(
+                ("docker", "image", "inspect", f"ghcr.io/shiguang-lab/plasmic-{service}:0.6.5"),
+                deployment.calls,
+            )
+        self.assertEqual(rollout.active_web(self.edge.read_text()), "web-next")
+
+    def test_skip_pull_fails_before_touching_services_when_image_missing(self):
+        deployment = FakeDeployment(self.directory, "missing-image")
+        with self.assertRaisesRegex(RuntimeError, "image not found"):
+            deployment.deploy(skip_pull=True)
+        self.assertFalse(any(c[0] in ("run", "up", "switch", "stop") for c in deployment.calls))
+        self.assertEqual(self.edge.read_text(), self.original)
 
     def test_initialization_never_overwrites_active_slot(self):
         template = self.edge.with_name("default.conf.template")

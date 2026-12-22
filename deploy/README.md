@@ -124,6 +124,35 @@ copy the current deployment files, then run on the NAS:
 python3 rollout.py 0.6.5
 ```
 
+### Standard release and slow-network NAS runbook
+
+1. **Check CI / release workflows** with an explicit repository flag when `gh` has no default repo:
+   ```sh
+   gh run list --repo shiguang-lab/plasmic --limit 5
+   ```
+   If `desktop / arm-installer` is cancelled solely because hosted macOS ARM runners have temporary capacity limits (`The job was not acquired by Runner of type hosted`), rerun only the failed job without modifying code:
+   ```sh
+   gh run rerun <run-id> --failed --repo shiguang-lab/plasmic
+   ```
+2. **Back up before upgrading** on the NAS deployment directory:
+   ```sh
+   mkdir -p backups/pre-<version>
+   docker compose exec -T db pg_dump -U wab -Fc wab > backups/pre-<version>/wab.dump
+   cp -a .env backups/pre-<version>/env.bak
+   cp -a edge/default.conf backups/pre-<version>/edge-default.conf.bak
+   ```
+3. **Pull large images reliably and deploy without re-pulling**: `plasmic-server` layers can exceed 500 MB compressed, where single-connection `docker pull` frequently stalls and restarts from zero on relay links. Use `pull-oci.py` (`flock`-guarded, IPv4 `curl -4` concurrent 16 MB Range chunks, automatic signed-URL refresh, SHA-256 verification, direct `docker load`), then run `rollout.py --skip-pull`:
+   ```sh
+   python3 pull-oci.py --tag <version>
+   python3 rollout.py --skip-pull <version>
+   ```
+   Re-running `pull-oci.py` safely resumes from cached verified layers and completed chunks.
+4. **Verify all three public origins** after rollout:
+   - Studio healthcheck: `https://<studio-origin>/healthcheck` → `200`
+   - Studio API: `https://<studio-origin>/api/v1/app-ctx` → `200`
+   - Canvas host: `https://<canvas-origin>/static/host.html` → `200`
+   - Preview healthcheck: `https://<preview-origin>/api/healthcheck` → `200`
+
 The script serializes upgrades, rejects pending database migrations before
 starting a standby, verifies Studio API/Canvas/Preview, restores the old edge
 configuration if candidate checks fail, and records the successful IMAGE_TAG in

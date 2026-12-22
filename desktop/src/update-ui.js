@@ -82,18 +82,31 @@
     #plasmic-desktop-update .update-tooltip::before { content: ""; position: absolute; top: -4px; left: var(--update-tooltip-arrow-x); width: 8px; height: 8px; background: inherit; transform: translateX(-50%) rotate(45deg); }
     #plasmic-desktop-update[data-tooltip-side=above] .update-tooltip::before { top: auto; bottom: -4px; }
     @keyframes plasmic-update-spin { to { transform: rotate(360deg); } }
-    #plasmic-desktop-update-toast { position: fixed; right: 20px; bottom: 20px; z-index: 2147483640; box-sizing: border-box; display: flex; align-items: center; gap: 8px; max-width: min(460px, calc(100vw - 32px)); min-height: 44px; max-height: 60px; padding: 8px 10px 8px 12px; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); border-radius: 12px; background: var(--ui-surface, #1f1f23); color: var(--ui-text, #f4f4f5); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24); overflow: hidden; font: 12px/1.4 -apple-system, BlinkMacSystemFont, sans-serif; -webkit-app-region: no-drag; }
+    #plasmic-desktop-update-toast { position: fixed; right: 20px; bottom: 20px; z-index: 2147483640; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; width: min(372px, calc(100vw - 32px)); padding: 14px; border: 1px solid var(--ui-border, color-mix(in srgb, currentColor 14%, transparent)); border-radius: 12px; background: var(--ui-elevated, var(--ui-surface, #1f1f23)); color: var(--ui-text, #f4f4f5); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.08); font: 13px/1.45 -apple-system, BlinkMacSystemFont, sans-serif; -webkit-app-region: no-drag; }
     #plasmic-desktop-update-toast[hidden] { display: none; }
-    #plasmic-desktop-update-toast .toast-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 16px; height: 16px; color: #0285ff; }
+    #plasmic-desktop-update-toast .toast-body { display: flex; align-items: flex-start; gap: 10px; }
+    #plasmic-desktop-update-toast .toast-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 16px; height: 19px; color: #0285ff; }
     #plasmic-desktop-update-toast svg { width: 16px; height: 16px; }
-    #plasmic-desktop-update-toast .toast-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-    #plasmic-desktop-update-toast .toast-secondary { flex-shrink: 0; height: 26px; padding: 0 8px; border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; font: 500 12px/24px -apple-system, BlinkMacSystemFont, sans-serif; white-space: nowrap; }
-    #plasmic-desktop-update-toast .toast-secondary:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
-    #plasmic-desktop-update-toast .toast-secondary[aria-pressed="true"] { border-color: #0285ff; color: #0285ff; background: color-mix(in srgb, #0285ff 12%, transparent); }
-    #plasmic-desktop-update-toast .toast-action { flex-shrink: 0; height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: #0285ff; color: #ffffff; cursor: pointer; font: 500 12px/26px -apple-system, BlinkMacSystemFont, sans-serif; white-space: nowrap; }
-    #plasmic-desktop-update-toast .toast-action:disabled { opacity: 0.6; cursor: default; }
-    #plasmic-desktop-update-toast .toast-dismiss { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; opacity: 0.65; cursor: pointer; font-size: 14px; line-height: 1; }
+    #plasmic-desktop-update-toast .toast-text { flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: break-word; text-wrap: pretty; cursor: pointer; }
+    #plasmic-desktop-update-toast .toast-dismiss { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin: -2px -4px 0 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; opacity: 0.55; cursor: pointer; transition: opacity 120ms, background-color 120ms; }
+    #plasmic-desktop-update-toast .toast-dismiss svg { width: 14px; height: 14px; }
+    #plasmic-desktop-update-toast .toast-dismiss[hidden] { display: none; }
     #plasmic-desktop-update-toast .toast-dismiss:hover { opacity: 1; background: color-mix(in srgb, currentColor 10%, transparent); }
+    #plasmic-desktop-update-toast .toast-progress { height: 3px; border-radius: 999px; background: color-mix(in srgb, currentColor 12%, transparent); overflow: hidden; }
+    #plasmic-desktop-update-toast .toast-progress[hidden] { display: none; }
+    #plasmic-desktop-update-toast .toast-progress-bar { height: 100%; width: 0; border-radius: inherit; background: #0285ff; transition: width 180ms ease; }
+    #plasmic-desktop-update-toast .toast-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+    #plasmic-desktop-update-toast .toast-actions[hidden] { display: none; }
+    #plasmic-desktop-update-toast .toast-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex-shrink: 0; height: 28px; padding: 0 11px; border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 7px; background: transparent; color: inherit; cursor: pointer; font: 500 12px/1 -apple-system, BlinkMacSystemFont, sans-serif; white-space: nowrap; transition: background-color 120ms, border-color 120ms, color 120ms; }
+    #plasmic-desktop-update-toast .toast-secondary[hidden] { display: none; }
+    #plasmic-desktop-update-toast .toast-secondary:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+    #plasmic-desktop-update-toast .toast-secondary[aria-pressed="true"] { border-color: color-mix(in srgb, #0285ff 70%, transparent); color: color-mix(in srgb, #0285ff 82%, currentColor); background: color-mix(in srgb, #0285ff 12%, transparent); }
+    #plasmic-desktop-update-toast .toast-secondary[aria-pressed="true"]::before { content: ""; width: 4px; height: 8px; margin-top: -2px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); }
+    #plasmic-desktop-update-toast .toast-action { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; height: 28px; padding: 0 12px; border: 0; border-radius: 7px; background: #0285ff; color: #ffffff; cursor: pointer; font: 500 12px/1 -apple-system, BlinkMacSystemFont, sans-serif; white-space: nowrap; transition: background-color 120ms; }
+    #plasmic-desktop-update-toast .toast-action[hidden] { display: none; }
+    #plasmic-desktop-update-toast .toast-action:hover:not(:disabled) { background: #1a91ff; }
+    #plasmic-desktop-update-toast .toast-action:disabled { opacity: 0.6; cursor: default; }
+    #plasmic-desktop-update-toast :is(.toast-dismiss,.toast-secondary,.toast-action):focus-visible { outline: 2px solid #0285ff; outline-offset: 2px; }
     @media (prefers-reduced-motion: reduce) { #plasmic-desktop-update *, #plasmic-desktop-update-toast * { transition: none !important; animation: none !important; } }
   `;
   document.head.append(style);
@@ -154,22 +167,35 @@
   toast.setAttribute("role", "status");
   toast.setAttribute("aria-live", "polite");
   toast.hidden = true;
+  const toastBody = document.createElement("div");
+  toastBody.className = "toast-body";
   const toastIcon = document.createElement("span");
   toastIcon.className = "toast-icon";
   toastIcon.setAttribute("aria-hidden", "true");
   const toastText = document.createElement("span");
   toastText.className = "toast-text";
+  const toastDismiss = document.createElement("button");
+  toastDismiss.className = "toast-dismiss";
+  toastDismiss.type = "button";
+  toastDismiss.innerHTML = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>`;
+  toastBody.append(toastIcon, toastText, toastDismiss);
+  const toastProgress = document.createElement("div");
+  toastProgress.className = "toast-progress";
+  toastProgress.setAttribute("aria-hidden", "true");
+  toastProgress.hidden = true;
+  const toastProgressBar = document.createElement("div");
+  toastProgressBar.className = "toast-progress-bar";
+  toastProgress.append(toastProgressBar);
+  const toastActions = document.createElement("div");
+  toastActions.className = "toast-actions";
   const toastSecondary = document.createElement("button");
   toastSecondary.className = "toast-secondary";
   toastSecondary.type = "button";
   const toastAction = document.createElement("button");
   toastAction.className = "toast-action";
   toastAction.type = "button";
-  const toastDismiss = document.createElement("button");
-  toastDismiss.className = "toast-dismiss";
-  toastDismiss.type = "button";
-  toastDismiss.textContent = "×";
-  toast.append(toastIcon, toastText, toastSecondary, toastAction, toastDismiss);
+  toastActions.append(toastSecondary, toastAction);
+  toast.append(toastBody, toastProgress, toastActions);
   const dismissToast = () => {
     if (latestStatus) {
       dismissedStage = `${latestStatus.version || ""}:${latestStatus.phase === "downloaded" ? "downloaded" : "progress"}`;
@@ -195,7 +221,7 @@
     void runCommand(latestStatus?.phase === "downloaded" ? "install" : "open");
   };
   toastDismiss.onclick = dismissToast;
-  const syncToast = (status, description, iconMarkup) => {
+  const syncToast = (status, description, iconMarkup, progress) => {
     if (!isMain) {
       return;
     }
@@ -218,11 +244,13 @@
     toast.hidden = false;
     toastIcon.innerHTML = iconMarkup;
     toastText.textContent = description;
-    toastText.title = description;
+    toastProgress.hidden = phase !== "downloading";
+    toastProgressBar.style.width = `${progress}%`;
     toastDismiss.setAttribute("aria-label", t("Close"));
     toastDismiss.hidden = phase === "installing";
     const isDownloading = phase === "available" || phase === "downloading";
     const armed = isDownloading && !!version && autoRestartVersion === version;
+    toastActions.hidden = phase === "installing";
     toastSecondary.hidden = phase === "installing";
     toastSecondary.setAttribute("aria-pressed", String(armed));
     toastSecondary.textContent = phase === "downloaded"
@@ -271,7 +299,7 @@
       ? `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path class="update-spinner" style="transform-origin:8px 8px" d="M8 2a6 6 0 1 1-6 6"/></svg>`
       : `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="download"><path d="M8 2v8m-3-3 3 3 3-3M3 11v3h10v-3"/></svg>`;
     icon.innerHTML = iconMarkup;
-    syncToast(status, description, iconMarkup);
+    syncToast(status, description, iconMarkup, progress);
   };
   async function runCommand(action) {
     if (!isMain) {
