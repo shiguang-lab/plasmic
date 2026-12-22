@@ -14,7 +14,7 @@ import { createAgentCursor } from "@/wab/client/copilot/agent-cursor";
 import { useI18n } from "@/wab/client/i18n";
 import { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import { ViewCtx } from "@/wab/client/studio-ctx/view-ctx";
-import { getArenaFrames, getFrameHeight } from "@/wab/shared/Arenas";
+import { getArenaFrames, getFrameHeight, getFrameWidth } from "@/wab/shared/Arenas";
 import { componentToDeepReferenced, flattenComponent } from "@/wab/shared/cached-selectors";
 import { ensure } from "@/wab/shared/common";
 import { Box } from "@/wab/shared/geom";
@@ -73,6 +73,7 @@ function measureRegion(
   tpls: Map<string, TplNode>,
   target: ActivityTarget,
 ): RegionLayout[] {
+  const width = getFrameWidth(frame);
   const height = getFrameHeight(frame);
   const root = frame.container.component.tplTree;
   if (!target.elementUuid) {
@@ -80,7 +81,7 @@ function measureRegion(
       drawnUuid: root.uuid,
       drawnKey: root.uuid,
       ancestorKeys: [],
-      bounds: { left: 0, top: 0, width: frame.width, height },
+      bounds: { left: 0, top: 0, width, height },
     }];
   }
   let tpl: TplNode | null | undefined =
@@ -104,7 +105,7 @@ function measureRegion(
         drawnUuid: tpl.uuid,
         drawnKey: tpl === root ? root.uuid : fullKey,
         ancestorKeys,
-        bounds: activityBounds(doms, frame.width, height),
+        bounds: activityBounds(doms, width, height),
       });
     }
     if (layouts.length) { return layouts; }
@@ -159,7 +160,7 @@ const ActivityRegion = function ActivityRegion({
       aria-hidden="true"
       style={{
         ...bounds,
-        ...(bounds.left === 0 && bounds.top === 0 && bounds.width === viewCtx.arenaFrame().width && bounds.height === getFrameHeight(viewCtx.arenaFrame())
+        ...(bounds.left === 0 && bounds.top === 0 && bounds.width === getFrameWidth(viewCtx.arenaFrame()) && bounds.height === getFrameHeight(viewCtx.arenaFrame())
           ? { borderRadius: "var(--device-screen-radius, 3px)" } : {}),
         "--scan-stroke-width": `${1 / zoom}px`,
         "--scan-completion-duration": `${SCAN_COMPLETION_MS}ms`,

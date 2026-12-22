@@ -14,7 +14,7 @@ import { ViewRegistryEntry } from "@/wab/client/studio-ctx/studio-view-registry"
 import { ViewCtx } from "@/wab/client/studio-ctx/view-ctx";
 import { useViewVariants } from "@/wab/client/studio-ctx/variant-state";
 import { useCanvasZoom, subscribeViewport } from "@/wab/client/studio-ctx/viewport-state";
-import { getFrameHeight } from "@/wab/shared/Arenas";
+import { getFrameHeight, getFrameWidth } from "@/wab/shared/Arenas";
 import { isCodeComponent, isPageComponent } from "@/wab/shared/core/components";
 import { collectPageNavigations, PageNavigation } from "@/wab/shared/core/page-navigation";
 import { Box, Rect } from "@/wab/shared/geom";
@@ -47,7 +47,7 @@ function frameBounds(studio: StudioCtx, target: FrameTarget, includeShell = fals
       return studio.viewportCtx.clientToScaler(Box.fromRect(box)).rect();
     }
   }
-  return { left: target.frame.left ?? 0, top: target.frame.top ?? 0, width: target.frame.width, height: getFrameHeight(target.frame) };
+  return { left: target.frame.left ?? 0, top: target.frame.top ?? 0, width: getFrameWidth(target.frame), height: getFrameHeight(target.frame) };
 }
 
 function frameHeaderBounds(studio: StudioCtx, target: FrameTarget): Rect[] {
@@ -143,7 +143,7 @@ function NavigationFrame({ view, frames, selected, onSelect }: { view: ViewCtx; 
     field(view.site, "components");
     const pages = view.site.components.filter(isPageComponent);
     pages.forEach((page) => { field(page, "name", "pageMeta"); if (page.pageMeta) { field(page.pageMeta, "path"); } });
-    frames.forEach(({ frame }) => { field(frame, "left", "top", "width", "height", "container"); field(frame.container, "component"); });
+    frames.forEach(({ frame }) => { field(frame, "left", "top", "width", "height", "widthMode", "heightMode", "container"); field(frame.container, "component"); });
     collectPageNavigations(view.arenaFrame().container.component, pages, (tpl) => view.effectiveCurrentVariantSetting(tpl).variantSettings, field);
   }, [view, frames, variants, renderCount]);
   const selectLinks = React.useCallback(() => collectPageNavigations(view.arenaFrame().container.component, view.site.components.filter(isPageComponent), (tpl) => view.effectiveCurrentVariantSetting(tpl).variantSettings), [view]);
@@ -182,7 +182,7 @@ function NavigationFrame({ view, frames, selected, onSelect }: { view: ViewCtx; 
       const next = links.flatMap((link): MeasuredLink[] => {
         const source = measureSource(view, link, ownRect);
         const targets = rects.filter((item) => item.target.frame.container.component === link.target && item.target.frame !== frame);
-        targets.sort((a, b) => Math.abs(a.target.frame.width - frame.width) - Math.abs(b.target.frame.width - frame.width) || Math.hypot(a.rect.left - ownRect.left, a.rect.top - ownRect.top) - Math.hypot(b.rect.left - ownRect.left, b.rect.top - ownRect.top));
+        targets.sort((a, b) => Math.abs(getFrameWidth(a.target.frame) - getFrameWidth(frame)) - Math.abs(getFrameWidth(b.target.frame) - getFrameWidth(frame)) || Math.hypot(a.rect.left - ownRect.left, a.rect.top - ownRect.top) - Math.hypot(b.rect.left - ownRect.left, b.rect.top - ownRect.top));
         const destination = targets[0];
         if (!source || !destination) { return []; }
         return [{ link, source, target: destination.target, targetRect: destination.outer }];

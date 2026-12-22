@@ -1145,7 +1145,9 @@
           "name": "",
           "top": null,
           "left": null,
-          "__type": "ArenaFrame"
+          "__type": "ArenaFrame",
+          "widthMode": null,
+          "heightMode": null
         },
         "sCGcEga-ZVI2": {
           "frame": { "__ref": "wA0hFv2kr7x5" },
@@ -1193,7 +1195,9 @@
           "name": "",
           "top": null,
           "left": null,
-          "__type": "ArenaFrame"
+          "__type": "ArenaFrame",
+          "widthMode": null,
+          "heightMode": null
         },
         "TvybpW9EIsul": {
           "frame": { "__ref": "B9l1VNin49JY" },
@@ -4990,7 +4994,7 @@
         }
       },
       "deps": [],
-      "version": "259-add-arena-metadata"
+      "version": "260-add-arena-frame-size-modes"
     }
   ]
 ]

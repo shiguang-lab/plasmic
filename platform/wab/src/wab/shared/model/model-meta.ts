@@ -232,7 +232,7 @@ export class MetaRuntime extends BaseRuntime {
       fields
         .filter(
           (f) =>
-            f.annotations.includes("Transient") || f.type.type === "Optional",
+            f.annotations.includes("Transient") || isOptionalFieldType(f.type),
         )
         .map((f) => f.name),
     );
@@ -270,6 +270,16 @@ export function isWeakRefField(f: Field) {
 // We always exclude __type and uid from x; __type comes from unbundling
 // the json objects, and uid from cloning existing instances.
 const excludeKeys = ["__type", "uid"];
+
+function isOptionalFieldType(type: { type: string; params?: readonly any[] }): boolean {
+  return (
+    type.type === "Optional" ||
+    (type.type === "Or" &&
+      Array.isArray(type.params) &&
+      type.params.length > 0 &&
+      type.params.every((param) => isOptionalFieldType(param)))
+  );
+}
 
 export function checkEqKeys(
   x: any,

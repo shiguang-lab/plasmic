@@ -1415,6 +1415,9 @@ export class StudioCtx extends WithDbCtx {
     frame[dim] = amount;
 
     if (dim === "width") {
+      if (frame.widthMode === "hug") {
+        frame.widthMode = "fixed";
+      }
       if (isComponentArena(this.currentArena) && !this.focusedMode) {
         ensureActivatedScreenVariantsForComponentArenaFrame(
           this.site,
@@ -1425,6 +1428,9 @@ export class StudioCtx extends WithDbCtx {
         ensureActivatedScreenVariantsForFrameByWidth(this.site, frame);
       }
     } else {
+      if (frame.heightMode === "hug") {
+        frame.heightMode = "fixed";
+      }
       if (isHeightAutoDerived(frame)) {
         updateAutoDerivedFrameHeight(frame, amount);
       }

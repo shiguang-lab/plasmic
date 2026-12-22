@@ -70,6 +70,24 @@ body {
   height: auto;
 }
 
+.__wab_root.__wab_root--hug-width {
+  width: max-content;
+}
+
+.__wab_root.__wab_root--hug-width:not(.__wab_root--page-stretch) {
+  align-items: flex-start;
+}
+
+.__wab_root.__wab_root--hug-height {
+  height: auto;
+  min-height: 0;
+
+  [data-wab-hug-height-root] {
+    height: auto !important;
+    min-height: 0 !important;
+  }
+}
+
 .__wab_root.__wab_root--full-height {
   [data-wab-full-expand] {
     height: auto !important;

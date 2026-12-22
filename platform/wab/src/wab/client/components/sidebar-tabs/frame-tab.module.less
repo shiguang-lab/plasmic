@@ -2,9 +2,59 @@
 
 .root {
   .productPalette();
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   width: 296px;
   color: var(--ant-color-text);
   & :global(.labeled-item__label) {
     color: var(--ant-color-text);
+  }
+  & :global(.panel-row + .panel-row) {
+    margin-top: 0;
+  }
+}
+
+.sizeControl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.sizeInput {
+  flex: 1;
+  min-width: 0;
+}
+
+.modeToggle {
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: var(--ant-color-fill-tertiary);
+  color: var(--ant-color-text-secondary);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+
+  &:hover {
+    color: var(--ant-color-text);
+    background: var(--ant-color-fill-secondary);
+  }
+}
+
+.modeToggleActive {
+  color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+  border-color: var(--ant-color-primary-border);
+
+  &:hover {
+    color: var(--ant-color-primary-hover);
+    background: var(--ant-color-primary-bg-hover);
   }
 }

@@ -18,7 +18,10 @@ import { DEVFLAGS } from "@/wab/shared/devflags";
 import { InstUtil } from "@/wab/shared/model/InstUtil";
 import * as classesModule from "@/wab/shared/model/classes";
 import { meta } from "@/wab/shared/model/classes-metas";
-import { supportsArenaMetadata } from "@/wab/shared/model/bundle-schema";
+import {
+  supportsArenaFrameSizeModes,
+  supportsArenaMetadata,
+} from "@/wab/shared/model/bundle-schema";
 import {
   Field,
   MetaRuntime,
@@ -272,7 +275,7 @@ export function checkRefsInBundle(
   });
 }
 
-// The 258 wire format has no field for the metadata of a new arena.
+// Older wire formats do not include Arena.metadata or ArenaFrame size modes.
 function arenaForBundleVersion(record: BundledInst, version: string) {
   if (
     record.__type === "Arena" &&
@@ -280,6 +283,17 @@ function arenaForBundleVersion(record: BundledInst, version: string) {
     !supportsArenaMetadata(version)
   ) {
     delete record.metadata;
+  }
+  if (
+    record.__type === "ArenaFrame" &&
+    !supportsArenaFrameSizeModes(version)
+  ) {
+    if (record.widthMode == null || record.widthMode === "fixed") {
+      delete record.widthMode;
+    }
+    if (record.heightMode == null || record.heightMode === "fixed") {
+      delete record.heightMode;
+    }
   }
   return record;
 }

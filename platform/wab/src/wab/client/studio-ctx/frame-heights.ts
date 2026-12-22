@@ -166,10 +166,11 @@ export class FrameHeights {
       const field = models.field(model, key); fields.add(field); return field.getState();
     };
     const authoredHeight = read(frame, "height"), viewMode = read(frame, "viewMode");
+    const heightMode = read(frame, "heightMode");
     const container = models.resolve(read(frame, "container"));
     const component = models.resolve(read(container, "component"));
     const type = read(component, "type");
-    return type === "page" || (type === "plain" && viewMode === "stretch")
+    return heightMode === "hug" || type === "page" || (type === "plain" && viewMode === "stretch")
       ? ensureAutoDerivedFrameHeight(frame, authoredHeight) : authoredHeight;
   }
 

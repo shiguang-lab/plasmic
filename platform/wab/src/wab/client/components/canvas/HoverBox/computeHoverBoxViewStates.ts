@@ -23,6 +23,8 @@ import { isTokenRef } from "@/wab/commons/StyleToken";
 import {
   FrameViewMode,
   getFrameHeight,
+  getFrameWidth,
+  isFrameSizeHug,
   isHeightAutoDerived,
 } from "@/wab/shared/Arenas";
 import { ReadonlyIRuleSetHelpersX } from "@/wab/shared/RuleSetHelpers";
@@ -195,7 +197,7 @@ export function computeHoverBoxViewState(vc: ViewCtx, target: HoverBoxTarget, tr
       display: "unset",
       displayProps: {
         position: "absolute",
-        width: target.width,
+        width: getFrameWidth(target),
         height: getFrameHeight(target),
         top: scalerRect.top,
         left: scalerRect.left,
@@ -203,12 +205,12 @@ export function computeHoverBoxViewState(vc: ViewCtx, target: HoverBoxTarget, tr
         visibleBox: {
           top: scalerRect.top,
           left: scalerRect.left,
-          width: target.width,
+          width: getFrameWidth(target),
           height: getFrameHeight(target),
         },
         clippedSides: { ...NO_CLIPPED_SIDES },
         targetUid: target.uid,
-        deviceFrame: isPageComponent(component) && !vc.isFullContentView()
+        deviceFrame: isPageComponent(component) && !isFrameSizeHug(target) && !vc.isFullContentView()
           ? getDeviceFrame(target.width, target.height)
           : undefined,
         tagName: studioCtx.tplMgr().describeArenaFrame(target),

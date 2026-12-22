@@ -257,3 +257,4 @@ platform/wab/src/wab/server/bundle-migrations/256-add-custom-function-is-mutatio
 platform/wab/src/wab/server/bundle-migrations/257-add-code-component-subtree-prefetching-config.ts
 platform/wab/src/wab/server/bundle-migrations/258-add-page-href-encode.ts
 platform/wab/src/wab/server/bundle-migrations/259-add-arena-metadata.ts
+platform/wab/src/wab/server/bundle-migrations/260-add-arena-frame-size-modes.ts

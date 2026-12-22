@@ -2,6 +2,7 @@ import { useViewEntryForFrame, useViewReady } from "@/wab/client/studio-ctx/aren
 import { useActiveContentEditor, useContentEditor } from "@/wab/client/studio-ctx/canvas-content-editor";
 import { useShallow } from "zustand/react/shallow";
 import { useFrameHeight } from "@/wab/client/studio-ctx/frame-heights";
+import { useFrameWidth } from "@/wab/client/studio-ctx/frame-width";
 import { useStudioSelection } from "@/wab/client/studio-ctx/selection-state";
 import { useStudioOverlayState } from "@/wab/client/studio-ctx/studio-overlay-state";
 import { CanvasFrameHash } from "@/wab/client/components/canvas/canvas-frame-hash-observer";
@@ -29,7 +30,7 @@ import { bindShortcutHandlers } from "@/wab/client/shortcuts/shortcut-handler";
 import { STUDIO_SHORTCUTS } from "@/wab/client/shortcuts/studio/studio-shortcuts";
 import { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import { AsyncGeneratorReturnType } from "@/wab/commons/types";
-import { AnyArena, getArenaName, holdFrameAtViewportHeight } from "@/wab/shared/Arenas";
+import { AnyArena, getArenaName, holdFrameAtViewportHeight, isFrameSizeHug } from "@/wab/shared/Arenas";
 import {
   cx,
   ensure,
@@ -79,15 +80,16 @@ export const CanvasFrame = React.memo(function CanvasFrame({
 }: CanvasFrameProps) {
   const { t: studioUiT } = useI18n();
   const frameHeight = useFrameHeight(studioCtx, arenaFrame);
+  const frameWidth = useFrameWidth(studioCtx, arenaFrame);
   const modelFields = React.useCallback<CanvasViewFieldRecipe>((field) => {
-    field(arenaFrame, "width", "height", "left", "top", "container");
+    field(arenaFrame, "width", "height", "widthMode", "heightMode", "left", "top", "container");
     field(arenaFrame.container, "component");
     field(arenaFrame.container.component, "type");
     if ("name" in arena) { field(arena, "name"); }
     else { field(arena.component, "name"); }
   }, [arena, arenaFrame]);
   const selectFramePresentation = React.useCallback(() => ({
-    deviceFrame: isPageComponent(arenaFrame.container.component)
+    deviceFrame: isPageComponent(arenaFrame.container.component) && !isFrameSizeHug(arenaFrame)
       ? getDeviceFrame(arenaFrame.width, arenaFrame.height)
       : undefined,
   }), [arenaFrame]);
@@ -634,11 +636,11 @@ export const CanvasFrame = React.memo(function CanvasFrame({
                   arenaFrame.top,
                   () => "Expected arenaFrame.top to exist",
                 ),
-                width: contentSize?.width ?? arenaFrame.width,
+                width: contentSize?.width ?? frameWidth,
                 height: contentSize?.height ?? frameHeight,
               }
             : {
-                width: contentSize?.width ?? arenaFrame.width,
+                width: contentSize?.width ?? frameWidth,
                 height: contentSize?.height ?? frameHeight,
               }),
           boxShadow: isContentEditing ? "none" : undefined,

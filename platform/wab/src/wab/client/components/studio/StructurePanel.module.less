@@ -318,8 +318,12 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 0 12px;
-  min-width: var(--outline-tree-min-width);
+  margin: 0 8px;
+  width: calc(100% - 16px);
+  padding: 0 4px;
+  border-radius: 6px;
+  box-sizing: border-box;
+  min-width: calc(var(--outline-tree-min-width) - 16px);
   color: var(--ant-color-text-secondary);
   font-size: 12px;
   &:hover {

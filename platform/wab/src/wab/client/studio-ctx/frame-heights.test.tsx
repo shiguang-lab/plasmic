@@ -123,7 +123,7 @@ it("keeps abandoned candidates unregistered and releases all committed leases af
     expect(active).toBe(0); expect(f.listeners.size).toBe(0); expect(f.heights["records"].size).toBe(0);
     abandoned.unmount();
     const mounted = render(<React.StrictMode><Height studio={f.studio} frame={f.frame} /></React.StrictMode>);
-    expect(active).toBe(5); expect(f.listeners.size).toBe(1);
+    expect(active).toBe(6); expect(f.listeners.size).toBe(1);
     act(() => updateAutoDerivedFrameHeight(f.frame, 450));
     expect(screen.getByTestId("height").textContent).toBe("450");
     mounted.unmount();

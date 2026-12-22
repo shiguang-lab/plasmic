@@ -1047,9 +1047,23 @@ function planMutation(studio: StudioCtx, operation: PrototypeMutation, assets: M
         if (presetSize) {
           frame.width = presetSize.width;
           frame.height = presetSize.height;
+          frame.widthMode = "fixed";
+          frame.heightMode = "fixed";
         } else {
-          if (input.width !== undefined) {frame.width = input.width;}
-          if (input.height !== undefined) {frame.height = input.height;}
+          if (input.width !== undefined) {
+            frame.width = input.width;
+            if (input.widthMode === undefined && frame.widthMode === "hug") {
+              frame.widthMode = "fixed";
+            }
+          }
+          if (input.height !== undefined) {
+            frame.height = input.height;
+            if (input.heightMode === undefined && frame.heightMode === "hug") {
+              frame.heightMode = "fixed";
+            }
+          }
+          if (input.widthMode !== undefined) {frame.widthMode = input.widthMode;}
+          if (input.heightMode !== undefined) {frame.heightMode = input.heightMode;}
         }
         if (input.x !== undefined) {frame.left = input.x;}
         if (input.y !== undefined) {frame.top = input.y;}
@@ -1066,7 +1080,9 @@ function planMutation(studio: StudioCtx, operation: PrototypeMutation, assets: M
             }
           }
         }
-        ensureActivatedScreenVariantsForFrameByWidth(studio.site, frame);
+        if (frame.widthMode !== "hug") {
+          ensureActivatedScreenVariantsForFrameByWidth(studio.site, frame);
+        }
       },
 
     };
@@ -1206,6 +1222,8 @@ function planMutation(studio: StudioCtx, operation: PrototypeMutation, assets: M
           });
         frame.left = position.x;
         frame.top = position.y;
+        if (input.widthMode !== undefined) { frame.widthMode = input.widthMode; }
+        if (input.heightMode !== undefined) { frame.heightMode = input.heightMode; }
       },
 
     };

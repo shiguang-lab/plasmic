@@ -12,6 +12,8 @@ export interface CanvasFrameInfo {
   readonly viewMode: "stretch" | "centered";
   readonly height: number;
   readonly isHeightAutoDerived: boolean;
+  readonly isWidthHug?: boolean;
+  readonly isHeightHug?: boolean;
   readonly fullPageHeight: boolean;
   readonly bgColor: string | undefined;
 }
@@ -38,7 +40,7 @@ export interface CanvasFrameProps {
 
 /** The frame owns its Hooks, DOM and context provider in its own React realm. */
 export function CanvasFrame({ children, frameInfo, currentUser, lifetime, DataSourceProvider }: CanvasFrameProps) {
-  const { viewMode, height, deviceContentHeight, isHeightAutoDerived, fullPageHeight, bgColor } =
+  const { viewMode, height, deviceContentHeight, isHeightAutoDerived, isWidthHug, isHeightHug, fullPageHeight, bgColor } =
     React.useSyncExternalStore(frameInfo.subscribe, frameInfo.getState, frameInfo.getInitialState);
   const appUserCtx = React.useSyncExternalStore(currentUser.subscribe, currentUser.getState, currentUser.getInitialState);
   const subscribeLifetime = React.useCallback((listener: () => void) => {
@@ -55,17 +57,19 @@ export function CanvasFrame({ children, frameInfo, currentUser, lifetime, DataSo
   if (!active) {
     return null;
   }
-  const showFullHeight = isHeightAutoDerived && fullPageHeight;
+  const showFullHeight = isHeightAutoDerived && !isHeightHug && fullPageHeight;
   const className = [
     "__wab_root",
     viewMode === "stretch" ? "__wab_root--stretch" : "__wab_root--centered",
     viewMode === "centered" && !bgColor ? "__wab_root--checkerboard" : "",
     isHeightAutoDerived ? "__wab_root--page-stretch" : "",
+    isWidthHug ? "__wab_root--hug-width" : "",
+    isHeightHug ? "__wab_root--hug-height" : "",
     showFullHeight ? "__wab_root--full-height" : "",
   ].filter(Boolean).join(" ");
   const viewportHeight = !showFullHeight && deviceContentHeight !== undefined ? deviceContentHeight : height;
   const root = <div className={className} style={{
-    minHeight: `${viewportHeight}px`,
+    ...(isHeightHug ? {} : { minHeight: `${viewportHeight}px` }),
     "--viewport-height": `${viewportHeight}px`,
   } as React.CSSProperties}>{children}</div>;
   const { appUser } = appUserCtx;

@@ -6,6 +6,7 @@ import { lazyDerefTokenRefsWithDeps } from "@/wab/commons/StyleToken";
 import {
   ensureActivatedScreenVariantsForFrameByWidth,
   getFrameHeight,
+  getFrameWidth,
   isComponentArena,
 } from "@/wab/shared/Arenas";
 import {
@@ -139,7 +140,7 @@ export function mkFreestyleManipForFocusedFrame(
     position: "absolute",
     right: "auto",
     bottom: "auto",
-    width: focusedFrame.width,
+    width: getFrameWidth(focusedFrame),
     height: getFrameHeight(focusedFrame),
     top: focusedFrame.top ?? "auto",
     left: focusedFrame.left ?? "auto",
@@ -152,6 +153,12 @@ export function mkFreestyleManipForFocusedFrame(
     set: (prop, val) => {
       if (validDimProps.includes(prop)) {
         const parsedVal = parsePx(val);
+        if (prop === "width" && focusedFrame.widthMode === "hug") {
+          focusedFrame.widthMode = "fixed";
+        }
+        if (prop === "height" && focusedFrame.heightMode === "hug") {
+          focusedFrame.heightMode = "fixed";
+        }
         if (isComponentArena(arena)) {
           // screen variants are explicitly managed in component arenas
           focusedFrame[prop] = parsedVal;

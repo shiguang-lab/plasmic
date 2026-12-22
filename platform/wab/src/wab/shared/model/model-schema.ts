@@ -217,6 +217,11 @@ ArenaChild
     # Describes how the root component is displayed
     viewMode: 'stretch' | 'centered'
 
+    # Whether frame width is fixed to width or hugs its content
+    widthMode: 'fixed'? | 'hug'?
+    # Whether frame height is fixed to height or hugs its content
+    heightMode: 'fixed'? | 'hug'?
+
     # Background color for the frame; transparent if not specified
     bgColor: String?
 

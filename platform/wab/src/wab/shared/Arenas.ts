@@ -89,9 +89,11 @@ import {
 import { has, isArray, isEmpty, keyBy, orderBy, uniq } from "lodash";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
+export type FrameSizeMode = "fixed" | "hug";
 export type AnyArena = Arena | ComponentArena | PageArena;
 type AutoFrameHeightStore = Pick<StoreApi<number | undefined>, "getState" | "getInitialState" | "subscribe">;
 const autoFrameHeights = new WeakMap<ArenaFrame, { readonly state: StoreApi<number | undefined>; readonly store: AutoFrameHeightStore; viewportOwners: number }>();
+const autoFrameWidths = new WeakMap<ArenaFrame, { readonly state: StoreApi<number | undefined>; readonly store: AutoFrameHeightStore }>();
 
 /** A record can be demanded without initializing its first-read cached height. */
 function autoFrameHeight(frame: ArenaFrame) {
@@ -104,13 +106,31 @@ function autoFrameHeight(frame: ArenaFrame) {
   return record;
 }
 
+function autoFrameWidth(frame: ArenaFrame) {
+  let record = autoFrameWidths.get(frame);
+  if (!record) {
+    const state = createStore<number | undefined>(() => undefined);
+    record = { state, store: { getState: state.getState, getInitialState: state.getInitialState, subscribe: state.subscribe } };
+    autoFrameWidths.set(frame, record);
+  }
+  return record;
+}
+
 export function getAutoDerivedFrameHeightStore(frame: ArenaFrame): AutoFrameHeightStore {
   return autoFrameHeight(frame).store;
+}
+
+export function getAutoDerivedFrameWidthStore(frame: ArenaFrame): AutoFrameHeightStore {
+  return autoFrameWidth(frame).store;
 }
 
 /** Does not initialize an unread frame; page-size propagation relies on this. */
 export function peekAutoDerivedFrameHeight(frame: ArenaFrame): number | undefined {
   return autoFrameHeights.get(frame)?.state.getState();
+}
+
+export function peekAutoDerivedFrameWidth(frame: ArenaFrame): number | undefined {
+  return autoFrameWidths.get(frame)?.state.getState();
 }
 
 /** First-read initialization latches the authored value, as the prior getter did. */
@@ -120,6 +140,14 @@ export function ensureAutoDerivedFrameHeight(frame: ArenaFrame, initialHeight: n
   if (previous !== undefined) { return previous; }
   state.setState(initialHeight, true);
   return initialHeight;
+}
+
+export function ensureAutoDerivedFrameWidth(frame: ArenaFrame, initialWidth: number): number {
+  const { state } = autoFrameWidth(frame);
+  const previous = state.getState();
+  if (previous !== undefined) { return previous; }
+  state.setState(initialWidth, true);
+  return initialWidth;
 }
 
 export function mkMixedArena(name: string, children: ArenaChild[] = []) {
@@ -144,6 +172,8 @@ export function mkArenaFrame({
   top,
   left,
   viewMode,
+  widthMode = null,
+  heightMode = null,
   targetVariants = [],
   pinnedVariants = {},
   targetGlobalVariants = [],
@@ -157,6 +187,8 @@ export function mkArenaFrame({
   top?: number;
   left?: number;
   viewMode?: FrameViewMode;
+  widthMode?: FrameSizeMode | null;
+  heightMode?: FrameSizeMode | null;
   targetVariants?: Variant[];
   pinnedVariants?: ArenaFrameParams["pinnedVariants"];
   pinnedGlobalVariants?: ArenaFrameParams["pinnedGlobalVariants"];
@@ -178,6 +210,8 @@ export function mkArenaFrame({
     pinnedGlobalVariants,
     targetGlobalVariants,
     viewMode: viewMode || FrameViewMode.Stretch,
+    widthMode,
+    heightMode,
     bgColor: null,
   });
 }
@@ -363,6 +397,8 @@ export function cloneArenaFrame(frame: ArenaFrame) {
     pinnedGlobalVariants: { ...frame.pinnedGlobalVariants },
     targetGlobalVariants: frame.targetGlobalVariants.slice(0),
     viewMode: frame.viewMode,
+    widthMode: frame.widthMode ?? null,
+    heightMode: frame.heightMode ?? null,
     bgColor: frame.bgColor,
   });
 }
@@ -382,10 +418,27 @@ export enum FrameViewMode {
   Centered = "centered",
 }
 
+export function isWidthHug(arenaFrame: ArenaFrame): boolean {
+  return arenaFrame.widthMode === "hug";
+}
+
+export function isHeightHug(arenaFrame: ArenaFrame): boolean {
+  return arenaFrame.heightMode === "hug";
+}
+
+export function isFrameSizeHug(arenaFrame: ArenaFrame): boolean {
+  return isWidthHug(arenaFrame) || isHeightHug(arenaFrame);
+}
+
+export function isWidthAutoDerived(arenaFrame: ArenaFrame): boolean {
+  return isWidthHug(arenaFrame);
+}
+
 export function isHeightAutoDerived(
   arenaFrame: ArenaFrame,
 ): boolean {
   return (
+    isHeightHug(arenaFrame) ||
     isPageComponent(arenaFrame.container.component) ||
     isStretchyComponentFrame(arenaFrame)
   );
@@ -399,7 +452,20 @@ export function holdFrameAtViewportHeight(frame: ArenaFrame) {
   return () => { record.viewportOwners--; };
 }
 
+export function measuredFrameWidth(frame: ArenaFrame, contentWidth: number) {
+  return Math.max(1, Math.round(contentWidth));
+}
+
+export function updateAutoDerivedFrameWidth(
+  arenaFrame: ArenaFrame,
+  newWidth: number,
+) {
+  const width = measuredFrameWidth(arenaFrame, newWidth);
+  autoFrameWidth(arenaFrame).state.setState(width, true);
+}
+
 export function measuredFrameHeight(frame: ArenaFrame, bodyHeight: number) {
+  if (isHeightHug(frame)) { return Math.max(1, Math.round(bodyHeight)); }
   if (autoFrameHeights.get(frame)?.viewportOwners) { return frame.height; }
   return Math.max(bodyHeight, isPageFrame(frame) ? frame.height : 0);
 }
@@ -960,6 +1026,12 @@ export function resizeFrameForScreenVariant(
     ),
     frame,
   );
+}
+
+export function getFrameWidth(arenaFrame: ArenaFrame) {
+  return isWidthAutoDerived(arenaFrame)
+    ? ensureAutoDerivedFrameWidth(arenaFrame, arenaFrame.width)
+    : arenaFrame.width;
 }
 
 export function getFrameHeight(arenaFrame: ArenaFrame) {

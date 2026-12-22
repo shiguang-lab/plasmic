@@ -1,11 +1,12 @@
 import { screenClipStyle } from "@/wab/client/components/device-frame/screen-clip";
 import { getDeviceFrame } from "@/wab/client/components/device-frame/device-frame";
 import type { ViewCtx } from "@/wab/client/studio-ctx/view-ctx";
+import { isFrameSizeHug } from "@/wab/shared/Arenas";
 import { isPageComponent } from "@/wab/shared/core/components";
 
 export function getCanvasScreen(viewCtx: ViewCtx) {
   const frame = viewCtx.arenaFrame();
-  const device = isPageComponent(frame.container.component) && !viewCtx.studioCtx.canvasContentEditor && !viewCtx.isFullContentView()
+  const device = isPageComponent(frame.container.component) && !isFrameSizeHug(frame) && !viewCtx.studioCtx.canvasContentEditor && !viewCtx.isFullContentView()
     ? getDeviceFrame(frame.width, frame.height) : undefined;
   if (!device) { return undefined; }
   const origin = viewCtx.canvasCtx.viewportContainerOffset();

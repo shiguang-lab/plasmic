@@ -1,6 +1,7 @@
 import { useFreeLayoutInputs } from "@/wab/client/components/studio/arenas/arena-layout-inputs";
 import { useActiveContentEditor, useContentEditor } from "@/wab/client/studio-ctx/canvas-content-editor";
 import { useFrameHeights } from "@/wab/client/studio-ctx/frame-heights";
+import { useFrameWidths } from "@/wab/client/studio-ctx/frame-width";
 import { CanvasFrame } from "@/wab/client/components/canvas/CanvasFrame";
 import { CanvasCtx } from "@/wab/client/components/canvas/canvas-ctx";
 import { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
@@ -25,8 +26,10 @@ function FreeFramesLayoutContent(props: FreeFramesLayoutProps & { frames: NonNul
   // Since mixed arenas have absolutely-positioned frames,
   // the DOM doesn't auto-compute the size.
   // Instead, we compute the size and set it on a container div.
-  const heights = useFrameHeights(studioCtx, props.frames.map((input) => input.frame));
-  const arenaScalerSize = { x: Math.max(0, ...props.frames.map((input) => input.left + input.width)), y: Math.max(0, ...props.frames.map((input, index) => input.top + heights[index])) };
+  const frameList = props.frames.map((input) => input.frame);
+  const widths = useFrameWidths(studioCtx, frameList);
+  const heights = useFrameHeights(studioCtx, frameList);
+  const arenaScalerSize = { x: Math.max(0, ...props.frames.map((input, index) => input.left + widths[index])), y: Math.max(0, ...props.frames.map((input, index) => input.top + heights[index])) };
   const contentEditor = useActiveContentEditor(studioCtx);
   const contentSize = useContentEditor(contentEditor, (state) => state.size);
   const contentFrame = contentEditor?.viewCtx.arenaFrame();

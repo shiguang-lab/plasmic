@@ -1581,8 +1581,9 @@ export class TreeDndManager {
 }
 
 function indentPadding(indent: number) {
-  // Match the expander width so a child's expander aligns with its parent's icon.
-  return 16 + indent * 16;
+  // Align with .artboardRow (8px outer margin + 4px left padding) and step
+  // evenly by the 16px expander width for every tree level.
+  return 4 + indent * 16;
 }
 
 export type OutlineTreeRow =

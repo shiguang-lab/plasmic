@@ -579,6 +579,7 @@ export const modelConflictsMeta: ModelConflictsMeta = {
     bgColor: "harmless",
     container: "harmless",
     height: "harmless",
+    heightMode: "harmless",
     lang: "harmless",
     left: "harmless",
     name: "harmless",
@@ -590,6 +591,7 @@ export const modelConflictsMeta: ModelConflictsMeta = {
     uuid: "unexpected",
     viewMode: "harmless",
     width: "harmless",
+    widthMode: "harmless",
   },
   RenderFuncType: {
     name: "unexpected",

@@ -32,9 +32,14 @@ import { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import { ViewCtx } from "@/wab/client/studio-ctx/view-ctx";
 import {
   getFrameHeight,
+  getFrameWidth,
   isHeightAutoDerived,
+  isHeightHug,
+  isWidthAutoDerived,
   measuredFrameHeight,
+  measuredFrameWidth,
   updateAutoDerivedFrameHeight,
+  updateAutoDerivedFrameWidth,
 } from "@/wab/shared/Arenas";
 import { getBuiltinComponentRegistrations } from "@/wab/shared/code-components/builtin-code-components";
 import { CodeComponentsRegistry } from "@/wab/shared/code-components/code-components";
@@ -424,64 +429,190 @@ export class CanvasCtx {
     let resizeObserverLastChangeCounter = sc._changeCounter;
     let resizeObserverResizeCounter = 0;
     let resizeObserverLastFullPageHeight = sc.fullPageHeight;
+    let resizeObserverLastWidthMode = arenaFrame.widthMode;
+    let resizeObserverLastHeightMode = arenaFrame.heightMode;
+    let width = 0;
     let height = 0;
-    const observer = new ResizeObserver(([entry]: ResizeObserverEntry[]) => {
+    let rootHeight = 0;
+    let observedRoot: HTMLElement | null = null;
+    const resetLoopGuardIfInputsChanged = () => {
+      if (
+        resizeObserverLastChangeCounter !== sc._changeCounter ||
+        resizeObserverLastFullPageHeight !== sc.fullPageHeight ||
+        resizeObserverLastWidthMode !== arenaFrame.widthMode ||
+        resizeObserverLastHeightMode !== arenaFrame.heightMode
+      ) {
+        resizeObserverLastChangeCounter = sc._changeCounter;
+        resizeObserverLastFullPageHeight = sc.fullPageHeight;
+        resizeObserverLastWidthMode = arenaFrame.widthMode;
+        resizeObserverLastHeightMode = arenaFrame.heightMode;
+        resizeObserverResizeCounter = 0;
+      } else {
+        resizeObserverResizeCounter++;
+      }
+    };
+    const readEntrySize = (entry: ResizeObserverEntry) => {
+      const boxSize = entry.borderBoxSize?.[0];
+      const nextWidth = boxSize?.inlineSize ?? entry.contentRect.width;
+      const nextHeight = boxSize?.blockSize ?? entry.contentRect.height;
+      return {
+        width: Number.isFinite(nextWidth) ? Math.round(nextWidth) : 0,
+        height: Number.isFinite(nextHeight) ? Math.round(nextHeight) : 0,
+      };
+    };
+    const clearTransientHugMins = (): boolean => {
+      let changed = false;
+      if (observedRoot) {
+        if (observedRoot.style.minWidth) {
+          observedRoot.style.minWidth = "";
+          changed = true;
+        }
+        if (observedRoot.style.minHeight) {
+          observedRoot.style.minHeight = "";
+          changed = true;
+        }
+        if (clearHugHeightRootAttr(observedRoot)) {
+          changed = true;
+        }
+        if (clearHugMinHeights(observedRoot)) {
+          changed = true;
+        }
+      }
+      return changed;
+    };
+    const measureAndApply = () => {
       if (closed) { return; }
-      height = Math.round(entry.contentRect.height);
-      if (pendingFrame !== undefined) {
+      pendingFrame = undefined;
+      const hugW = isWidthAutoDerived(arenaFrame);
+      const hugH = isHeightHug(arenaFrame);
+      let measuredW = width;
+      let measuredH = hugH && observedRoot ? rootHeight : height;
+
+      if (observedRoot && (hugW || hugH)) {
+        const computed = measureHugRootSize(observedRoot, {
+          hugWidth: hugW,
+          hugHeight: hugH,
+          fallbackWidth: width,
+          fallbackHeight: rootHeight || height,
+          mutationObserver: rootMutationObserver,
+        });
+        if (hugW) {
+          measuredW = computed.width;
+        }
+        if (hugH) {
+          measuredH = computed.height;
+        }
+      } else if (observedRoot && !hugW && !hugH) {
+        if (clearTransientHugMins()) {
+          rootMutationObserver?.takeRecords();
+        }
+      }
+
+      let didResize = false;
+      let nextWidthToApply: number | undefined;
+      let nextHeightToApply: number | undefined;
+
+      if (hugW && measuredW > 0) {
+        const frameWidth = getFrameWidth(arenaFrame);
+        const nextWidth = measuredFrameWidth(arenaFrame, measuredW);
+        if (nextWidth !== frameWidth) {
+          didResize = true;
+          nextWidthToApply = measuredW;
+        }
+      }
+      if (isHeightAutoDerived(arenaFrame) && measuredH > 0) {
+        const frameHeight = getFrameHeight(arenaFrame);
+        // The user body of a bounded device contains its safe viewport.
+        // getFrameHeight() describes the whole display, including system UI.
+        const nextHeight = measuredFrameHeight(arenaFrame, measuredH);
+        if (nextHeight !== frameHeight) {
+          didResize = true;
+          nextHeightToApply = measuredH;
+        }
+      }
+      if (!didResize) {
+        return;
+      }
+      // We need to resize, but we want to limit how many resizes
+      // happen without user-edits (as measured by sc._changeCounter)
+      resetLoopGuardIfInputsChanged();
+
+      if (resizeObserverResizeCounter < MAX_RESIZES_WITHOUT_USER_EDIT) {
+        // Auto-derived size is transient and never saved in the bundle.
+        if (nextWidthToApply !== undefined) {
+          updateAutoDerivedFrameWidth(arenaFrame, nextWidthToApply);
+        }
+        if (nextHeightToApply !== undefined) {
+          updateAutoDerivedFrameHeight(arenaFrame, nextHeightToApply);
+        }
+      } else if (
+        resizeObserverResizeCounter === MAX_RESIZES_WITHOUT_USER_EDIT
+      ) {
+        // If no changes happened, and we resized a bunch of times anyway,
+        // then there's probably a code component messing with our size (e.g. 100vh/100vw)
+        // See https://app.shortcut.com/plasmic/story/23759/high-pri-infinitely-expanding-canvas-when-css-overflows-vertically
+        notification.warning({
+          message: translate(
+            getUiLocale(),
+            "Incompatible height in {part1}",
+            { part1: String(sc.tplMgr().describeArenaFrame(arenaFrame)) },
+          ),
+          description: translate(
+            getUiLocale(),
+            "We've stopped auto-growing the height of this artboard. There may be a code component with incompatible height (e.g. 100vh, 110%, calc(100%+300px)), which will cause the artboard to grow forever. You can fix this by setting the height of the code component instance within the Studio, which will allow us to cap the height to device height in the artboard",
+          ),
+          duration: 0,
+        });
+      }
+    };
+    const scheduleMeasure = () => {
+      if (closed || pendingFrame !== undefined) {
         return;
       }
       // Coalesce measurements into the next paint without waiting for content
-      // to stop resizing, so height toggles update promptly.
-      pendingFrame = window.requestAnimationFrame(() => {
-        if (closed) { return; }
-        pendingFrame = undefined;
-        if (isHeightAutoDerived(arenaFrame)) {
-          const frameHeight = getFrameHeight(arenaFrame);
-          // The user body of a bounded device contains its safe viewport.
-          // getFrameHeight() describes the whole display, including system UI.
-          const nextHeight = measuredFrameHeight(arenaFrame, height);
-          if (height && nextHeight !== frameHeight) {
-            // We need to resize, but we want to limit how many resizes
-            // happen without user-edits (as measured by sc._changeCounter)
-            if (
-              resizeObserverLastChangeCounter !== sc._changeCounter ||
-              resizeObserverLastFullPageHeight !== sc.fullPageHeight
-            ) {
-              // Reset the counter, a user edit or full-height toggle happened
-              resizeObserverLastChangeCounter = sc._changeCounter;
-              resizeObserverLastFullPageHeight = sc.fullPageHeight;
-              resizeObserverResizeCounter = 0;
-            } else {
-              // No user edits made, but we still need to resize
-              resizeObserverResizeCounter++;
-            }
-
-            if (resizeObserverResizeCounter < MAX_RESIZES_WITHOUT_USER_EDIT) {
-              // Auto-derived height is transient and never saved in the bundle.
-              updateAutoDerivedFrameHeight(arenaFrame, height);
-            } else if (
-              resizeObserverResizeCounter === MAX_RESIZES_WITHOUT_USER_EDIT
-            ) {
-              // If no changes happened, and we resized a bunch of times anyway,
-              // then there's probably a code component messing with our height (e.g. 100vh)
-              // See https://app.shortcut.com/plasmic/story/23759/high-pri-infinitely-expanding-canvas-when-css-overflows-vertically
-              notification.warning({
-                message: translate(
-                  getUiLocale(),
-                  "Incompatible height in {part1}",
-                  { part1: String(sc.tplMgr().describeArenaFrame(arenaFrame)) },
-                ),
-                description: translate(
-                  getUiLocale(),
-                  "We've stopped auto-growing the height of this artboard. There may be a code component with incompatible height (e.g. 100vh, 110%, calc(100%+300px)), which will cause the artboard to grow forever. You can fix this by setting the height of the code component instance within the Studio, which will allow us to cap the height to device height in the artboard",
-                ),
-                duration: 0,
-              });
-            }
+      // to stop resizing, so height/width toggles update promptly.
+      pendingFrame = window.requestAnimationFrame(measureAndApply);
+    };
+    const observer = new ResizeObserver((entries: ResizeObserverEntry[]) => {
+      if (closed) { return; }
+      for (const entry of entries) {
+        const size = readEntrySize(entry);
+        if (observedRoot && entry.target === observedRoot) {
+          width = size.width;
+          rootHeight = size.height;
+        } else {
+          height = size.height;
+          if (!observedRoot && size.width > 0) {
+            width = size.width;
           }
         }
-      });
+      }
+      scheduleMeasure();
+    });
+    const syncObservedRoot = (scheduleOnHug = false) => {
+      const nextRoot = userBody.querySelector<HTMLElement>(".__wab_root");
+      if (nextRoot !== observedRoot) {
+        if (observedRoot) {
+          clearTransientHugMins();
+          observer.unobserve(observedRoot);
+        }
+        observedRoot = nextRoot;
+        if (observedRoot) {
+          observer.observe(observedRoot);
+        }
+      }
+      if (scheduleOnHug && (isWidthAutoDerived(arenaFrame) || isHeightHug(arenaFrame))) {
+        scheduleMeasure();
+      }
+    };
+    const rootMutationObserver = typeof MutationObserver === "function"
+      ? new MutationObserver(() => syncObservedRoot(true))
+      : undefined;
+    rootMutationObserver?.observe(userBody, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["style", "class"],
     });
     const fullHeightObserver = observeFullHeightExpansion(userBody);
     this.fullHeightScheduleSync = fullHeightObserver.scheduleSync;
@@ -489,6 +620,8 @@ export class CanvasCtx {
       if (closed) { return; }
       closed = true;
       observer.disconnect();
+      rootMutationObserver?.disconnect();
+      clearTransientHugMins();
       fullHeightObserver.dispose();
       if (this.fullHeightScheduleSync === fullHeightObserver.scheduleSync) {
         this.fullHeightScheduleSync = undefined;
@@ -498,6 +631,7 @@ export class CanvasCtx {
     };
     this.bodySizeCleanup = dispose;
     observer.observe(userBody);
+    syncObservedRoot(false);
   }
 
   private async waitForUserBody(): Promise<JQuery<HTMLElement> | undefined> {
@@ -865,4 +999,346 @@ function handleCanvasError(err: any) {
       handleError(normalizeError(err));
     }
   }
+}
+
+function clearHugHeightRootAttr(rootEl: HTMLElement): boolean {
+  let changed = false;
+  for (const el of Array.from(rootEl.querySelectorAll<HTMLElement>(`[${HUG_HEIGHT_ROOT_ATTR}]`))) {
+    el.removeAttribute(HUG_HEIGHT_ROOT_ATTR);
+    changed = true;
+  }
+  return changed;
+}
+
+const HUG_HEIGHT_ROOT_ATTR = "data-wab-hug-height-root";
+const HUG_MIN_HEIGHT_ATTR = "data-wab-hug-min-height";
+const SCROLLABLE_OVERFLOW_RE = /^(auto|scroll|overlay)$/;
+const originalMinHeights = new WeakMap<HTMLElement, string>();
+
+const NON_LAYOUT_TAGS = new Set(["STYLE", "SCRIPT", "LINK", "META", "TEMPLATE"]);
+
+function getOverflowY(style: CSSStyleDeclaration): string {
+  if (style.overflowY) {
+    return style.overflowY;
+  }
+  const parts = style.overflow.trim().split(/\s+/);
+  return parts[1] ?? parts[0] ?? "";
+}
+
+function clearHugMinHeights(rootEl: HTMLElement): boolean {
+  let changed = false;
+  for (const el of Array.from(rootEl.querySelectorAll<HTMLElement>(`[${HUG_MIN_HEIGHT_ATTR}]`))) {
+    const prev = originalMinHeights.get(el) ?? "";
+    originalMinHeights.delete(el);
+    if (el.style.minHeight !== prev) {
+      el.style.minHeight = prev;
+    }
+    el.removeAttribute(HUG_MIN_HEIGHT_ATTR);
+    changed = true;
+  }
+  return changed;
+}
+
+function getContainingBlock(
+  el: HTMLElement,
+  authoredRoot: HTMLElement,
+  view: (Window & typeof globalThis) | null,
+): HTMLElement {
+  const offsetParent = el.offsetParent;
+  if (
+    offsetParent &&
+    isHtmlElement(offsetParent, view) &&
+    (offsetParent === authoredRoot || authoredRoot.contains(offsetParent))
+  ) {
+    return offsetParent;
+  }
+  for (let p = el.parentElement; p && p !== authoredRoot; p = p.parentElement) {
+    const pos = view?.getComputedStyle(p).position;
+    if (pos && pos !== "static") {
+      return p;
+    }
+  }
+  return authoredRoot;
+}
+
+function hasHiddenOrFixedAncestor(
+  el: HTMLElement,
+  stopAt: HTMLElement,
+  view: (Window & typeof globalThis) | null,
+): boolean {
+  for (let curr: HTMLElement | null = el; curr && curr !== stopAt; curr = curr.parentElement) {
+    const st = view?.getComputedStyle(curr);
+    if (st?.display === "none" || st?.visibility === "hidden" || st?.position === "fixed") {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Expand positioned containing blocks whose collapsed percentage height crushed
+ * bottom-pinned position:absolute scroll containers (e.g. mobile app screens
+ * with fixed header + absolute scrolling body + absolute bottom tab bar). */
+function syncAbsoluteScrollContainerMinHeights(
+  authoredRoot: HTMLElement,
+  view: (Window & typeof globalThis) | null,
+): boolean {
+  let changed = clearHugMinHeights(authoredRoot);
+  const neededByCb = new Map<HTMLElement, number>();
+  for (const el of Array.from(authoredRoot.querySelectorAll("*"))) {
+    if (!isHtmlElement(el, view) || NON_LAYOUT_TAGS.has(el.tagName)) {
+      continue;
+    }
+    if (
+      el.classList.contains("__wab_canvas_overlay") ||
+      el.classList.contains("__wab_placeholder")
+    ) {
+      continue;
+    }
+    const style = view?.getComputedStyle(el);
+    if (!style || style.position !== "absolute") {
+      continue;
+    }
+    if (hasHiddenOrFixedAncestor(el, authoredRoot, view)) {
+      continue;
+    }
+    if (!SCROLLABLE_OVERFLOW_RE.test(getOverflowY(style))) {
+      continue;
+    }
+    if (el.scrollHeight <= el.clientHeight + 2) {
+      continue;
+    }
+    const cb = getContainingBlock(el, authoredRoot, view);
+    if (cb === authoredRoot) {
+      continue;
+    }
+    const cbRect = cb.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    let isBottomPinned = false;
+    let bottomInset = 0;
+    const topPx = parseFloat(style.top || "");
+    if (Number.isFinite(topPx)) {
+      const prevTop = el.style.top;
+      const probeOffset = 10000;
+      el.style.top = `${topPx - probeOffset}px`;
+      const probeRect = el.getBoundingClientRect();
+      el.style.top = prevTop;
+      if (Math.abs(probeRect.bottom - elRect.bottom) < probeOffset / 2) {
+        isBottomPinned = true;
+        // Use probeRect.bottom because when cb is collapsed top wins over bottom
+        // in CSS, masking the authored bottom inset.
+        bottomInset = Math.max(0, cbRect.bottom - probeRect.bottom);
+      }
+    }
+    if (!isBottomPinned && el.clientHeight > 2) {
+      continue;
+    }
+    const needed = Math.ceil(Math.max(0, elRect.top - cbRect.top) + el.scrollHeight + bottomInset);
+    if (needed > (neededByCb.get(cb) ?? 0)) {
+      neededByCb.set(cb, needed);
+    }
+  }
+  for (const [cb, needed] of neededByCb) {
+    if (needed > cb.getBoundingClientRect().height + 0.5) {
+      const cbStyle = view?.getComputedStyle(cb);
+      const cbExtraHeight =
+        cbStyle?.boxSizing === "content-box"
+          ? (parseFloat(cbStyle.paddingTop || "") || 0) +
+            (parseFloat(cbStyle.paddingBottom || "") || 0) +
+            (parseFloat(cbStyle.borderTopWidth || "") || 0) +
+            (parseFloat(cbStyle.borderBottomWidth || "") || 0)
+          : 0;
+      originalMinHeights.set(cb, cb.style.minHeight);
+      cb.setAttribute(HUG_MIN_HEIGHT_ATTR, "true");
+      cb.style.minHeight = `${Math.max(0, Math.ceil(needed - cbExtraHeight))}px`;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function findAuthoredHugRoot(rootEl: HTMLElement): HTMLElement | null {
+  return rootEl.querySelector<HTMLElement>(".__wab_val_root");
+}
+
+function isHtmlElement(
+  el: Element,
+  view: (Window & typeof globalThis) | null,
+): el is HTMLElement {
+  // Canvas nodes live inside a child iframe, so parent-window `instanceof HTMLElement` is false.
+  return view?.HTMLElement ? el instanceof view.HTMLElement : el instanceof HTMLElement;
+}
+
+function collectOuterHugElements(rootEl: HTMLElement): HTMLElement[] {
+  const result: HTMLElement[] = [];
+  const view = rootEl.ownerDocument.defaultView;
+  const shouldSkip = (el: Element) =>
+    !isHtmlElement(el, view) ||
+    NON_LAYOUT_TAGS.has(el.tagName) ||
+    el.classList.contains("__wab_canvas_overlay") ||
+    el.classList.contains("__wab_placeholder");
+  const authoredRoot = findAuthoredHugRoot(rootEl);
+  if (authoredRoot) {
+    if (!shouldSkip(authoredRoot)) {
+      result.push(authoredRoot);
+    }
+    for (const child of Array.from(authoredRoot.children)) {
+      if (!shouldSkip(child)) {
+        result.push(child as HTMLElement);
+      }
+    }
+    return result;
+  }
+  const visitChildren = (parent: HTMLElement) => {
+    for (const child of Array.from(parent.children)) {
+      if (shouldSkip(child)) {
+        continue;
+      }
+      const el = child as HTMLElement;
+      const style = view?.getComputedStyle(el);
+      if (style?.display === "none") {
+        continue;
+      }
+      if (style?.display === "contents") {
+        visitChildren(el);
+        continue;
+      }
+      result.push(el);
+    }
+  };
+  visitChildren(rootEl);
+  return result;
+}
+
+/** Measure a Hug-enabled canvas root using its in-flow box plus outer-layer
+ * position:absolute bounds, without injecting extra padding. */
+export function measureHugRootSize(
+  rootEl: HTMLElement,
+  opts: {
+    hugWidth: boolean;
+    hugHeight: boolean;
+    fallbackWidth: number;
+    fallbackHeight: number;
+    mutationObserver?: MutationObserver;
+  },
+): { width: number; height: number } {
+  const { hugWidth, hugHeight, fallbackWidth, fallbackHeight, mutationObserver } = opts;
+  const authoredRoot = findAuthoredHugRoot(rootEl);
+  let attrChanged = false;
+  if (hugHeight && authoredRoot) {
+    if (!authoredRoot.hasAttribute(HUG_HEIGHT_ROOT_ATTR)) {
+      clearHugHeightRootAttr(rootEl);
+      authoredRoot.setAttribute(HUG_HEIGHT_ROOT_ATTR, "true");
+      attrChanged = true;
+    }
+  } else if (rootEl.querySelector(`[${HUG_HEIGHT_ROOT_ATTR}]`)) {
+    clearHugHeightRootAttr(rootEl);
+    attrChanged = true;
+  }
+  const prevMinWidth = rootEl.style.minWidth;
+  const prevMinHeight = rootEl.style.minHeight;
+  if (hugWidth && prevMinWidth) {
+    rootEl.style.minWidth = "";
+  }
+  if (hugHeight && prevMinHeight) {
+    rootEl.style.minHeight = "";
+  }
+  const view = rootEl.ownerDocument.defaultView;
+  let rootRect = rootEl.getBoundingClientRect();
+  if (rootRect.width === 0 && rootRect.height === 0) {
+    if (hugWidth && prevMinWidth) {
+      rootEl.style.minWidth = prevMinWidth;
+    }
+    if (hugHeight && prevMinHeight) {
+      rootEl.style.minHeight = prevMinHeight;
+    }
+    if (attrChanged || prevMinWidth || prevMinHeight) {
+      mutationObserver?.takeRecords();
+    }
+    return { width: fallbackWidth, height: fallbackHeight };
+  }
+  if (hugHeight && authoredRoot) {
+    if (syncAbsoluteScrollContainerMinHeights(authoredRoot, view)) {
+      attrChanged = true;
+    }
+    rootRect = rootEl.getBoundingClientRect();
+  } else if (clearHugMinHeights(rootEl)) {
+    attrChanged = true;
+    rootRect = rootEl.getBoundingClientRect();
+  }
+  const rootStyle = view?.getComputedStyle(rootEl);
+  const padRight = parseFloat(rootStyle?.paddingRight || "") || 0;
+  const padBottom = parseFloat(rootStyle?.paddingBottom || "") || 0;
+  let maxRight = rootRect.right;
+  let maxBottom = rootRect.bottom;
+  let absRight = 0;
+  let absBottom = 0;
+
+  for (const el of collectOuterHugElements(rootEl)) {
+    const style = view?.getComputedStyle(el);
+    if (
+      style?.display === "none" ||
+      style?.visibility === "hidden" ||
+      style?.position !== "absolute"
+    ) {
+      continue;
+    }
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) {
+      continue;
+    }
+    if (hugWidth) {
+      let effectiveRight = rect.right;
+      // When rootEl shrinks to its in-flow width, an auto-width absolute child
+      // placed near/past the right edge gets shrink-to-fit clamped (e.g. wrapping
+      // to 1 char per line). Probe its unconstrained width by shifting `left`.
+      if (rect.right >= rootRect.right - 0.5) {
+        const currentLeftPx = parseFloat(style.left || "");
+        if (Number.isFinite(currentLeftPx)) {
+          const prevLeft = el.style.left;
+          const probeOffset = 10000;
+          el.style.left = `${currentLeftPx - probeOffset}px`;
+          const probeRect = el.getBoundingClientRect();
+          el.style.left = prevLeft;
+          if (Math.abs(probeRect.right - rect.right) > probeOffset / 2) {
+            effectiveRight = Math.max(effectiveRight, rect.left + probeRect.width);
+          }
+          mutationObserver?.takeRecords();
+        }
+      }
+      absRight = Math.max(absRight, effectiveRight + padRight);
+      maxRight = Math.max(maxRight, effectiveRight + padRight);
+    }
+    if (hugHeight) {
+      absBottom = Math.max(absBottom, rect.bottom + padBottom);
+      maxBottom = Math.max(maxBottom, rect.bottom + padBottom);
+    }
+  }
+
+  const targetMinWidth =
+    hugWidth && absRight > rootRect.right + 0.5
+      ? `${Math.ceil(absRight - rootRect.left)}px`
+      : "";
+  const targetMinHeight =
+    hugHeight && absBottom > rootRect.bottom + 0.5
+      ? `${Math.ceil(absBottom - rootRect.top)}px`
+      : "";
+
+  if (targetMinWidth !== rootEl.style.minWidth) {
+    rootEl.style.minWidth = targetMinWidth;
+  }
+  if (targetMinHeight !== rootEl.style.minHeight) {
+    rootEl.style.minHeight = targetMinHeight;
+  }
+  if (
+    attrChanged ||
+    prevMinWidth !== rootEl.style.minWidth ||
+    prevMinHeight !== rootEl.style.minHeight
+  ) {
+    mutationObserver?.takeRecords();
+  }
+
+  return {
+    width: Math.max(1, Math.round(maxRight - rootRect.left)),
+    height: Math.max(1, Math.round(maxBottom - rootRect.top)),
+  };
 }

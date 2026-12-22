@@ -324,15 +324,17 @@ const EDIT_TOOL_META = {
     toolName: "updateArtboard",
     title: "Resize and arrange a preview artboard",
     description:
-      "Update viewport dimensions, position, or view mode (stretch to fill the canvas or centered with default padding) of an existing mixed-canvas frame, preserving its component reference. Prefer preset from devicePresets for standard Desktop, Phone, or Tablet devices instead of arbitrary dimensions.",
+      "Update viewport dimensions, size modes (fixed or hug to fit content), position, or view mode (stretch to fill the canvas or centered with default padding) of an existing mixed-canvas frame, preserving its component reference. Prefer preset from devicePresets for standard Desktop, Phone, or Tablet devices instead of arbitrary dimensions.",
     inputSchema: z
       .object({
         canvasName: uuid,
         frameUuid: uuid,
         targetCanvasName: uuid.optional().describe("Move this existing frame to another mixed canvas."),
-        preset: uuid.optional().describe("Native Studio device preset name from devicePresets. Applies that preset's width and height; cannot be combined with width or height."),
+        preset: uuid.optional().describe("Native Studio device preset name from devicePresets. Applies that preset's width and height and resets widthMode/heightMode to fixed; cannot be combined with width or height."),
         width: z.number().int().min(320).max(4096).optional(),
         height: z.number().int().min(1).max(16384).optional(),
+        widthMode: z.enum(["fixed", "hug"]).optional().describe("Whether frame width is fixed or hugs its content."),
+        heightMode: z.enum(["fixed", "hug"]).optional().describe("Whether frame height is fixed or hugs its content."),
         x: z.number().min(0).max(100000).optional(),
         y: z.number().min(0).max(100000).optional(),
         viewMode: z.enum(["stretch", "centered"]).optional(),
@@ -366,7 +368,7 @@ const EDIT_TOOL_META = {
     toolName: "createArtboard",
     title: "Place an artboard on a freeform canvas",
     description:
-      "Add an existing local page/component at a Studio device preset or explicit viewport size. Prefer preset from devicePresets for standard Desktop, Phone, or Tablet devices instead of arbitrary dimensions. Defaults to non-overlapping placement; x/y supply explicit canvas coordinates. Studio normalizes all artboards to a nonnegative origin; read returned canvas positions after insertion.",
+      "Add an existing local page/component at a Studio device preset or explicit viewport size. Prefer preset from devicePresets for standard Desktop, Phone, or Tablet devices instead of arbitrary dimensions. Set widthMode/heightMode to hug to let a custom artboard grow and shrink with its content. Defaults to non-overlapping placement; x/y supply explicit canvas coordinates. Studio normalizes all artboards to a nonnegative origin; read returned canvas positions after insertion.",
     inputSchema: z
       .object({
         canvasName: uuid,
@@ -374,6 +376,8 @@ const EDIT_TOOL_META = {
         preset: uuid.optional().describe("Native Studio device preset name from devicePresets. Sets width and height to that preset when width and height are omitted."),
         width: z.number().int().min(320).max(4096).optional(),
         height: z.number().int().min(1).max(16384).optional(),
+        widthMode: z.enum(["fixed", "hug"]).optional().describe("Whether frame width is fixed or hugs its content."),
+        heightMode: z.enum(["fixed", "hug"]).optional().describe("Whether frame height is fixed or hugs its content."),
         x: z.number().min(-100000).max(100000).optional(),
         y: z.number().min(-100000).max(100000).optional(),
       })

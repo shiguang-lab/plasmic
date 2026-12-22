@@ -3118,6 +3118,8 @@ export interface CanvasFrameInfo {
   viewMode: "stretch" | "centered";
   height: number;
   isHeightAutoDerived: boolean;
+  readonly isWidthHug?: boolean;
+  readonly isHeightHug?: boolean;
   /** Studio view preference to show the full content height of the page. */
   fullPageHeight: boolean;
   readonly exporting: boolean;

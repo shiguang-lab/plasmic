@@ -45,7 +45,8 @@ describe("bundler", () => {
     // this exact wire schema. Other bundle versions retain the client schema.
     expect(getBundleSchemaHash(legacy.version)).toBe(639587200);
     expect(getBundleSchemaHash("258-unknown")).toBe(modelSchemaHash);
-    expect(getBundleSchemaHash("259-add-arena-metadata")).toBe(modelSchemaHash);
+    expect(getBundleSchemaHash("259-add-arena-metadata")).toBe(2004003986);
+    expect(getBundleSchemaHash("260-add-arena-frame-size-modes")).toBe(modelSchemaHash);
     checkBundleFields(legacy);
     const arena = ensureKnownArena(
       bundler.unbundleAndRecomputeParents(legacy, uuid),

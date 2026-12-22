@@ -1,5 +1,6 @@
 import styles from "./frame-tab.module.less";
 import { useFrameHeight } from "@/wab/client/studio-ctx/frame-heights";
+import { useFrameWidth } from "@/wab/client/studio-ctx/frame-width";
 import { useViewVariants } from "@/wab/client/studio-ctx/variant-state";
 import { useShallow } from "zustand/react/shallow";
 import { makeFrameSizeMenu } from "@/wab/client/components/menus/FrameSizeMenu";
@@ -22,6 +23,7 @@ import {
   FrameViewMode,
   isHeightAutoDerived,
 } from "@/wab/shared/Arenas";
+import { cx } from "@/wab/shared/common";
 import { FRAME_CAP } from "@/wab/shared/Labels";
 import { ensure, parsePx } from "@/wab/shared/common";
 import { isPageComponent, isPageFrame } from "@/wab/shared/core/components";
@@ -29,7 +31,7 @@ import { ArenaFrame } from "@/wab/shared/model/classes";
 import { frameSizeGroups } from "@/wab/shared/responsiveness";
 import { getComponentDefaultSize } from "@/wab/shared/sizingutils";
 import { Chroma } from "@/wab/shared/utils/color-utils";
-import { Menu } from "antd";
+import { Menu, Tooltip } from "antd";
 import L from "lodash";
 import { useStore } from "zustand";
 import { useTargetedStylePanelInputs } from "@/wab/client/studio-ctx/targeted-style-panel-inputs";
@@ -194,9 +196,14 @@ const FrameSizeSection = React.memo(function FrameSizeSection(
   const { t: uiT } = useI18n();
   const { frame, viewCtx } = props;
   const frameHeight = useFrameHeight(viewCtx.studioCtx, frame);
+  const frameWidth = useFrameWidth(viewCtx.studioCtx, frame);
   const models = React.useMemo(() => viewCtx.studioCtx.modelSnapshots, [viewCtx, frame]);
   const width = useStore(models.field(frame, "width"));
   const height = useStore(models.field(frame, "height"));
+  const widthMode = useStore(models.field(frame, "widthMode"));
+  const heightMode = useStore(models.field(frame, "heightMode"));
+  const isWidthHug = widthMode === "hug";
+  const isHeightHug = heightMode === "hug";
   const viewMode = useStore(models.field(frame, "viewMode"));
   useStore(models.field(frame.container.component, "type"));
   const widthRowRef = React.useRef<HTMLDivElement>(null);
@@ -223,6 +230,21 @@ const FrameSizeSection = React.memo(function FrameSizeSection(
     });
   };
 
+  const toggleSizeMode = (prop: "width" | "height") => {
+    viewCtx.change(() => {
+      if (!inputs.isActive()) { return; }
+      if (prop === "width") {
+        // Keep the authored frame.width intact when turning hug off so the
+        // frame restores to its previous fixed size instead of latching a
+        // transient hug measurement.
+        frame.widthMode = frame.widthMode === "hug" ? "fixed" : "hug";
+      } else {
+        frame.heightMode = frame.heightMode === "hug" ? "fixed" : "hug";
+      }
+      viewCtx.studioCtx.spreadNewFrameSize(frame);
+    });
+  };
+
   return (
     <>
       {viewMode === FrameViewMode.Stretch && (
@@ -234,6 +256,8 @@ const FrameSizeSection = React.memo(function FrameSizeSection(
                 onClick: (size) =>
                   viewCtx.change(() => {
       if (!inputs.isActive()) { return; }
+                    frame.widthMode = "fixed";
+                    frame.heightMode = "fixed";
                     viewCtx.studioCtx.changeFrameSize({
                       frame,
                       dim: "width",
@@ -258,6 +282,9 @@ const FrameSizeSection = React.memo(function FrameSizeSection(
               <div className="select-dropdown__container">
                 <span className="select-dropdown__selected">
                   {(() => {
+                    if (isWidthHug || isHeightHug) {
+                      return uiT("Custom");
+                    }
                     const curSize = L.flatten(
                       frameSizeGroups.map((g) => g.sizes),
                     ).find(
@@ -280,27 +307,59 @@ const FrameSizeSection = React.memo(function FrameSizeSection(
       )}
       <div ref={widthRowRef}>
         <LabeledItemRow label={uiT("Width")}>
-          <DimTokenSpinner
-            data-test-id="artboard-size-width"
-            allowedUnits={["px"]}
-            value={`${width}px`}
-            noClear
-            onChange={(val) => changeSize("width", ensure(val, "noClear"))}
-            allowFunctions={false}
-          />
+          <div className={styles.sizeControl}>
+            <div className={styles.sizeInput}>
+              <DimTokenSpinner
+                data-test-id="artboard-size-width"
+                allowedUnits={["px"]}
+                value={`${isWidthHug ? frameWidth : width}px`}
+                noClear
+                disabled={isWidthHug}
+                onChange={(val) => changeSize("width", ensure(val, "noClear"))}
+                allowFunctions={false}
+              />
+            </div>
+            <Tooltip title={isWidthHug ? uiT("Fixed size") : uiT("Hug content")}>
+              <button
+                type="button"
+                data-test-id="artboard-width-mode-toggle"
+                aria-pressed={isWidthHug}
+                className={cx(styles.modeToggle, isWidthHug && styles.modeToggleActive)}
+                onClick={() => toggleSizeMode("width")}
+              >
+                {uiT("Hug")}
+              </button>
+            </Tooltip>
+          </div>
         </LabeledItemRow>
       </div>
       <LabeledItemRow label={uiT("Height")}>
-        <DimTokenSpinner
-          data-test-id="artboard-size-height"
-          allowedUnits={["px"]}
-          value={`${height}px`}
-          noClear
-          onChange={(val) => changeSize("height", ensure(val, "noClear"))}
-          allowFunctions={false}
-        />
+        <div className={styles.sizeControl}>
+          <div className={styles.sizeInput}>
+            <DimTokenSpinner
+              data-test-id="artboard-size-height"
+              allowedUnits={["px"]}
+              value={`${isHeightHug ? frameHeight : height}px`}
+              noClear
+              disabled={isHeightHug}
+              onChange={(val) => changeSize("height", ensure(val, "noClear"))}
+              allowFunctions={false}
+            />
+          </div>
+          <Tooltip title={isHeightHug ? uiT("Fixed size") : uiT("Hug content")}>
+            <button
+              type="button"
+              data-test-id="artboard-height-mode-toggle"
+              aria-pressed={isHeightHug}
+              className={cx(styles.modeToggle, isHeightHug && styles.modeToggleActive)}
+              onClick={() => toggleSizeMode("height")}
+            >
+              {uiT("Hug")}
+            </button>
+          </Tooltip>
+        </div>
       </LabeledItemRow>
-      {isHeightAutoDerived(frame) && (
+      {!isHeightHug && isHeightAutoDerived(frame) && (
         <LabeledItemRow label={uiT("Content Height")}>
           <DimTokenSpinner
             data-test-id="artboard-size-content-height"

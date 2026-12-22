@@ -88,7 +88,9 @@ export class CanvasFrameInfoOwner {
       const next = this.capture(input);
       this.viewInputs = input;
       const equal = (left: CanvasFrameInfo, right: CanvasFrameInfo) => left.viewMode === right.viewMode && left.height === right.height &&
-        left.deviceContentHeight === right.deviceContentHeight && left.isHeightAutoDerived === right.isHeightAutoDerived && left.fullPageHeight === right.fullPageHeight && left.bgColor === right.bgColor && left.exporting === right.exporting;
+        left.deviceContentHeight === right.deviceContentHeight && left.isHeightAutoDerived === right.isHeightAutoDerived &&
+        left.isWidthHug === right.isWidthHug && left.isHeightHug === right.isHeightHug &&
+        left.fullPageHeight === right.fullPageHeight && left.bgColor === right.bgColor && left.exporting === right.exporting;
       const published = this.state.getState();
       if (equal(published, next)) { this.current = published; }
       else if (!equal(this.current, next)) { this.current = next; }
@@ -111,11 +113,17 @@ export class CanvasFrameInfoOwner {
     const viewMode = read(frame, "viewMode");
     assert(viewMode === "centered" || viewMode === "stretch", "Invalid canvas frame view mode");
     const height = read(frame, "height");
+    const widthMode = read(frame, "widthMode");
+    const heightMode = read(frame, "heightMode");
+    const isWidthHug = widthMode === "hug";
+    const isHeightHug = heightMode === "hug";
     const container = this.models.resolve(read(frame, "container"));
     const component = this.models.resolve(read(container, "component"));
     const componentType = read(component, "type");
-    const device = componentType === "page" ? getDeviceFrame(read(frame, "width"), height) : undefined;
-    const derived = componentType === "page" || (componentType === "plain" && viewMode === "stretch");
+    const device = componentType === "page" && !isWidthHug && !isHeightHug
+      ? getDeviceFrame(read(frame, "width"), height)
+      : undefined;
+    const derived = isHeightHug || componentType === "page" || (componentType === "plain" && viewMode === "stretch");
     const background = read(frame, "bgColor");
     let bgColor: string | undefined = background || undefined;
     if (background && hasTokenRefs(background)) {
@@ -164,8 +172,10 @@ export class CanvasFrameInfoOwner {
     this.dirty = false;
     return Object.freeze({
       deviceContentHeight: device?.contentHeight,
-      viewMode, height, isHeightAutoDerived: derived, exporting: input.exporting,
-      fullPageHeight: input.fullPageHeight && derived && !input.interactive && !input.exporting,
+      viewMode, height, isHeightAutoDerived: derived,
+      isWidthHug, isHeightHug,
+      exporting: input.exporting,
+      fullPageHeight: input.fullPageHeight && derived && !isHeightHug && !input.interactive && !input.exporting,
       bgColor,
     });
   }

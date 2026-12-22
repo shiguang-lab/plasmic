@@ -2,6 +2,7 @@ import { useContentEditorScope } from "@/wab/client/studio-ctx/canvas-content-ed
 import { useEditingTextContext } from "@/wab/client/studio-ctx/editing-text-state";
 import { useAutoOpenedUuid } from "@/wab/client/studio-ctx/auto-open-state";
 import { useFrameHeight } from "@/wab/client/studio-ctx/frame-heights";
+import { useFrameWidth } from "@/wab/client/studio-ctx/frame-width";
 import { useStudioOverlayState } from "@/wab/client/studio-ctx/studio-overlay-state";
 import { screenClipStyle } from "@/wab/client/components/device-frame/screen-clip";
 import { getCanvasScreen, screenBorderClipStyle } from "@/wab/client/components/canvas/canvas-screen-clip";
@@ -1028,6 +1029,7 @@ function HoverBoxGeometry({
   const transformingObject = useStore(viewCtx.studioCtx.transformingObjectStore);
   const draggingObject = useStore(viewCtx.studioCtx.draggingObjectStore);
   useFrameHeight(viewCtx.studioCtx, isKnownArenaFrame(target) ? target : undefined);
+  useFrameWidth(viewCtx.studioCtx, isKnownArenaFrame(target) ? target : undefined);
   const viewProps = computeHoverBoxViewState(viewCtx, target, transformingObject, draggingObject, selectedPart);
   const partElement =
     viewProps.displayProps &&

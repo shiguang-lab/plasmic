@@ -14936,7 +14936,9 @@
       "bgColor": null,
       "name": "",
       "top": null,
-      "left": null
+      "left": null,
+      "widthMode": null,
+      "heightMode": null
     },
     "iUFf6rPMNsP5": {
       "__type": "ArenaFrame",
@@ -14953,7 +14955,9 @@
       "bgColor": null,
       "name": "",
       "top": null,
-      "left": null
+      "left": null,
+      "widthMode": null,
+      "heightMode": null
     },
     "ES0ZG89pCDfL": {
       "__type": "TplComponent",
@@ -15167,5 +15171,5 @@
     "iV2sWwaSguNr": { "__type": "RawText", "markers": [], "text": "Button" }
   },
   "deps": [],
-  "version": "259-add-arena-metadata"
+  "version": "260-add-arena-frame-size-modes"
 }
