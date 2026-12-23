@@ -16,7 +16,7 @@ export interface ImageHitPoint {
   contentHeight: number;
 }
 
-const MIN_SVG_OVERLAY_LONG_SIDE = 120;
+const MIN_SVG_OVERLAY_LONG_SIDE = 64;
 const MIN_SVG_OVERLAY_SHORT_SIDE = 16;
 const MAX_MASK_DIMENSION = 1600;
 const MAX_CACHE_ENTRIES = 32;

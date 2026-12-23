@@ -6,6 +6,7 @@ import { FastBundler } from "@/wab/shared/bundler";
 import { svgData } from "@/wab/client/clipboard/__testonly__/clipboard-test-data";
 import { COPILOT_TOOLS } from "@/wab/client/copilot";
 import * as htmlImporter from "@/wab/client/operations/html-to-tpl";
+import { getFrameHeight, getFrameWidth } from "@/wab/shared/Arenas";
 import { RSH } from "@/wab/shared/RuleSetHelpers";
 import { ensureBaseVariantSetting, getBaseVariant } from "@/wab/shared/Variants";
 import { getTplComponentArg, TplMgr } from "@/wab/shared/TplMgr";
@@ -2135,6 +2136,38 @@ describe("AI prototype editor tools", () => {
     expect(frame.width).toBe(1440);
     expect(frame.height).toBe(1024);
     expect(frame.viewMode).toBe("stretch");
+
+    // Seed stale auto-derived caches, then verify updateArtboard refreshes them
+    // for hug mode so readback and hug->fixed transitions never see stale 1024.
+    expect(getFrameWidth(frame)).toBe(1440);
+    expect(getFrameHeight(frame)).toBe(1024);
+    await call("updateArtboard", {
+      canvasName: "Draft",
+      frameUuid: frame.uuid,
+      width: 2403,
+      height: 2307,
+      widthMode: "hug",
+      heightMode: "hug",
+    });
+    expect(frame.widthMode).toBe("hug");
+    expect(frame.heightMode).toBe("hug");
+    expect(getFrameWidth(frame)).toBe(2403);
+    expect(getFrameHeight(frame)).toBe(2307);
+    await call("updateArtboard", {
+      canvasName: "Draft",
+      frameUuid: frame.uuid,
+      widthMode: "fixed",
+      heightMode: "fixed",
+    });
+    expect(frame.width).toBe(2403);
+    expect(frame.height).toBe(2307);
+    await call("updateArtboard", {
+      canvasName: "Draft",
+      frameUuid: frame.uuid,
+      preset: "Desktop",
+    });
+    expect(getFrameWidth(frame)).toBe(1440);
+    expect(getFrameHeight(frame)).toBe(1024);
 
     const comp = mkComponent({
       name: "Widget",

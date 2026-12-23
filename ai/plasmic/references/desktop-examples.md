@@ -169,12 +169,12 @@ Use `execute` with these exact envelopes:
 
 ```json
 {"name":"read","input":{"collection":"devicePresets","limit":50}}
-{"name":"createComponent","input":{"name":"首页","type":"page","path":"/","preset":"Mobile Large","canvasName":"移动端总览"}}
-{"name":"setPageViewport","input":{"componentUuid":"PAGE_UUID","preset":"Mobile Large"}}
-{"name":"createArtboard","input":{"canvasName":"移动端总览","componentUuid":"PAGE_UUID","preset":"Tablet"}}
+{"name":"createComponent","input":{"name":"首页","type":"page","path":"/","preset":"Desktop","canvasName":"PC 页面总览"}}
+{"name":"setPageViewport","input":{"componentUuid":"PAGE_UUID","preset":"Tablet"}}
+{"name":"createArtboard","input":{"canvasName":"移动端总览","componentUuid":"MOBILE_PAGE_UUID","widthMode":"hug","heightMode":"hug"}}
 ```
 
-Component collections with `view:"contract"` return real contracts. `fromProject` can also scope `componentUuids` or `elements` and verifies their owner; omit it when UUIDs already identify the target. New Pages default to one `Desktop` column; presets only populate frame width and height without hardware chrome. For `Tablet` designs, pass `Tablet` (`768×1024`). For mobile (`phone`) designs, follow the single custom auto-hug canvas + `375px` drawn mobile frames mode in [mobile guide](mobile/index.md) (`widthMode: "hug"`, `heightMode: "hug"` on the canvas artboard). Pass `canvasName` at creation for an explicit group placement. Verify `pageFrames`, `devicePresets` and `canvases`; shorter Preview tests do not add devices. Slot-typed content uses `<slot>`; fix failed required bindings rather than deleting them.
+Component collections with `view:"contract"` return real contracts. `fromProject` can also scope `componentUuids` or `elements` and verifies their owner; omit it when UUIDs already identify the target. New Pages default to one `Desktop` column; presets only populate frame width and height without hardware chrome. For `Tablet` designs, pass `Tablet` (`768×1024`). For mobile (`phone`) designs, follow the custom auto-hug canvas Page(s) + `375px` drawn mobile frames mode in [mobile guide](mobile/index.md) (`widthMode: "hug"`, `heightMode: "hug"` on each overview artboard; split oversized modules by sub-flow inside the same canvas group). Pass `canvasName` at creation for an explicit group placement. Verify `pageFrames`, `devicePresets` and `canvases`; shorter Preview tests do not add devices. Slot-typed content uses `<slot>`; fix failed required bindings rather than deleting them.
 
 ## Interaction conditions and method contracts
 

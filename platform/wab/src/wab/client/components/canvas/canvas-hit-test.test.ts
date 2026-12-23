@@ -325,6 +325,15 @@ describe("canvas-hit-test", () => {
       pickCanvasTargetFromStack([opaqueOverlay, parent], 10, 10, window, opts),
     ).toBe(opaqueOverlay);
 
+    // Short horizontal gutter connectors (>= 64x16) should pass through transparent pixels.
+    const shortConnector = document.createElement("img");
+    shortConnector.setAttribute("src", "https://cdn.example.com/arrow.svg");
+    shortConnector.style.position = "absolute";
+    setRect(shortConnector, { left: 0, top: 0, width: 88, height: 24 });
+    expect(
+      pickCanvasTargetFromStack([shortConnector, parent], 10, 4, window, opts),
+    ).toBe(parent);
+
     // Loading mask fails open so element remains selectable until rasterized.
     const bigSvg = document.createElement("img");
     bigSvg.setAttribute("src", "https://cdn.example.com/big.svg");

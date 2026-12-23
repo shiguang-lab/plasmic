@@ -1,4 +1,4 @@
-import { getFrameHeight } from "@/wab/shared/Arenas";
+import { getFrameHeight, getFrameWidth } from "@/wab/shared/Arenas";
 import { frameSizeGroups } from "@/wab/shared/responsiveness";
 import {
   getDataTokenType,
@@ -175,15 +175,19 @@ export function buildProjectResource(
         componentUuid: frame.container.component.uuid,
         x: frame.left ?? 0,
         y: frame.top ?? 0,
-        width: frame.width,
+        width: getFrameWidth(frame),
         height: getFrameHeight(frame),
+        ...(frame.widthMode ? { widthMode: frame.widthMode } : {}),
+        ...(frame.heightMode ? { heightMode: frame.heightMode } : {}),
         viewMode: frame.viewMode,
       })),
     })),
     pageFrames: site.pageArenas.flatMap(arena =>
       ([["standard", arena.matrix], ["custom", arena.customMatrix]] as const).flatMap(([matrix, grid]) =>
         grid.rows.flatMap((row, rowIndex) => row.cols.map(({ frame }, columnIndex) => ({
-          componentUuid: arena.component.uuid, frameUuid: frame.uuid, width: frame.width, height: getFrameHeight(frame),
+          componentUuid: arena.component.uuid, frameUuid: frame.uuid, width: getFrameWidth(frame), height: getFrameHeight(frame),
+          ...(frame.widthMode ? { widthMode: frame.widthMode } : {}),
+          ...(frame.heightMode ? { heightMode: frame.heightMode } : {}),
           matrix, rowIndex, columnIndex, variantUuids: [...frame.targetVariants, ...frame.targetGlobalVariants].map(v => v.uuid),
         })))
       )

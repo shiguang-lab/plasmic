@@ -69,6 +69,8 @@ import {
   isHeightAutoDerived,
   mkArenaFrame,
   setArenaDescription,
+  updateAutoDerivedFrameHeight,
+  updateAutoDerivedFrameWidth,
 } from "@/wab/shared/Arenas";
 import { VariantOptionsType } from "@/wab/shared/TplMgr";
 import { VariantTplMgr } from "@/wab/shared/VariantTplMgr";
@@ -1050,6 +1052,8 @@ function planMutation(studio: StudioCtx, operation: PrototypeMutation, assets: M
           frame.height = presetSize.height;
           frame.widthMode = "fixed";
           frame.heightMode = "fixed";
+          updateAutoDerivedFrameWidth(frame, presetSize.width);
+          updateAutoDerivedFrameHeight(frame, presetSize.height);
         } else {
           if (input.width !== undefined) {
             frame.width = input.width;
@@ -1069,6 +1073,8 @@ function planMutation(studio: StudioCtx, operation: PrototypeMutation, assets: M
           }
           if (input.widthMode !== undefined) {frame.widthMode = input.widthMode;}
           if (input.heightMode !== undefined) {frame.heightMode = input.heightMode;}
+          if (input.width !== undefined) {updateAutoDerivedFrameWidth(frame, input.width);}
+          if (input.height !== undefined) {updateAutoDerivedFrameHeight(frame, input.height);}
         }
         if (input.x !== undefined) {frame.left = input.x;}
         if (input.y !== undefined) {frame.top = input.y;}

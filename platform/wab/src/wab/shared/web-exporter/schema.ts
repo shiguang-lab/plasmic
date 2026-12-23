@@ -165,6 +165,8 @@ export function projectSchema() {
               y: z.number(),
               width: z.number(),
               height: z.number(),
+              widthMode: z.enum(["fixed", "hug"]).nullable().optional(),
+              heightMode: z.enum(["fixed", "hug"]).nullable().optional(),
               viewMode: z.string().optional(),
             }),
           ),
@@ -182,6 +184,8 @@ export function projectSchema() {
           variantUuids: z.array(z.string()),
           width: z.number(),
           height: z.number(),
+          widthMode: z.enum(["fixed", "hug"]).nullable().optional(),
+          heightMode: z.enum(["fixed", "hug"]).nullable().optional(),
         }),
       )
       .optional()
@@ -197,7 +201,7 @@ export function projectSchema() {
       )
       .optional()
       .describe(
-        "Studio device size presets grouped by Phone, Tablet, Desktop, and TVs; choose a matching built-in preset for the target device (Desktop for PC; Phone or Tablet for mobile) instead of custom dimensions unless explicitly specified.",
+        "Quick frame dimension presets grouped by Phone, Tablet, and Desktop; presets only fill width and height without hardware chrome. Use Desktop for PC pages and custom auto-hug canvases for mobile overview pages.",
       ),
     screenBreakpoints: z
       .array(screenBreakpointSchema())

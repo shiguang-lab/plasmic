@@ -25,4 +25,23 @@ describe("Project Serialization", () => {
     expect(jsonToXml(project, true)).toMatchSnapshot();
     expect(project).toMatchSnapshot();
   });
+
+  it("serializes hug widthMode/heightMode on canvases and pageFrames without altering unset frames", () => {
+    const cloned = generateSiteFromBundle(_bundle as [string, Bundle][]);
+    const pageArena = cloned.pageArenas[0];
+    const pageFrame = pageArena.matrix.rows[0].cols[0].frame;
+    pageFrame.widthMode = "hug";
+    pageFrame.heightMode = "hug";
+
+    const project = buildProjectResource(cloned, undefined, {
+      projectId: "testProjectId",
+    });
+    const exported = project.pageFrames?.find((f) => f.frameUuid === pageFrame.uuid);
+    expect(exported?.widthMode).toBe("hug");
+    expect(exported?.heightMode).toBe("hug");
+    const other = project.pageFrames?.find((f) => f.frameUuid !== pageFrame.uuid);
+    expect(other).toBeDefined();
+    expect("widthMode" in (other ?? {})).toBe(false);
+    expect("heightMode" in (other ?? {})).toBe(false);
+  });
 });

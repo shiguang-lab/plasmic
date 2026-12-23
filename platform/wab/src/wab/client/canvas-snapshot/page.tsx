@@ -17,7 +17,7 @@ import { initRootCanvasPkgs } from "@/wab/client/frame-ctx/windows";
 import { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import { ViewportCtx } from "@/wab/client/studio-ctx/ViewportCtx";
 import { promisifyMethods } from "@/wab/commons/promisify-methods";
-import { getArenaFrames, getFrameHeight } from "@/wab/shared/Arenas";
+import { getArenaFrames, getFrameHeight, getFrameWidth, isFrameSizeHug } from "@/wab/shared/Arenas";
 import { FastBundler } from "@/wab/shared/bundler";
 import type { CanvasSnapshot } from "@/wab/shared/canvas-snapshot";
 import { ensure } from "@/wab/shared/common";
@@ -174,13 +174,13 @@ async function render() {
   const maxWidth = Math.max(...frames.map(({ frame }) => frame.width)),
     maxHeight = Math.max(...frames.map(({ frame }) => getFrameHeight(frame)));
   const boards = frames.map(({ frame }, i) => ({
-    width: frame.width,
+    width: getFrameWidth(frame),
     height: getFrameHeight(frame),
     left: free ? (frame.left ?? 0) : (i % 2) * (maxWidth + 80),
     top: free ? (frame.top ?? 0) : Math.floor(i / 2) * (maxHeight + 80),
   }));
-  const positions = overviewLayout(boards),
-    overview = ensure(document.getElementById("overview"), "Missing overview");
+  let positions = overviewLayout(boards);
+  const overview = ensure(document.getElementById("overview"), "Missing overview");
   // The overview owns the fixed transform. The evaluator sees all selected boards in its viewport.
   studio.viewportCtx = new ViewportCtx({
     initialArena: frames[0].arena,
@@ -215,6 +215,8 @@ async function render() {
     views.splice(0).forEach((view) => studio.disposeViewCtx(view));
     overview.replaceChildren();
     const docs: Document[] = [];
+    const rendered: { i: number; wrapper: HTMLDivElement; iframe: HTMLIFrameElement }[] = [];
+    let hugChanged = false;
     for (const i of indices) {
       const { frame, arena } = frames[i];
       const mark = (phase: string) =>
@@ -268,9 +270,42 @@ async function render() {
           studio.canvasFrameError(frame) || "Artboard failed its first render",
         );
       }
+      if (isFrameSizeHug(frame)) {
+        const measuredW = getFrameWidth(frame);
+        const measuredH = getFrameHeight(frame);
+        if (measuredW !== board.width || measuredH !== board.height) {
+          board.width = measuredW;
+          board.height = measuredH;
+          hugChanged = true;
+        }
+      }
       mark("rendered");
       docs.push(doc);
       views.push(view);
+      rendered.push({ i, wrapper, iframe });
+    }
+    if (hugChanged) {
+      positions = overviewLayout(boards);
+      for (const { i, wrapper, iframe } of rendered) {
+        const board = boards[i],
+          bounds = previewBounds(board),
+          pos = positions[i],
+          scale = pos.width / bounds.width;
+        iframe.width = String(board.width);
+        iframe.height = String(board.height);
+        Object.assign(wrapper.style, {
+          left: pos.left + (board.left - bounds.left) * scale + "px",
+          top: pos.top + (board.top - bounds.top) * scale + "px",
+          width: board.width + "px",
+          height: board.height + "px",
+          transform: "scale(" + scale + ")",
+        });
+      }
+      snapshotRenderer.boards = frames.map(({ frame }, index) => ({
+        id: frame.uuid,
+        arena: free ? 0 : index,
+        ...positions[index],
+      }));
     }
     // A transition handler can reveal media, and loading media can start a transition.
     await waitForCoverTransitions(docs);
