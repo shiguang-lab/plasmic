@@ -25,12 +25,12 @@ vi.mock("@/wab/client/utils/tpl-client-utils", () => ({
 afterEach(() => { document.body.innerHTML = ""; });
 
 it.each([
-  [393, 852, ComponentType.Page, 44],
-  [834, 1194, ComponentType.Page, 18],
-  [1194, 834, ComponentType.Page, 18],
-  [1440, 900, ComponentType.Page, undefined],
-  [393, 852, ComponentType.Plain, undefined],
-])("matches device selection chrome without changing artboard bounds (%s × %s, %s)", (width, height, type, radius) => {
+  [393, 852, ComponentType.Page],
+  [834, 1194, ComponentType.Page],
+  [1194, 834, ComponentType.Page],
+  [1440, 900, ComponentType.Page],
+  [393, 852, ComponentType.Plain],
+])("keeps plain rectangular artboard bounds (%s × %s, %s)", (width, height, type) => {
   const site = createSite();
   const component = mkComponent({ name: "Screen", type, tplTree: mkTplTagX("div") });
   const frame = mkArenaFrame({ site, component, width, height, name: "Screen" });
@@ -44,7 +44,6 @@ it.each([
     variantTplMgr: () => undefined,
   } as unknown as ViewCtx;
   const state = computeHoverBoxViewState(vc, frame, false, false, undefined).displayProps;
-  expect(state?.deviceFrame?.viewportRadius).toBe(radius);
   expect(state?.visibleBox).toEqual({ top: 20, left: 30, width, height });
 });
 

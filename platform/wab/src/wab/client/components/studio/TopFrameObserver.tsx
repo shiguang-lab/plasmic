@@ -239,14 +239,23 @@ export const TopFrameObserver = React.memo(function TopFrameObserverContent({
             }
           : undefined;
       },
-      getPublishPages: async () =>
-        studioCtx.site.components
-          .filter(isPageComponent)
+      getPublishPages: async () => {
+        const seen = new Set<string>();
+        return studioCtx.site.pageArenas
+          .map((arena) => arena.component)
+          .filter((component) => {
+            if (!isPageComponent(component) || seen.has(component.uuid)) {
+              return false;
+            }
+            seen.add(component.uuid);
+            return true;
+          })
           .map((component) => ({
             id: component.uuid,
             name: component.name,
             path: ensure(component.pageMeta, "Page metadata is required").path,
-          })),
+          }));
+      },
       getLatestPublishedVersionId: async () => studioCtx.releases[0]?.id,
       getProjectReleases: async (opts) => studioCtx.getProjectReleases(opts),
       publishVersion: async (versionTags, versionDesc, branchId) =>

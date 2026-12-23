@@ -38,7 +38,7 @@ import {
 export const OutlineTab = React.memo(OutlineTab_);
 
 function OutlineTab_() {
-  const { t: uiT, label: uiLabel } = useI18n();
+  const { t: uiT } = useI18n();
   const studioCtx = useStudioCtx();
   useStore(studioCtx.uiEnvironment.store, (state) => state.contentEditorMode);
   const world = studioCtx.arenaState.lifetime();
@@ -104,8 +104,8 @@ function OutlineTab_() {
     !frames.slice(0, 4).includes(currentArenaFrame)
       ? [...frames.slice(0, 3), currentArenaFrame]
       : frames.slice(0, 4);
-  const frameDevice = (frame: ArenaFrame) => metadata.groups.flatMap((group) => group.frames).find((row) => row.frame === frame)?.device;
-  const device = currentArenaFrame ? frameDevice(currentArenaFrame) : undefined;
+  const frameSize = (frame: ArenaFrame) => metadata.groups.flatMap((group) => group.frames).find((row) => row.frame === frame)?.size;
+  const size = currentArenaFrame ? frameSize(currentArenaFrame) : undefined;
   const pageExpanded =
     !page ||
     !currentArenaFrame ||
@@ -115,9 +115,9 @@ function OutlineTab_() {
     : currentArenaFrame
       ? uiT(
           isPageArena(arena)
-            ? "Page editing · {device}"
-            : "Component editing · {device}",
-          { device: uiLabel(ensure(device, "Current frame device")) },
+            ? "Page editing · {size}"
+            : "Component editing · {size}",
+          { size: ensure(size, "Current frame size") },
         )
       : kind;
   const tree = (
@@ -263,7 +263,7 @@ function OutlineTab_() {
               title={frameLabel(frame)}
               onClick={() => selectFrame(frame)}
             >
-              {page ? uiLabel(ensure(frameDevice(frame), "Frame device")) : frameLabel(frame)}
+              {page ? ensure(frameSize(frame), "Frame size") : frameLabel(frame)}
             </Button>
           ))}
         </div>
@@ -288,7 +288,7 @@ function OutlineTab_() {
             <FiHash size={14} />
             <span className={panelStyles.scopeName}>
               {metadata.arenaName} ·{" "}
-              {uiLabel(ensure(device, "Current page device"))}
+              {ensure(size, "Current page size")}
             </span>
           </Button>
         </div>

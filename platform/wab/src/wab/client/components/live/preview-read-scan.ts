@@ -1,5 +1,4 @@
 import styles from "@/wab/client/components/canvas/CopilotActivityOverlay.module.scss";
-import { screenClipStyle, viewportScreen } from "@/wab/client/components/device-frame/screen-clip";
 import {
   clipBox,
   computeClipBounds,
@@ -46,7 +45,6 @@ export function installPreviewReadScan(win: Window) {
     region.remove();
   };
   const position = () => {
-    const screen = viewportScreen(iframe.style.clipPath ? container : iframe);
     if (!target) {
       Object.assign(region.style, {
         inset: "0",
@@ -75,7 +73,7 @@ export function installPreviewReadScan(win: Window) {
       width: `${rect.width}px`,
       height: `${rect.height}px`,
       borderRadius: "",
-      clipPath: screen ? screenClipStyle(screen, bounds).clipPath : "",
+      clipPath: "",
     });
     return true;
   };

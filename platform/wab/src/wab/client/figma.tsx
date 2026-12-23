@@ -1296,6 +1296,7 @@ const getNodeToTplNode = (
           maxHeight,
           transform,
           transformOrigin,
+          flexShrink,
           ...textStyle
         } = styles;
 
@@ -1315,6 +1316,7 @@ const getNodeToTplNode = (
             maxHeight,
             transform,
             transformOrigin,
+            flexShrink,
           }).filter(([_, value]) => typeof value !== "undefined"),
         );
 

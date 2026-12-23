@@ -14,24 +14,18 @@ export function makeFrameSizeMenu({
   onSelectCustom?: () => void;
   studioCtx: StudioCtx;
 }) {
+  const sizes = frameSizeGroups.flatMap((group) => group.sizes);
   return (
     <Menu>
-      {frameSizeGroups.map((group) => (
-        <Menu.SubMenu
-          key={group.groupName}
-          title={<span>{group.groupName}</span>}
-        >
-          {group.sizes.map((size) => (
-            <Menu.Item key={size.name} onClick={() => onClick(size)}>
-              <span className={sty.screenSizeMenuItem}>
-                {size.name}{" "}
-                <div className={sty.screenSizeDims}>
-                  {size.width} x {size.height}
-                </div>
-              </span>
-            </Menu.Item>
-          ))}
-        </Menu.SubMenu>
+      {sizes.map((size) => (
+        <Menu.Item key={size.name} onClick={() => onClick(size)}>
+          <span className={sty.screenSizeMenuItem}>
+            {size.name}{" "}
+            <div className={sty.screenSizeDims}>
+              {size.width} x {size.height}
+            </div>
+          </span>
+        </Menu.Item>
       ))}
       {onSelectCustom && (
         <Menu.Item key="custom" onClick={onSelectCustom}>

@@ -324,13 +324,13 @@ const EDIT_TOOL_META = {
     toolName: "updateArtboard",
     title: "Resize and arrange a preview artboard",
     description:
-      "Update viewport dimensions, size modes (fixed or hug to fit content), position, or view mode (stretch to fill the canvas or centered with default padding) of an existing mixed-canvas frame, preserving its component reference. Prefer preset from devicePresets for standard Desktop, Phone, or Tablet devices instead of arbitrary dimensions.",
+      "Update viewport dimensions, size modes (fixed or hug to fit content), position, or view mode (stretch to fill the canvas or centered with default padding) of an existing mixed-canvas frame, preserving its component reference. Presets only populate width and height; use hug for mobile overview canvases.",
     inputSchema: z
       .object({
         canvasName: uuid,
         frameUuid: uuid,
         targetCanvasName: uuid.optional().describe("Move this existing frame to another mixed canvas."),
-        preset: uuid.optional().describe("Native Studio device preset name from devicePresets. Applies that preset's width and height and resets widthMode/heightMode to fixed; cannot be combined with width or height."),
+        preset: uuid.optional().describe("Studio size preset name from devicePresets. Applies that preset's width and height and resets widthMode/heightMode to fixed; cannot be combined with width or height."),
         width: z.number().int().min(320).max(4096).optional(),
         height: z.number().int().min(1).max(16384).optional(),
         widthMode: z.enum(["fixed", "hug"]).optional().describe("Whether frame width is fixed or hugs its content."),
@@ -344,14 +344,14 @@ const EDIT_TOOL_META = {
   },
   setPageViewport: {
     toolName: "setPageViewport",
-    title: "Set page preview device preset",
+    title: "Set page preview size preset",
     description:
-      "Set Page arena columns to a single Studio device preset (Desktop by default; choose a Phone or Tablet preset from devicePresets for mobile designs), removing other device columns. Supply componentUuid to change only that page; omission changes all pages. Keeps page definitions and variant rows. Custom variant frames use the same size. Does not change page CSS; update fixed root constraints separately.",
+      "Set Page arena columns to a single Studio size preset (Desktop by default; presets only fill width and height without hardware chrome), removing other columns. Supply componentUuid to change only that page; omission changes all pages. Keeps page definitions and variant rows. Custom variant frames use the same size. Does not change page CSS; update fixed root constraints separately.",
     inputSchema: z
       .object({
         preset: uuid.default("Desktop"),
         componentUuid: uuid.optional(),
-        frameUuid: uuid.optional().describe("Change only this dedicated page frame. Requires componentUuid. Omit to consolidate device columns."),
+        frameUuid: uuid.optional().describe("Change only this dedicated page frame. Requires componentUuid. Omit to consolidate columns."),
       })
       .strict(),
     outputSchema: mutationReceiptSchema,
@@ -368,12 +368,12 @@ const EDIT_TOOL_META = {
     toolName: "createArtboard",
     title: "Place an artboard on a freeform canvas",
     description:
-      "Add an existing local page/component at a Studio device preset or explicit viewport size. Prefer preset from devicePresets for standard Desktop, Phone, or Tablet devices instead of arbitrary dimensions. Set widthMode/heightMode to hug to let a custom artboard grow and shrink with its content. Defaults to non-overlapping placement; x/y supply explicit canvas coordinates. Studio normalizes all artboards to a nonnegative origin; read returned canvas positions after insertion.",
+      "Add an existing local page/component at a Studio size preset or explicit viewport size. Presets only populate width and height without hardware chrome. Set widthMode/heightMode to hug to let a custom artboard grow and shrink with its content. Defaults to non-overlapping placement; x/y supply explicit canvas coordinates. Studio normalizes all artboards to a nonnegative origin; read returned canvas positions after insertion.",
     inputSchema: z
       .object({
         canvasName: uuid,
         componentUuid: uuid,
-        preset: uuid.optional().describe("Native Studio device preset name from devicePresets. Sets width and height to that preset when width and height are omitted."),
+        preset: uuid.optional().describe("Studio size preset name from devicePresets. Sets width and height to that preset when width and height are omitted."),
         width: z.number().int().min(320).max(4096).optional(),
         height: z.number().int().min(1).max(16384).optional(),
         widthMode: z.enum(["fixed", "hug"]).optional().describe("Whether frame width is fixed or hugs its content."),
@@ -439,13 +439,13 @@ const EDIT_TOOL_META = {
     toolName: "createComponent",
     title: "Create page or reusable component",
     description:
-      "Create an editable empty page/component. A page starts with one device column using the live Studio preset (Desktop by default; choose a Phone or Tablet preset from devicePresets for mobile designs) and is listed in the read-only project page overview. Specify canvasName to place a frame in a business canvas. Then insertHtml into its root. Names and page paths must be unique.",
+      "Create an editable empty page/component. A page starts with one column using the live Studio size preset (Desktop by default; presets only fill width and height without hardware chrome) and is listed in the read-only project page overview. Specify canvasName to place a frame in a business canvas. Then insertHtml into its root. Names and page paths must be unique.",
     inputSchema: z
       .object({
         name: uuid,
         type: z.enum(["page", "component"]).default("page"),
         canvasName: uuid.optional(),
-        preset: uuid.default("Desktop").describe("Native device preset for a new page (choose a Phone or Tablet preset from devicePresets for mobile designs); ignored for reusable components"),
+        preset: uuid.default("Desktop").describe("Quick frame size preset for a new page (only fills width and height; use hug artboards for mobile overview canvases); ignored for reusable components"),
         path: z
           .string()
           .regex(/^\/(?!\/)/)
@@ -980,7 +980,7 @@ const EDIT_TOOL_META = {
     toolName: "validate",
     title: "Validate prototype structure",
     description:
-      "Check model invariants and return errors, structural warnings and checked component counts. Does not enforce a component-library preference or verify business behavior/visual quality; verify Preview at required devices and viewport sizes.",
+      "Check model invariants and return errors, structural warnings and checked component counts. Does not enforce a component-library preference or verify business behavior/visual quality; verify Preview at required viewport sizes.",
     inputSchema: z
       .object({ componentUuids: z.array(uuid).optional() })
       .strict(),

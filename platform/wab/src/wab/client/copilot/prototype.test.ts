@@ -277,9 +277,9 @@ describe("AI prototype editor tools", () => {
     const before = await call("read", { view: "full" });
     await expect(call("createComponent", { name: "InvalidDevice", preset: "Unknown" })).rejects.toThrow("Unknown Studio device preset");
     expect(await call("read", { view: "full" })).toEqual(before);
-    await call("createComponent", { name: "RequestedMobile", preset: "iPhone 8 Plus" });
+    await call("createComponent", { name: "RequestedMobile", preset: "Mobile Large" });
     const mobile = (await call("read", { view: "full" })).results[0].pageFrames.at(-1);
-    expect([mobile.width, mobile.height]).toEqual([414, 736]);
+    expect([mobile.width, mobile.height]).toEqual([390, 844]);
   });
 
   it("keeps canvas edits usable on a server without canvas descriptions", async () => {
@@ -344,8 +344,8 @@ describe("AI prototype editor tools", () => {
   it("resizes an exact page frame and avoids inheriting duplicate phone columns", async () => {
     const { call, createPage, studioCtx } = fixture();
     const page = await createPage("Plan");
-    await call("setPageViewport", { componentUuid: page.uuid, preset: "iPhone 8 Plus" });
-    await studioCtx.changeUnsafe(() => addScreenSizeToPageArenas({ site: studioCtx.site, width: 414, height: 736 }));
+    await call("setPageViewport", { componentUuid: page.uuid, preset: "Mobile Large" });
+    await studioCtx.changeUnsafe(() => addScreenSizeToPageArenas({ site: studioCtx.site, width: 390, height: 844 }));
     const inherited = await studioCtx.changeUnsafe(() => studioCtx.tplMgr().addComponent({
       name: "Activity", type: ComponentType.Page, pageMeta: { path: "/activity" },
     }));
@@ -354,20 +354,24 @@ describe("AI prototype editor tools", () => {
     expect(getPageArena(studioCtx.site, inherited)!.matrix.rows[0].cols).toHaveLength(1);
     const [first, second] = firstRow.cols.map(cell => cell.frame);
     await call("setPageViewport", { componentUuid: page.uuid, frameUuid: second.uuid, preset: "Desktop" });
-    expect([first.width, first.height, second.width, second.height]).toEqual([414, 736, 1440, 1024]);
+    expect([first.width, first.height, second.width, second.height]).toEqual([390, 844, 1440, 1024]);
   });
 
-  it("exposes grouped devicePresets and applies mobile and tablet presets across pages and artboards", async () => {
+  it("exposes slimmed devicePresets and applies presets across pages and artboards", async () => {
     const { call, studioCtx } = fixture();
     const presetsRead = await call("read", { collection: "devicePresets", limit: 50 });
     const presets = presetsRead.results[0].devicePresets;
-    expect(presets).toContainEqual({ name: "iPhone 13 & 14", groupName: "Phone", width: 390, height: 844 });
-    expect(presets).toContainEqual({ name: 'iPad Pro 11"', groupName: "Tablet", width: 834, height: 1194 });
-    expect(presets).toContainEqual({ name: "Desktop", groupName: "Desktop", width: 1440, height: 1024 });
+    expect(presets).toEqual([
+      { name: "Desktop", groupName: "Desktop", width: 1440, height: 1024 },
+      { name: "Laptop", groupName: "Desktop", width: 1280, height: 720 },
+      { name: "Tablet", groupName: "Tablet", width: 768, height: 1024 },
+      { name: "Mobile", groupName: "Phone", width: 375, height: 812 },
+      { name: "Mobile Large", groupName: "Phone", width: 390, height: 844 },
+    ]);
 
     await call("createCanvas", { name: "MobileFlow" });
     const created = await call("createComponent", {
-      name: "MobileHome", type: "page", path: "/mobile-home", preset: "iPhone 13 & 14", canvasName: "MobileFlow",
+      name: "MobileHome", type: "page", path: "/mobile-home", preset: "Mobile Large", canvasName: "MobileFlow",
     });
     const pageUuid = created.created.find((item: { kind: string }) => item.kind === "Component").uuid;
     const arena = ensure(studioCtx.site.arenas.find((a) => a.name === "MobileFlow"), "MobileFlow canvas");
@@ -376,18 +380,18 @@ describe("AI prototype editor tools", () => {
     expect([pageArena.matrix.rows[0].cols[0].frame.width, pageArena.matrix.rows[0].cols[0].frame.height]).toEqual([390, 844]);
 
     const tabletArtboard = await call("createArtboard", {
-      canvasName: "MobileFlow", componentUuid: pageUuid, preset: 'iPad Pro 11"',
+      canvasName: "MobileFlow", componentUuid: pageUuid, preset: "Tablet",
     });
     const tabletFrameUuid = tabletArtboard.created[0].uuid;
     const tabletFrame = ensure(arena.children.find((f) => f.uuid === tabletFrameUuid), "Tablet artboard");
-    expect([tabletFrame.width, tabletFrame.height]).toEqual([834, 1194]);
+    expect([tabletFrame.width, tabletFrame.height]).toEqual([768, 1024]);
 
-    await call("updateArtboard", { canvasName: "MobileFlow", frameUuid: tabletFrameUuid, preset: "Android Large" });
-    expect([tabletFrame.width, tabletFrame.height]).toEqual([360, 800]);
+    await call("updateArtboard", { canvasName: "MobileFlow", frameUuid: tabletFrameUuid, preset: "Mobile" });
+    expect([tabletFrame.width, tabletFrame.height]).toEqual([375, 812]);
 
     await expect(call("createArtboard", { canvasName: "MobileFlow", componentUuid: pageUuid })).rejects.toThrow("Provide preset, or both width and height");
-    await expect(call("createArtboard", { canvasName: "MobileFlow", componentUuid: pageUuid, preset: "iPhone 13 & 14", width: 390, height: 844 })).rejects.toThrow("Provide either preset or width and height, not both");
-    await expect(call("updateArtboard", { canvasName: "MobileFlow", frameUuid: tabletFrameUuid, preset: "iPhone 13 & 14", width: 390 })).rejects.toThrow("Provide either preset or width/height, not both");
+    await expect(call("createArtboard", { canvasName: "MobileFlow", componentUuid: pageUuid, preset: "Mobile Large", width: 390, height: 844 })).rejects.toThrow("Provide either preset or width and height, not both");
+    await expect(call("updateArtboard", { canvasName: "MobileFlow", frameUuid: tabletFrameUuid, preset: "Mobile Large", width: 390 })).rejects.toThrow("Provide either preset or width/height, not both");
   });
 
   it("audits group entrances by frame and reorders existing artboards as one undoable edit", async () => {

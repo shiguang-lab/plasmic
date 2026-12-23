@@ -108,18 +108,16 @@ function render(children: React.ReactNode) {
     ),
   });
 }
-test.each([[393, 852, "Phone"], [834, 1194, "Tablet"], [1440, 900, "Desktop"]] as const)("custom dimensions select the matching device control (%i × %i)", (width, height, device) => {
+test.each([[393, 852], [834, 1194], [1440, 900]] as const)("custom dimensions display exact size without device mode or rotation controls (%i × %i)", (width, height) => {
   mocks.preview.viewport = "custom";
   mocks.preview.width = width;
   mocks.preview.height = height;
   render(<PreviewTopBar />);
-  expect(screen.getByRole("radio", { name: new RegExp(` ${device}$`) })).toHaveProperty("checked", true);
-  if (device !== "Desktop") {
-    fireEvent.click(screen.getByRole("button", { name: "Switch to landscape" }));
-    expect(mocks.preview.pushViewport).toHaveBeenLastCalledWith({ viewport: "custom", width: height, height: width });
-  } else {
-    expect(screen.queryByRole("button", { name: "Switch to portrait" })).toBeNull();
-  }
+  expect(screen.getByRole("button", { name: "Preview viewport" }).textContent).toContain(`${width} × ${height}`);
+  expect(screen.queryByRole("radio", { name: /Phone$/ })).toBeNull();
+  expect(screen.queryByRole("radio", { name: /Tablet$/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Switch to landscape" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Switch to portrait" })).toBeNull();
 });
 test("omits sharing and shows more only when variants exist", () => {
   const view = render(<PreviewTopBar />);

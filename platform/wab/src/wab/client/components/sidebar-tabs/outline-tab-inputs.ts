@@ -2,7 +2,6 @@ import type { CanvasViewFieldRecipe } from "@/wab/client/components/canvas/canva
 import { canvasVariantChromeFields } from "@/wab/client/components/canvas/canvas-variant-chrome-inputs";
 import { getArenaFrameDesc, getArenaFrames, getArenaName, isMixedArena, isPageArena, type AnyArena } from "@/wab/shared/Arenas";
 import { getComponentArenaRowLabel } from "@/wab/shared/component-arenas";
-import { frameSizeGroups } from "@/wab/shared/responsiveness";
 import { ensure, switchType } from "@/wab/shared/common";
 import { allComponentVariants } from "@/wab/shared/core/components";
 import { getDisplayVariants, isCodeComponentVariant } from "@/wab/shared/Variants";
@@ -21,18 +20,15 @@ export function outlineTabPresentation(site: Site, arena: AnyArena | null) {
   return {
     arenaName,
     groups: groups.map((group) => ({ ...group, frames: group.frames.map((frame) => {
-      const preset = frameSizeGroups.find((item) => item.sizes.some(({ width, height }) =>
-        (width === frame.width && height === frame.height) || (height === frame.width && width === frame.height),
-      ))?.groupName;
-      const device = preset === "Phone" ? "Mobile" : preset ?? (frame.width <= 640 ? "Mobile" : frame.width < 1024 ? "Tablet" : "Desktop");
+      const size = `${frame.width} × ${frame.height}`;
       const variants = page ? getDisplayVariants({ site, frame, isPageArena: true }).map((variant) => variant.displayName).join(" + ") : "";
-      const label = page ? `${arenaName} · ${frame.width} × ${frame.height}${variants ? ` · ${variants}` : ""}` : getArenaFrameDesc(ensure(arena, "Expected current arena"), frame, site);
-      return { frame, uuid: frame.uuid, device, label };
+      const label = page ? `${arenaName} · ${size}${variants ? ` · ${variants}` : ""}` : getArenaFrameDesc(ensure(arena, "Expected current arena"), frame, site);
+      return { frame, uuid: frame.uuid, size, label };
     }) })),
   };
 }
 
-/** Only the labels, size/device choices and overview policy read by OutlineTab. */
+/** Only the labels, sizes and overview policy read by OutlineTab. */
 export function outlineTabFields(site: Site, arena: AnyArena | null, field: Parameters<CanvasViewFieldRecipe>[0]) {
   field(site, "components", "arenas");
   site.components.forEach((component) => field(component, "type"));

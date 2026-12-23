@@ -162,7 +162,7 @@ it("switches real page sizes using the existing frame selection operation", () =
   expect(screen.queryByRole("menu")).toBeNull();
   const mobileButton = ensure(
     screen
-      .getAllByRole("button", { name: "Mobile" })
+      .getAllByRole("button", { name: "390 × 844" })
       .find((button) => button.title.includes("390 × 844")),
     "Mobile artboard button",
   );
@@ -171,14 +171,14 @@ it("switches real page sizes using the existing frame selection operation", () =
     frame: second,
     autoZoom: true,
   });
-  expect(screen.getByText("Page editing · Mobile")).toBeDefined();
+  expect(screen.getByText("Page editing · 390 × 844")).toBeDefined();
   expect(
-    screen.getByRole("button", { name: "Customers · Mobile", expanded: true }),
+    screen.getByRole("button", { name: "Customers · 390 × 844", expanded: true }),
   ).toBeDefined();
   expect(mobileButton.getAttribute("aria-pressed")).toBe("true");
 });
 
-it("uses the page title only to fold layers and reopens them through device buttons", () => {
+it("uses the page title only to fold layers and reopens them through size buttons", () => {
   const { site, component } = setup();
   const arena = ensure(
     site.pageArenas.find((a) => a.component === component),
@@ -193,34 +193,34 @@ it("uses the page title only to fold layers and reopens them through device butt
   render(<OutlineTab />);
   expect(screen.getByText("Desktop layers")).toBeDefined();
   fireEvent.click(
-    screen.getByRole("button", { name: "Customers · Desktop", expanded: true }),
+    screen.getByRole("button", { name: "Customers · 1440 × 1024", expanded: true }),
   );
   expect(screen.queryByText("Desktop layers")).toBeNull();
   expect(
     screen.getByRole("button", {
-      name: "Customers · Desktop",
+      name: "Customers · 1440 × 1024",
       expanded: false,
     }),
   ).toBeDefined();
   expect(fixture.ctx.setStudioFocusOnFrame).not.toHaveBeenCalled();
   expect(screen.queryByRole("menu")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Desktop" }));
+  fireEvent.click(screen.getByRole("button", { name: "1440 × 1024" }));
   expect(screen.getByText("Desktop layers")).toBeDefined();
   expect(
-    screen.getByRole("button", { name: "Customers · Desktop", expanded: true }),
+    screen.getByRole("button", { name: "Customers · 1440 × 1024", expanded: true }),
   ).toBeDefined();
 });
 
 it.each([
-  [1440, 1024, "Desktop"],
-  [1440, 960, "Tablet"],
-  [1194, 834, "Tablet"],
-  [390, 844, "Mobile"],
-  [1366, 768, "Desktop"],
-  [900, 700, "Tablet"],
-  [600, 900, "Mobile"],
-  [3840, 2160, "TVs"],
-])("shows the device for a %s × %s page viewport", (width, height, device) => {
+  [1440, 1024],
+  [1440, 960],
+  [1194, 834],
+  [390, 844],
+  [1366, 768],
+  [900, 700],
+  [600, 900],
+  [3840, 2160],
+])("shows the dimensions for a %s × %s page viewport", (width, height) => {
   const { site, component } = setup();
   const arena = ensure(
     site.pageArenas.find((a) => a.component === component),
@@ -232,8 +232,7 @@ it.each([
   fixture.ctx.currentArena = arena;
   fixture.ctx.selectedFrame = frame;
   render(<OutlineTab />);
-  expect(screen.getByText(`Page editing · ${device}`)).toBeDefined();
-  expect(screen.queryByText(`Page editing · ${width} × ${height}`)).toBeNull();
+  expect(screen.getByText(`Page editing · ${width} × ${height}`)).toBeDefined();
 });
 
 it("updates the arena footer count when artboards change", () => {
@@ -257,7 +256,7 @@ it("updates the arena footer count when artboards change", () => {
   expect(screen.getByText("Arena · 3 artboards")).toBeDefined();
 });
 
-it("shows the current component editing device", () => {
+it("shows the current component editing size", () => {
   const { site } = setup();
   const component = new TplMgr({ site }).addComponent({
     name: "CustomerCard",
@@ -271,7 +270,7 @@ it("shows the current component editing device", () => {
   fixture.ctx.currentArena = arena;
   fixture.ctx.selectedFrame = frame;
   render(<OutlineTab />);
-  expect(screen.getByText("Component editing · Desktop")).toBeDefined();
+  expect(screen.getByText(`Component editing · ${frame.width} × ${frame.height}`)).toBeDefined();
 });
 
 it("offers only collapse all without layer search or expand all", () => {
@@ -293,11 +292,11 @@ it("updates page name, viewport size and device from committed native metadata",
   fixture.ctx.currentArena = arena; fixture.ctx.selectedFrame = frame;
   render(<OutlineTab />);
   act(() => edit(() => { component.name = "Accounts"; frame.width = 390; frame.height = 844; }));
-  expect(screen.getByRole("button", { name: "Accounts · Mobile", expanded: true })).toBeDefined();
-  const viewportButton = ensure(screen.getAllByRole("button", { name: "Mobile" }).find((button) => button.title === "Accounts · 390 × 844"), "Renamed 390 × 844 viewport button");
+  expect(screen.getByRole("button", { name: "Accounts · 390 × 844", expanded: true })).toBeDefined();
+  const viewportButton = ensure(screen.getAllByRole("button", { name: "390 × 844" }).find((button) => button.title === "Accounts · 390 × 844"), "Renamed 390 × 844 viewport button");
   expect(viewportButton.title).toBe("Accounts · 390 × 844");
   expect(viewportButton.getAttribute("aria-pressed")).toBe("true");
-  expect(screen.getByText("Page editing · Mobile")).toBeDefined();
+  expect(screen.getByText("Page editing · 390 × 844")).toBeDefined();
 });
 
 it("updates an artboard label through native model publication", () => {

@@ -177,10 +177,8 @@ test("a phone page scrolls inside its full screen and returns from full height",
         import { createRoot } from "react-dom/client";
         import { CanvasFrame } from "../canvas-packages/src/canvas-frame";
         import { handleCanvasContentWheel } from "./src/wab/client/components/canvas/canvas-scroll";
-        import { deviceViewportStyle, getDeviceFrame } from "./src/wab/client/components/device-frame/device-frame";
-        const device = getDeviceFrame(393, 852);
-        Object.assign(window.frameElement.style, deviceViewportStyle(device));
-        let info = { viewMode: "stretch", height: 852, deviceContentHeight: device.contentHeight, isHeightAutoDerived: true, fullPageHeight: false };
+        Object.assign(window.frameElement.style, { position: "absolute", left: "0px", top: "0px", width: "100%", height: "852px" });
+        let info = { viewMode: "stretch", height: 852, isHeightAutoDerived: true, fullPageHeight: false };
         const listeners = new Set();
         const frameInfo = { getState: () => info, getInitialState: () => info,
           subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); } };

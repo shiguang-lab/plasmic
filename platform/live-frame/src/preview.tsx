@@ -1,6 +1,4 @@
 import * as React from "react";
-import { runPageTransition } from "../../shared/preview/src/transitions";
-import type { PageNavigationTransition, PreviewDevice } from "../../shared/preview/src/transitions";
 
 export type PreviewRender =
   | { notFound: string }
@@ -11,8 +9,6 @@ export type PreviewRender =
       componentUuid: string;
       isPage: boolean;
       pagePath?: string;
-      device?: PreviewDevice;
-      transition?: PageNavigationTransition;
       depCss: string[];
       propsModule: string;
       globalContexts?: string;
@@ -120,10 +116,7 @@ export function createPreview(Sub: any, require: (spec: string) => any, renderRo
     const session = new PreviewSession(initialProps, spec.globals);
     const previous = current;
     current = session;
-    const transition = previous && spec.isPage && currentPath !== spec.pagePath &&
-      currentPath === spec.transition?.fromPath && spec.pagePath === spec.transition?.toPath
-      ? { ...spec.transition, device: spec.device } : undefined;
-    return runPageTransition(document, () => renderRoot(<PreviewRoot session={session} definition={definition} />), transition).then(() => {
+    return renderRoot(<PreviewRoot session={session} definition={definition} />).then(() => {
       previous?.retire();
       currentPath = spec.pagePath;
     }, error => {

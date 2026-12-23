@@ -10,8 +10,10 @@ export const schema = parseSchema(`
   message Image { byte[] hash = 1; }
   message Paint { string type = 1; Color color = 2; Image image = 3; bool visible = 4; VariableData colorVar = 5; float opacity = 6; }
   message LineHeight { float value = 1; string units = 2; }
+  message LetterSpacing { float value = 1; string units = 2; }
+  message Effect { string type = 1; float radius = 2; float spread = 3; Point offset = 4; Color color = 5; bool visible = 6; }
   message GuidPath { GUID[] guids = 1; }
-  message Symbol { GUID symbolID = 1; Node[] symbolOverrides = 2; }
+  message Symbol { GUID symbolID = 1; Node[] symbolOverrides = 2; float uniformScaleFactor = 3; }
   message FontName { string family = 1; string style = 2; }
   message TextData { string characters = 1; uint[] characterStyleIDs = 2; Node[] styleOverrideTable = 3; }
   message Geometry { uint commandsBlob = 1; string windingRule = 2; }
@@ -54,6 +56,9 @@ export const schema = parseSchema(`
     string strokeAlign = 46; Geometry[] strokeGeometry = 47; ArcData arcData = 48;
     bool resizeToFit = 49; bool frameMaskDisabled = 50; DynamicStrokeSettings dynamicStrokeSettings = 51;
     OptionalVector minSize = 52; OptionalVector maxSize = 53;
+    float cornerRadius = 54; LetterSpacing letterSpacing = 55;
+    float stackHorizontalPadding = 56; float stackVerticalPadding = 57;
+    Effect[] effects = 58; string scrollDirection = 59;
   }
   message Blob { byte[] bytes = 1; }
   message Message { Node[] nodeChanges = 1; Blob[] blobs = 2; }

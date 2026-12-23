@@ -7,14 +7,10 @@ export interface PreviewViewport {
   height: number;
 }
 
-export const DEVICE_VIEWPORTS = {
-  phone: { width: 390, height: 844 },
-  tablet: { width: 768, height: 1024 },
-};
-
+/** Legacy phone/tablet URL modes map to custom dimensions without hardware chrome. */
 export function parseViewportMode(value: string | null): PreviewViewportMode {
   return value === "phone" || value === "tablet" || value === "custom"
-    ? value
+    ? "custom"
     : "desktop";
 }
 

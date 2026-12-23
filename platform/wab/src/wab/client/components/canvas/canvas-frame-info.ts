@@ -1,4 +1,3 @@
-import { getDeviceFrame } from "@/wab/client/components/device-frame/device-frame";
 import type { CanvasFrameInfo } from "@/wab/client/components/canvas/canvas-rendering";
 import type { ModelFieldStore, ModelSnapshots } from "@/wab/client/studio-ctx/model-snapshots";
 import type { ViewCtx } from "@/wab/client/studio-ctx/view-ctx";
@@ -88,7 +87,7 @@ export class CanvasFrameInfoOwner {
       const next = this.capture(input);
       this.viewInputs = input;
       const equal = (left: CanvasFrameInfo, right: CanvasFrameInfo) => left.viewMode === right.viewMode && left.height === right.height &&
-        left.deviceContentHeight === right.deviceContentHeight && left.isHeightAutoDerived === right.isHeightAutoDerived &&
+        left.isHeightAutoDerived === right.isHeightAutoDerived &&
         left.isWidthHug === right.isWidthHug && left.isHeightHug === right.isHeightHug &&
         left.fullPageHeight === right.fullPageHeight && left.bgColor === right.bgColor && left.exporting === right.exporting;
       const published = this.state.getState();
@@ -120,9 +119,6 @@ export class CanvasFrameInfoOwner {
     const container = this.models.resolve(read(frame, "container"));
     const component = this.models.resolve(read(container, "component"));
     const componentType = read(component, "type");
-    const device = componentType === "page" && !isWidthHug && !isHeightHug
-      ? getDeviceFrame(read(frame, "width"), height)
-      : undefined;
     const derived = isHeightHug || componentType === "page" || (componentType === "plain" && viewMode === "stretch");
     const background = read(frame, "bgColor");
     let bgColor: string | undefined = background || undefined;
@@ -171,7 +167,6 @@ export class CanvasFrameInfoOwner {
     }
     this.dirty = false;
     return Object.freeze({
-      deviceContentHeight: device?.contentHeight,
       viewMode, height, isHeightAutoDerived: derived,
       isWidthHug, isHeightHug,
       exporting: input.exporting,

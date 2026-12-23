@@ -934,5 +934,119 @@ describe("Figma module", function () {
         }
       }
     });
+
+    it("maps overflowDirection to scroll CSS and prevents non-growing auto-layout children from shrinking", () => {
+      const site = createSite();
+      const tplMgr = createTplMgr(site);
+      const vtm = createVariantTplMgr(site, tplMgr);
+      const siteOps = createSiteOps(tplMgr);
+      const hugSection: any = {
+        id: "3:2",
+        type: "FRAME",
+        name: "BodySection",
+        visible: true,
+        opacity: 1,
+        blendMode: "PASS_THROUGH",
+        clipsContent: true,
+        layoutPositioning: "AUTO",
+        layoutAlign: "STRETCH",
+        layoutGrow: 0,
+        layoutSizingHorizontal: "FILL",
+        layoutSizingVertical: "HUG",
+        layoutMode: "VERTICAL",
+        primaryAxisSizingMode: "AUTO",
+        counterAxisSizingMode: "FIXED",
+        primaryAxisAlignItems: "MIN",
+        counterAxisAlignItems: "MIN",
+        itemSpacing: 24,
+        paddingLeft: 0,
+        paddingRight: 0,
+        paddingTop: 0,
+        paddingBottom: 0,
+        width: 335,
+        height: 566,
+        relativeTransform: [
+          [1, 0, 20],
+          [0, 1, 20],
+        ],
+        fills: [],
+        strokes: [],
+        effects: [],
+        children: [],
+        parent: null,
+      };
+      const growingChild: any = {
+        ...hugSection,
+        id: "3:3",
+        name: "GrowingChild",
+        layoutGrow: 1,
+      };
+      const scrollFrame: any = {
+        id: "3:1",
+        type: "FRAME",
+        name: "ScrollContainer",
+        visible: true,
+        opacity: 1,
+        blendMode: "PASS_THROUGH",
+        clipsContent: true,
+        overflowDirection: "VERTICAL",
+        layoutPositioning: "AUTO",
+        layoutAlign: "INHERIT",
+        layoutGrow: 0,
+        layoutSizingHorizontal: "FIXED",
+        layoutSizingVertical: "FIXED",
+        layoutMode: "VERTICAL",
+        primaryAxisSizingMode: "FIXED",
+        counterAxisSizingMode: "FIXED",
+        primaryAxisAlignItems: "MIN",
+        counterAxisAlignItems: "MIN",
+        itemSpacing: 16,
+        paddingLeft: 20,
+        paddingRight: 20,
+        paddingTop: 20,
+        paddingBottom: 24,
+        width: 375,
+        height: 554,
+        relativeTransform: [
+          [1, 0, 0],
+          [0, 1, 88],
+        ],
+        fills: [],
+        strokes: [],
+        effects: [],
+        children: [hugSection, growingChild],
+        parent: null,
+      };
+      hugSection.parent = scrollFrame;
+      growingChild.parent = scrollFrame;
+
+      const root = tplNodeFromFigmaData(
+        {} as StudioCtx,
+        vtm,
+        site,
+        siteOps as any,
+        [scrollFrame],
+        new Map(),
+        new Map(),
+        new Map(),
+        false,
+      );
+      expect(isKnownTplTag(root)).toBe(true);
+      if (isKnownTplTag(root)) {
+        expect(root.vsettings[0].rs.values).toMatchObject({
+          "overflow-x": "hidden",
+          "overflow-y": "auto",
+        });
+        expect(root.vsettings[0].rs.values.overflow).toBeUndefined();
+        const sectionTag = root.children[0];
+        const growTag = root.children[1];
+        expect(isKnownTplTag(sectionTag)).toBe(true);
+        expect(isKnownTplTag(growTag)).toBe(true);
+        if (isKnownTplTag(sectionTag) && isKnownTplTag(growTag)) {
+          expect(sectionTag.vsettings[0].rs.values["flex-shrink"]).toBe("0");
+          expect(growTag.vsettings[0].rs.values["flex-shrink"]).toBeUndefined();
+        }
+      }
+    });
   });
 });

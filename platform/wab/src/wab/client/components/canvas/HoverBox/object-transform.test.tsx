@@ -66,9 +66,9 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-it.each([0.5, 1, 2])("clips root spacing while keeping drag targets on the actual phone edges at zoom %s", async (zoom) => {
+it.each([0.5, 1, 2])("keeps root spacing and drag targets unclipped on plain rectangular frames at zoom %s", async (zoom) => {
   const { studio, frame } = await fixture(ComponentType.Page);
-  const view = ensure(studio.tryGetViewCtxForFrame(frame), "Phone view");
+  const view = ensure(studio.tryGetViewCtxForFrame(frame), "Page view");
   const viewport = document.body.appendChild(document.createElement("iframe"));
   const root = document.body.appendChild(document.createElement("div"));
   root.style.padding = "40px 0 0";
@@ -97,27 +97,20 @@ it.each([0.5, 1, 2])("clips root spacing while keeping drag targets on the actua
     </AppContext.Provider>
   );
   try {
-    const border = ensure(mounted.container.querySelector<HTMLElement>(".HoverBox__Border--screen"), "Screen outline");
-    const mask = ensure(mounted.container.querySelector<HTMLElement>('[style*="polygon"]')?.closest<HTMLElement>('[style*="clip-path: inset"]'), "Spacing mask");
+    const border = ensure(mounted.container.querySelector<HTMLElement>(".HoverBox__Border"), "Selection outline");
     expect(border.parentElement?.className).toBe("hoverbox");
-    expect(border.style.clipPath).toBe(`inset(0px 0px 0px 0px round ${44 * zoom}px)`);
-    expect(mask.style.clipPath).toBe(`inset(0px 0px 0px 0px round ${44 * zoom}px)`);
-    expect(mask.querySelector('[style*="polygon"]')).toBeTruthy();
+    expect(border.style.clipPath).toBe("");
     const controls = ensure(mounted.container.querySelector(".HoverBox__Resizers"), "Edge controls");
-    expect(mask.contains(controls)).toBe(false);
     const bottom = ensure(controls.querySelector<HTMLElement>(
       `.${edgeStyles.bottom} .${edgeStyles.padding} .${edgeStyles.edgeHandle}`
     ), "Bottom padding drag target");
     expect(bottom.style.bottom).toBe("0px");
     expect(bottom.closest('[style*="clip-path"]')).toBeNull();
-    expect(controls.querySelector<HTMLElement>(`.${edgeStyles.top} .${edgeStyles.edgeAreaFill}`)?.style.clipPath)
-      .toBe(`inset(0px 0px ${(40 - 844) * zoom}px 0px round ${44 * zoom}px)`);
     const right = ensure(controls.querySelector<HTMLElement>(
       `.${edgeStyles.right} .${edgeStyles.size}`
     ), "Width drag target");
     expect(parseFloat(right.style.right)).toBe(-parseFloat(right.style.width) / 2);
-    const label = ensure(mounted.container.querySelector(".node-outline-tag"), "Artboard label");
-    expect(mask.contains(label)).toBe(false);
+    expect(mounted.container.querySelector(".node-outline-tag")).toBeTruthy();
   } finally {
     mounted.unmount();
     viewport.remove();
@@ -128,7 +121,7 @@ it.each([0.5, 1, 2])("clips root spacing while keeping drag targets on the actua
 
 it("keeps a read-only full-width selection visible as the iframe changes position", async () => {
   const { studio, frame, first, slot } = await fixture(ComponentType.Page);
-  const view = ensure(studio.tryGetViewCtxForFrame(frame), "Phone view");
+  const view = ensure(studio.tryGetViewCtxForFrame(frame), "Page view");
   const hero = document.body.appendChild(document.createElement("div"));
   Object.defineProperties(hero, { offsetWidth: { value: 390 }, offsetHeight: { value: 328 } });
   vi.spyOn(hero, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 158, 390, 328));
@@ -156,7 +149,7 @@ it("keeps a read-only full-width selection visible as the iframe changes positio
     </AppContext.Provider>
   );
   try {
-    const border = ensure(mounted.container.querySelector<HTMLElement>(".HoverBox__Border--screen"), "Selected border");
+    const border = ensure(mounted.container.querySelector<HTMLElement>(".HoverBox__Border"), "Selected border");
     const box = ensure(border.parentElement, "Selection overlay");
     expect(box.className).toBe("hoverbox");
     expect(border.closest('[style*="clip-path"]')).toBeNull();

@@ -70,6 +70,12 @@ body {
   height: auto;
 }
 
+.__wab_root--page-stretch:not(.__wab_root--hug-height) > .__wab_val_root {
+  // Keep stretch page roots from collapsing to 0px when all direct children
+  // are position: absolute, matching published .plasmic_page_wrapper height.
+  flex: 1 0 auto;
+}
+
 .__wab_root.__wab_root--hug-width {
   width: max-content;
 }

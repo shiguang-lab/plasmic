@@ -1059,7 +1059,7 @@ class DeviceLibraryIsolationTests(unittest.TestCase):
             '</div>'
         )
         root = TextTree(markup).root
-        plan = {"path": "/m", "device": "phone", "devicePreset": "iPhone 14 & 15 Pro Max"}
+        plan = {"path": "/m", "device": "phone", "devicePreset": "Mobile Large"}
         errors = check_device_library_isolation(plan, root, {}, "/m")
         self.assertEqual(len(errors), 1)
         self.assertEqual(errors[0]["node"], "BadInput")

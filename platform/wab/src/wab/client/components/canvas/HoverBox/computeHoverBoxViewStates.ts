@@ -2,7 +2,6 @@ import {
   ContainerChildAlignment,
   SpaceEdgeType,
 } from "@/wab/client/components/canvas/HoverBox/draggable-edge";
-import { getDeviceFrame, type DeviceFrameGeometry } from "@/wab/client/components/device-frame/device-frame";
 import { recomputeBounds } from "@/wab/client/components/canvas/HoverBox/recomputeBounds";
 import {
   NO_CLIPPED_SIDES,
@@ -24,7 +23,6 @@ import {
   FrameViewMode,
   getFrameHeight,
   getFrameWidth,
-  isFrameSizeHug,
   isHeightAutoDerived,
 } from "@/wab/shared/Arenas";
 import { ReadonlyIRuleSetHelpersX } from "@/wab/shared/RuleSetHelpers";
@@ -97,7 +95,6 @@ export interface HoverBoxViewDisplayProps {
   containerChildAlignment: Record<Orient, ContainerChildAlignment | undefined>;
   dashedBorder?: boolean;
   isComponentPart?: boolean;
-  deviceFrame?: DeviceFrameGeometry;
 }
 
 export interface HoverBoxViewProps {
@@ -210,9 +207,6 @@ export function computeHoverBoxViewState(vc: ViewCtx, target: HoverBoxTarget, tr
         },
         clippedSides: { ...NO_CLIPPED_SIDES },
         targetUid: target.uid,
-        deviceFrame: isPageComponent(component) && !isFrameSizeHug(target) && !vc.isFullContentView()
-          ? getDeviceFrame(target.width, target.height)
-          : undefined,
         tagName: studioCtx.tplMgr().describeArenaFrame(target),
         tagIcon: isFrameComponent(component)
           ? undefined

@@ -44,7 +44,15 @@ test("ordinary preview defaults to desktop without carrying artboard dimensions"
   expect(history.location.hash).toBe("#/groups");
 });
 
-test.each([[393, 852, "phone"], [852, 393, "phone"], [834, 1194, "tablet"], [1194, 834, "tablet"], [1440, 1024, "desktop"], [768, 1024, "tablet"]] as const)("opening a page follows native device preset classification (%i × %i, %s)", async (width, height, kind) => {
+test.each([
+  [393, 852, "fixed", "fixed", "custom"],
+  [390, 844, "fixed", "hug", "custom"],
+  [768, 1024, "fixed", "fixed", "custom"],
+  [800, 600, "fixed", "fixed", "custom"],
+  [1440, 1024, "fixed", "fixed", "desktop"],
+  [390, 844, "hug", "hug", "desktop"],
+  [390, 844, "hug", "fixed", "desktop"],
+] as const)("opening a page uses its authored dimensions for non-Desktop fixed-width artboards and Auto for Desktop or width-hug (%i × %i, w:%s h:%s -> %s)", async (width, height, widthMode, heightMode, expectedViewport) => {
   const { ctx, history } = await setup();
   const studio = ctx.studioCtx;
   try {
@@ -52,15 +60,20 @@ test.each([[393, 852, "phone"], [852, 393, "phone"], [834, 1194, "tablet"], [119
     await studio.changeUnsafe(() => studio.addComponent("Mobile", { type: ComponentType.Page }));
     const frame = ensure(getArenaFrames(studio.currentArena)[0], "Mobile frame");
     const view = ensure(studio.tryGetViewCtxForFrame(frame), "Mobile view");
-    await studio.changeUnsafe(() => { frame.width = width; frame.height = height; });
+    await studio.changeUnsafe(() => {
+      frame.width = width;
+      frame.height = height;
+      frame.widthMode = widthMode;
+      frame.heightMode = heightMode;
+    });
     vi.spyOn(studio, "getPreviewInitialViewCtx").mockResolvedValue(view);
     studio.appCtx.api.createPresentation = vi.fn().mockResolvedValue({ code: "0123456789" });
     for (const full of [false, true]) {
       const location = await getUrlsForLiveMode(studio, full);
       const search = new URLSearchParams(location.search);
-      expect(search.get("viewport")).toBe(kind === "desktop" ? null : kind);
-      expect(search.get("width")).toBe(kind === "desktop" ? null : String(width));
-      expect(search.get("height")).toBe(kind === "desktop" ? null : String(height));
+      expect(search.get("viewport")).toBe(expectedViewport === "desktop" ? null : "custom");
+      expect(search.get("width")).toBe(expectedViewport === "desktop" ? null : String(width));
+      expect(search.get("height")).toBe(expectedViewport === "desktop" ? null : String(height));
     }
     expect(frame.width).toBe(width);
     expect(frame.height).toBe(height);
@@ -172,7 +185,7 @@ test("Preview operations await the host history bridge before reporting their st
 });
 
 test.each(["phone", "tablet", "custom"] as const)(
-  "%s viewport survives page navigation and route rereading",
+  "%s viewport maps to custom dimensions and survives page navigation",
   async (viewport) => {
     const { ctx, history } = await setup();
     await ctx.parseRoute();
@@ -182,15 +195,23 @@ test.each(["phone", "tablet", "custom"] as const)(
     expect(history.location.hash).toBe("#/details");
     const reopened = await setup(history.location.search);
     await reopened.ctx.parseRoute();
-    expect(reopened.ctx.viewport).toBe(viewport);
+    expect(reopened.ctx.viewport).toBe("custom");
     expect([reopened.ctx.width, reopened.ctx.height]).toEqual([844, 390]);
   },
 );
 
-test("invalid dimensions fall back to the selected device, never NaN or a fractional viewport", async () => {
+test("invalid dimensions fall back to legacy device size or default viewport, never NaN or a fractional viewport", async () => {
   const { ctx } = await setup("#viewport=phone&width=NaN&height=300.5");
   await ctx.parseRoute();
-  expect([ctx.width, ctx.height]).toEqual([390, 844]);
+  expect([ctx.viewport, ctx.width, ctx.height]).toEqual(["custom", 390, 844]);
+  const { ctx: tablet } = await setup("#viewport=tablet&width=NaN&height=300.5");
+  await tablet.parseRoute();
+  expect([tablet.viewport, tablet.width, tablet.height]).toEqual(["custom", 768, 1024]);
+  const { ctx: custom } = await setup("#viewport=custom&width=NaN&height=300.5");
+  await custom.parseRoute();
+  expect([custom.viewport, custom.width, custom.height]).toEqual(["custom", 320, 480]);
+  tablet.dispose();
+  custom.dispose();
 });
 
 test("native navigation keeps business paths and encoded context inside Preview history", async () => {
@@ -319,46 +340,20 @@ test("Preview back/forward stay within business page history, preserving viewpor
   }
 });
 
-test("Preview remembers the entering preset for back/forward without persisting it in the URL", async () => {
-  const { ctx, history } = await navigationSetup();
-  try {
-    await ctx.parseRoute();
-    await ctx.handleNavigation("/details", "slide-up");
-    expect(ctx.navigationTransition).toEqual({ fromPath: "/groups", toPath: "/details", preset: "slide-up" });
-    expect(history.location.hash).toBe("#/details");
-    expect(history.location.search).not.toContain("transition");
-    await ctx.pushViewport({ viewport: "phone", width: 390, height: 844 });
-    await ctx.goBack();
-    expect(ctx.navigationTransition).toEqual({ fromPath: "/details", toPath: "/groups", preset: "slide-up", reverse: true });
-    await ctx.goForward();
-    expect(ctx.navigationTransition).toEqual({ fromPath: "/groups", toPath: "/details", preset: "slide-up", reverse: false });
-    await ctx.handleNavigation("/another");
-    expect(ctx.navigationTransition?.preset).toBeUndefined();
-    await ctx.stopLiveMode();
-    expect(ctx.navigationTransition).toBeUndefined();
-  } finally { ctx.dispose(); }
-});
-
-test("Preview unwinds history with a reverse transition when navigating back to an earlier page", async () => {
+test("Preview unwinds history when navigating back to an earlier page", async () => {
   const { ctx } = await navigationSetup();
   try {
     await ctx.parseRoute();
     await ctx.pushViewport({ viewport: "phone", width: 390, height: 844 });
-    await ctx.handleNavigation("/categories", "push-right");
-    await ctx.handleNavigation("/form", "push-right");
-    await ctx.handleNavigation("/success", "push-right");
+    await ctx.handleNavigation("/categories");
+    await ctx.handleNavigation("/form");
+    await ctx.handleNavigation("/success");
     expect([ctx.canGoBack, ctx.canGoForward]).toEqual([true, false]);
 
-    await ctx.handleNavigation("/groups", "push-right");
+    await ctx.handleNavigation("/groups");
     expect(ctx.previewPath).toBe("/groups");
-    expect(ctx.navigationTransition).toEqual({
-      fromPath: "/success",
-      toPath: "/groups",
-      preset: "push-right",
-      reverse: true,
-    });
     expect([ctx.canGoBack, ctx.canGoForward]).toEqual([false, false]);
-    expect([ctx.viewport, ctx.width, ctx.height]).toEqual(["phone", 390, 844]);
+    expect([ctx.viewport, ctx.width, ctx.height]).toEqual(["custom", 390, 844]);
   } finally {
     ctx.dispose();
   }
@@ -487,7 +482,7 @@ test("opening a presentation preserves the current draft page and separates bran
   });
 });
 
-test("Presentation preserves phone viewport and navigation transitions just like Preview", async () => {
+test("Presentation maps legacy phone viewport to custom dimensions", async () => {
   const { ctx, history } = await setup();
   const studio = ctx.studioCtx;
   try {
@@ -499,14 +494,12 @@ test("Presentation preserves phone viewport and navigation transitions just like
     history.replace("/d/0123456789?viewport=phone&width=430&height=932#/groups");
     await ctx.parseRoute();
     expect(ctx.full).toBe(true);
-    expect(ctx.viewport).toBe("phone");
-    await ctx.handleNavigation("/detail", "push-right");
-    expect(ctx.navigationTransition).toEqual({ fromPath: "/groups", toPath: "/detail", preset: "push-right" });
-    expect(new URLSearchParams(history.location.search).get("viewport")).toBe("phone");
+    expect(ctx.viewport).toBe("custom");
+    await ctx.handleNavigation("/detail");
+    expect(new URLSearchParams(history.location.search).get("viewport")).toBe("custom");
     expect(new URLSearchParams(history.location.search).get("width")).toBe("430");
     await ctx.goBack();
-    expect(ctx.navigationTransition).toEqual({ fromPath: "/detail", toPath: "/groups", preset: "push-right", reverse: true });
-    expect(new URLSearchParams(history.location.search).get("viewport")).toBe("phone");
+    expect(new URLSearchParams(history.location.search).get("viewport")).toBe("custom");
   } finally { ctx.dispose(); studio.dispose(); }
 });
 
@@ -575,24 +568,17 @@ test("Preview synchronizes and unwinds non-ASCII routes whose hash gets percent-
     vi.spyOn(history, "push").mockImplementation((to, state) => push(encodeLocation(to), state));
     vi.spyOn(history, "replace").mockImplementation((to, state) => replace(encodeLocation(to), state));
     await ctx.parseRoute();
-    await ctx.handleNavigation("/p-00-个人中心", "push-right");
-    await ctx.handleNavigation("/q-01-选择分类", "push-right");
-    await ctx.handleNavigation("/q-02-填写反馈", "push-right");
+    await ctx.handleNavigation("/p-00-个人中心");
+    await ctx.handleNavigation("/q-01-选择分类");
+    await ctx.handleNavigation("/q-02-填写反馈");
     expect([ctx.canGoBack, ctx.canGoForward]).toEqual([true, false]);
 
-    await ctx.handleNavigation("/q-01-选择分类", "push-right");
+    await ctx.handleNavigation("/q-01-选择分类");
     expect(ctx.previewPath).toBe("/q-01-%E9%80%89%E6%8B%A9%E5%88%86%E7%B1%BB");
-    expect(ctx.navigationTransition).toEqual({
-      fromPath: "/q-02-%E5%A1%AB%E5%86%99%E5%8F%8D%E9%A6%88",
-      toPath: "/q-01-%E9%80%89%E6%8B%A9%E5%88%86%E7%B1%BB",
-      preset: "push-right",
-      reverse: true,
-    });
     expect([ctx.canGoBack, ctx.canGoForward]).toEqual([true, false]);
 
-    await ctx.handleNavigation("/p-00-个人中心", "push-right");
+    await ctx.handleNavigation("/p-00-个人中心");
     expect(ctx.previewPath).toBe("/p-00-%E4%B8%AA%E4%BA%BA%E4%B8%AD%E5%BF%83");
-    expect(ctx.navigationTransition?.reverse).toBe(true);
     expect([ctx.canGoBack, ctx.canGoForward]).toEqual([true, false]);
   } finally {
     ctx.dispose();

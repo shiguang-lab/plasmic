@@ -371,14 +371,14 @@ class SelectionCliModeTests(unittest.TestCase):
             reads = root / 'reads.jsonl'
             reads.write_text('', encoding='utf-8')
             phone_page = {
-                'path': '/home', 'name': '移动端首页', 'device': 'phone', 'devicePreset': 'iPhone 14 & 15 Pro Max',
+                'path': '/home', 'name': '移动端首页', 'device': 'phone', 'devicePreset': 'Mobile Large',
                 'pageType': 'non-admin', 'pageHeader': None,
                 'components': [component('Nav', 'plasmic-material-ui-app-bar', role='widget',
                                          source='REQ §Nav', purpose='Top mobile bar')],
                 'nodes': [], 'pageStructure': {
                     'intent': 'Mobile home', 'source': 'REQ §Home', 'layout': 'Single-column mobile layout',
                     'rationale': 'Phone viewport', 'regions': [{'nodeName': 'Nav', 'purpose': 'Top nav'}],
-                    'sizing': 'iPhone 14 & 15 Pro Max (430x932)', 'scrolling': 'Vertical content scroll', 'actions': 'None'},
+                    'sizing': 'Mobile Large (390x844)', 'scrolling': 'Vertical content scroll', 'actions': 'None'},
                 'templates': [], 'templatesNotApplicable': 'No mobile template matched',
                 'wireframe': {'notApplicable': 'Visual reference only'}, 'feedback': [],
                 'bindings': [], 'bindingsNotApplicable': 'Static page', 'runtimeCases': [], 'visualScenarios': [],
@@ -390,7 +390,7 @@ class SelectionCliModeTests(unittest.TestCase):
             out_dir = root / 'inventories'
             write_inventories({'pages': [phone_page]}, plan_path, out_dir, reads)
             suite = json.loads((out_dir / 'suite.json').read_text(encoding='utf-8'))
-            self.assertEqual(suite['page_layout'], {'presets': ['iPhone 14 & 15 Pro Max']})
+            self.assertEqual(suite['page_layout'], {'presets': ['Mobile Large']})
 
             pc_sibling = copy.deepcopy(phone_page)
             pc_sibling['path'] = '/admin'
@@ -401,7 +401,7 @@ class SelectionCliModeTests(unittest.TestCase):
             mixed_suite = json.loads((mixed_dir / 'suite.json').read_text(encoding='utf-8'))
             self.assertEqual(mixed_suite['page_layout'], {'pagePresets': {
                 '/admin': ['Desktop'],
-                '/home': ['iPhone 14 & 15 Pro Max'],
+                '/home': ['Mobile Large'],
             }})
 
         bad_preset = copy.deepcopy(phone_page)
@@ -427,14 +427,14 @@ class SelectionCliModeTests(unittest.TestCase):
         # while allowing custom components and icon packs.
         for pc_comp in ('plasmic-antd6-button', 'plasmic-antd5-input', 'plasmic-react-ui-action-group', 'plasmic-overseas-search-form'):
             mobile_page = {
-                'path': '/m/home', 'name': '移动端', 'device': 'phone', 'devicePreset': 'iPhone 14 & 15 Pro Max',
+                'path': '/m/home', 'name': '移动端', 'device': 'phone', 'devicePreset': 'Mobile Large',
                 'pageType': 'non-admin',
                 'components': [component('BadWidget', pc_comp, role='widget', source='REQ', purpose='Leak')],
             }
             self.assertTrue(any(e.get('check') == 'deviceLibraryMismatch' for e in plan_errors(mobile_page)), pc_comp)
 
         allowed_mobile = {
-            'path': '/m/home', 'name': '移动端', 'device': 'phone', 'devicePreset': 'iPhone 14 & 15 Pro Max',
+            'path': '/m/home', 'name': '移动端', 'device': 'phone', 'devicePreset': 'Mobile Large',
             'pageType': 'non-admin',
             'components': [
                 component('CustomHeader', 'CustomMobileHeader', role='widget', source='REQ', purpose='Custom mobile header'),

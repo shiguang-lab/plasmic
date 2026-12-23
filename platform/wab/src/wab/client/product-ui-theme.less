@@ -99,7 +99,6 @@
 @value floatingWindow as refStyleTooltipFloatingWindow,
   slotTargetChildren as refStyleTooltipSlotTargetChildren from "@/wab/client/plasmic/plasmic_kit_style_controls/PlasmicTooltip.module.css";
 @value svg as refAddCommentMarkerSvg from "@/wab/client/plasmic/plasmic_kit_comments/PlasmicAddCommentMarker.module.css";
-@value device as refCanvasFrameDevice from "@/wab/client/components/canvas/CanvasFrame/CanvasFrame.module.scss";
 @value searchInputContainer as refSearchInputSearchInputContainer,
   svg as refSearchInputSvg,
   clearFieldIcon as refSearchInputClearFieldIcon from "@/wab/client/plasmic/plasmic_kit_project_panel/PlasmicSearchInput.module.css";
@@ -550,12 +549,6 @@
   & :global(.CanvasFrame__Config):hover {
     background: var(--ant-color-fill-secondary);
     color: var(--ant-color-text);
-  }
-  & :global(.refCanvasFrameDevice) > :global(.CanvasFrame__Config) {
-    background: color-mix(in srgb, var(--ant-color-bg-elevated) 55%, transparent);
-  }
-  & :global(.refCanvasFrameDevice) > :global(.CanvasFrame__Config):hover {
-    background: color-mix(in srgb, var(--ant-color-bg-elevated) 70%, transparent);
   }
   & :global(.labeled-item__label) {
     color: var(--ant-color-text);

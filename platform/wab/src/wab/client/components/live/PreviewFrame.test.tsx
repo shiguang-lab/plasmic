@@ -79,7 +79,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-it("switches phone, tablet and absent shells and updates the usable viewport without replacing the page", () => {
+it("renders custom and desktop viewports as plain rectangular frames without hardware chrome", () => {
   const environment = createStudioUiEnvironmentFixture();
   const fixture = createDocsModelFixture(createSite());
   Object.assign(fixture.studio, environment);
@@ -89,60 +89,32 @@ it("switches phone, tablet and absent shells and updates the usable viewport wit
       ...ensure(state.previewData, "Preview data"), viewport, width, height,
     } })));
   };
-  changeViewport("phone", 393, 852);
+  changeViewport("custom", 393, 852);
   const view = render(<PreviewFrame previewCtx={preview} />);
   try {
     const iframe = view.container.querySelector("iframe");
     const container = iframe?.parentElement;
     expect(container?.style.width).toBe("393px");
     expect(container?.style.height).toBe("852px");
-    expect(iframe?.style.top).toBe("0px");
-    expect(iframe?.style.height).toBe("852px");
-    expect(container?.style.borderRadius).toBe("44px");
-    const shell = view.container.querySelector('[data-test-id="device-frame"]');
-    expect(shell?.parentElement).toBe(container);
-    expect(shell?.getAttribute("aria-hidden")).toBe("true");
-    expect(shell?.querySelector('[data-test-id="device-status-bar"]')?.textContent).toBe("9:41");
-    expect(shell?.querySelector('[data-test-id="device-home-indicator"]')).not.toBeNull();
-    expect(shell?.contains(iframe)).toBe(false);
-    changeViewport("phone", 852, 393);
+    expect(container?.style.borderRadius).toBe("8px");
+    expect(view.container.querySelector('[data-test-id="device-frame"]')).toBeNull();
+    changeViewport("custom", 852, 393);
     expect(container?.style.width).toBe("852px");
     expect(container?.style.height).toBe("393px");
-    expect(iframe?.style.left).toBe("0px");
-    expect(iframe?.style.width).toBe("100%");
-    expect(iframe?.style.height).toBe("393px");
     expect(view.container.querySelector("iframe")).toBe(iframe);
-    changeViewport("tablet", 768, 1024);
-    expect(view.container.querySelector('[data-test-id="device-frame"]')?.getAttribute("data-device")).toBe("tablet");
-    expect(container?.style.width).toBe("768px");
-    expect(container?.style.height).toBe("1024px");
-    expect(iframe?.style.top).toBe("0px");
-    expect(iframe?.style.width).toBe("100%");
-    expect(iframe?.style.height).toBe("1024px");
-    changeViewport("tablet", 1194, 834);
-    expect(view.container.querySelector('[data-test-id="device-frame"]')?.getAttribute("data-device")).toBe("tablet");
-    expect(container?.style.width).toBe("1194px");
-    expect(container?.style.height).toBe("834px");
-    expect(iframe?.style.top).toBe("0px");
-    expect(iframe?.style.width).toBe("100%");
-    expect(iframe?.style.height).toBe("834px");
-    changeViewport("custom", 1440, 900);
-    expect(view.container.querySelector('[data-test-id="device-frame"]')).toBeNull();
-    changeViewport("custom", 834, 1194);
-    expect(view.container.querySelector('[data-test-id="device-frame"]')).toBeNull();
-    changeViewport("custom", 375, 812);
-    expect(view.container.querySelector('[data-test-id="device-frame"]')).toBeNull();
-    changeViewport("custom", 800, 600);
-    expect(view.container.querySelector('[data-test-id="device-frame"]')).toBeNull();
-    expect(view.container.querySelector("iframe")).toBe(iframe);
-    changeViewport("desktop", 375, 812);
-    expect(view.container.querySelector('[data-test-id="device-frame"]')).toBeNull();
-    changeViewport("phone", 393, 852);
+    for (const [viewport, width, height] of [
+      ["phone", 393, 852],
+      ["tablet", 768, 1024],
+      ["custom", 1440, 900],
+      ["custom", 375, 812],
+    ] as const) {
+      changeViewport(viewport, width, height);
+      expect(view.container.querySelector('[data-test-id="device-frame"]')).toBeNull();
+      expect(container?.style.width).toBe(`${width}px`);
+      expect(container?.style.height).toBe(`${height}px`);
+    }
     act(() => preview.store.setState((state) => ({ previewData: { ...ensure(state.previewData, "Preview data"), full: true } })));
-    expect(view.container.querySelector('[data-test-id="device-frame"]')).not.toBeNull();
-    expect(container?.style.width).toBe("393px");
-    expect(container?.style.height).toBe("852px");
-    expect(iframe?.style.height).toBe("852px");
+    expect(view.container.querySelector('[data-test-id="device-frame"]')).toBeNull();
     changeViewport("desktop", 1440, 900);
     expect(view.container.querySelector('[data-test-id="device-frame"]')).toBeNull();
     expect(container?.style.width).toBe("100%");
@@ -286,7 +258,7 @@ it("keeps a single Preview scan outside the page through capture, completion and
     expect(scan()).toBe(region);
     expect([region.style.left, region.style.top, region.style.width, region.style.height])
       .toEqual(["12px", "40px", "80px", "60px"]);
-    expect(region.style.clipPath).toBe("inset(-40px -301px -752px -12px round 36px)");
+    expect(region.style.clipPath).toBe("");
     send("hide");
     send("start", target);
     expect(region.style.visibility).toBe("hidden");
@@ -620,7 +592,6 @@ it("routes anchor actions through business history like page actions", async () 
   );
   expect(previewCtx.handleNavigation).toHaveBeenCalledWith(
     "#%E8%A7%84%E5%88%99",
-    undefined,
   );
 });
 

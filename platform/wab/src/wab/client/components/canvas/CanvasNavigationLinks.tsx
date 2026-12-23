@@ -38,11 +38,10 @@ interface FrameTarget { frame: ArenaFrame; view?: ViewCtx; }
 interface MeasuredLink { link: PageNavigation; source: Rect; target?: FrameTarget; targetRect?: Rect; route?: NavigationRoute; }
 
 /** Use live DOM geometry: frame drag transforms need not have reached the model yet. */
-function frameBounds(studio: StudioCtx, target: FrameTarget, includeShell = false): Rect {
+function frameBounds(studio: StudioCtx, target: FrameTarget): Rect {
   const element = target.view?.canvasCtx.$viewport()[0];
   if (element?.isConnected && studio.viewportCtx) {
-    const shell = includeShell ? element.parentElement?.querySelector('[data-test-id="device-frame"]') : undefined;
-    const box = shell?.getBoundingClientRect() ?? element.getBoundingClientRect();
+    const box = element.getBoundingClientRect();
     if (box.width > 0 && box.height > 0) {
       return studio.viewportCtx.clientToScaler(Box.fromRect(box)).rect();
     }
@@ -174,7 +173,7 @@ function NavigationFrame({ view, frames, selected, onSelect }: { view: ViewCtx; 
       const matrix = scaler ? getComputedStyle(scaler).transform : "none";
       const renderedScale = matrix && matrix !== "none" ? new DOMMatrixReadOnly(matrix).a : viewport?.scale();
       if ((viewport?.isTransforming() && viewport.scale() !== measuredScale) || (renderedScale !== undefined && viewport && Math.abs(renderedScale - viewport.scale()) > 0.0001)) { schedule(); return; }
-      const rects = frames.map((target) => ({ target, rect: frameBounds(studio, target), outer: frameBounds(studio, target, true), headers: frameHeaderBounds(studio, target) }));
+      const rects = frames.map((target) => ({ target, rect: frameBounds(studio, target), headers: frameHeaderBounds(studio, target) }));
       const ownBounds = rects.find((item) => item.target === own);
       if (!ownBounds) { return; }
       measuredScale = viewport?.scale();
@@ -185,14 +184,14 @@ function NavigationFrame({ view, frames, selected, onSelect }: { view: ViewCtx; 
         targets.sort((a, b) => Math.abs(getFrameWidth(a.target.frame) - getFrameWidth(frame)) - Math.abs(getFrameWidth(b.target.frame) - getFrameWidth(frame)) || Math.hypot(a.rect.left - ownRect.left, a.rect.top - ownRect.top) - Math.hypot(b.rect.left - ownRect.left, b.rect.top - ownRect.top));
         const destination = targets[0];
         if (!source || !destination) { return []; }
-        return [{ link, source, target: destination.target, targetRect: destination.outer }];
+        return [{ link, source, target: destination.target, targetRect: destination.rect }];
       });
-      const nextSignature = JSON.stringify([rects.map((r) => [r.outer, r.headers]), next.map((item) => [item.link.id, item.source, item.target?.frame.uuid, item.targetRect])]);
+      const nextSignature = JSON.stringify([rects.map((r) => [r.rect, r.headers]), next.map((item) => [item.link.id, item.source, item.target?.frame.uuid, item.targetRect])]);
       if (nextSignature !== signature) {
         signature = nextSignature;
         for (const item of next) {
           if (item.targetRect && item.source.width > 0) {
-            item.route = routeNavigation(item.source, ownBounds.outer, item.targetRect, rects.map((r) => r.outer), rects.flatMap((r) => r.headers));
+            item.route = routeNavigation(item.source, ownBounds.rect, item.targetRect, rects.map((r) => r.rect), rects.flatMap((r) => r.headers));
           }
         }
         setMeasured(next);
@@ -234,8 +233,6 @@ function NavigationFrame({ view, frames, selected, onSelect }: { view: ViewCtx; 
           observeElement(header);
           frameObserver.observe(header, { subtree: true, childList: true, characterData: true, attributes: true });
         }
-        const shell = viewport.parentElement?.querySelector('[data-test-id="device-frame"]');
-        if (shell) { observeElement(shell); frameObserver.observe(shell, { attributes: true }); }
         for (let parent: Element | null = viewport; parent && !parent.classList.contains("canvas-editor__scaler"); parent = parent.parentElement) {
           frameObserver.observe(parent, { childList: true, attributes: true, attributeFilter: ["style", "class"] });
         }
@@ -389,7 +386,7 @@ function ArenaConnectorsLayer({
       if (!active) { return; }
       const rects = frames.map((target) => ({
         target,
-        outer: frameBounds(studioCtx, target, true),
+        outer: frameBounds(studioCtx, target),
         headers: frameHeaderBounds(studioCtx, target),
       }));
       const allOuters = rects.map((r) => r.outer);

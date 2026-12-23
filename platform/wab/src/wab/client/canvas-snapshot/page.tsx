@@ -11,15 +11,13 @@ import {
 import { Router } from "@/wab/client/cli-routes";
 import { CanvasCtx } from "@/wab/client/components/canvas/canvas-ctx";
 import { CanvasFrameHash } from "@/wab/client/components/canvas/canvas-frame-hash-observer";
-import { DeviceFrame } from "@/wab/client/components/device-frame/DeviceFrame";
-import { deviceViewportStyle, getDeviceFrame } from "@/wab/client/components/device-frame/device-frame";
 import { App } from "@/wab/client/components/top-view";
 import { DbCtx } from "@/wab/client/db";
 import { initRootCanvasPkgs } from "@/wab/client/frame-ctx/windows";
 import { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import { ViewportCtx } from "@/wab/client/studio-ctx/ViewportCtx";
 import { promisifyMethods } from "@/wab/commons/promisify-methods";
-import { getArenaFrames, getFrameHeight, isFrameSizeHug } from "@/wab/shared/Arenas";
+import { getArenaFrames, getFrameHeight } from "@/wab/shared/Arenas";
 import { FastBundler } from "@/wab/shared/bundler";
 import type { CanvasSnapshot } from "@/wab/shared/canvas-snapshot";
 import { ensure } from "@/wab/shared/common";
@@ -34,7 +32,6 @@ import { Box, Pt } from "@/wab/shared/geom";
 import { createMemoryHistory } from "history";
 import $ from "jquery";
 import React from "react";
-import { createRoot } from "react-dom/client";
 
 class SnapshotApi extends Api {
   constructor(private readonly snapshot: CanvasSnapshot) {
@@ -181,9 +178,6 @@ async function render() {
     height: getFrameHeight(frame),
     left: free ? (frame.left ?? 0) : (i % 2) * (maxWidth + 80),
     top: free ? (frame.top ?? 0) : Math.floor(i / 2) * (maxHeight + 80),
-    deviceFrame: frame.container.component.pageMeta && !isFrameSizeHug(frame)
-      ? getDeviceFrame(frame.width, frame.height)
-      : undefined,
   }));
   const positions = overviewLayout(boards),
     overview = ensure(document.getElementById("overview"), "Missing overview");
@@ -215,12 +209,10 @@ async function render() {
   });
   performance.mark("snapshot:studio");
   const views: ReturnType<typeof studio.createViewCtx>[] = [];
-  const shells: ReturnType<typeof createRoot>[] = [];
   // The worker requests only misses, one arena at a time. Capture the active
   // arena before switching: Studio may unmount views belonging to the old one.
   async function renderBoards(indices: number[]) {
     views.splice(0).forEach((view) => studio.disposeViewCtx(view));
-    shells.splice(0).forEach((shell) => shell.unmount());
     overview.replaceChildren();
     const docs: Document[] = [];
     for (const i of indices) {
@@ -244,21 +236,9 @@ async function render() {
         transform: "scale(" + scale + ")",
       });
       overview.append(wrapper);
-      if (board.deviceFrame) {
-        const shell = document.createElement("div");
-        wrapper.append(shell);
-        const root = createRoot(shell);
-        shells.push(root);
-        root.render(<DeviceFrame frame={board.deviceFrame} />);
-      }
       const iframe = document.createElement("iframe");
       iframe.width = String(board.width);
       iframe.height = String(board.height);
-      if (board.deviceFrame) {
-        wrapper.style.backgroundColor = "white";
-        wrapper.style.borderRadius = board.deviceFrame.screenRadius + "px";
-        Object.assign(iframe.style, deviceViewportStyle(board.deviceFrame));
-      }
       const hash = new CanvasFrameHash(
         studio,
         frame,

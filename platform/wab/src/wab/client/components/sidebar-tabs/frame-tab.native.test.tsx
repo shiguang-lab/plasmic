@@ -58,13 +58,13 @@ it("updates actual frame controls and root default-size inputs while keeping res
   } finally { mounted.unmount(); stop(); await studio.awaitEval(); studio.dispose(); }
 });
 
-it("shows localized Custom for non-preset Stretch frames and exposes a Custom option in the Device menu", async () => {
+it("shows localized Custom for non-preset Stretch frames and exposes a Custom option in the Presets menu", async () => {
   vi.spyOn(ViewCtx.prototype, "isVisible").mockReturnValue(false);
   vi.spyOn(ViewCtx.prototype, "scheduleSync").mockImplementation(() => undefined);
   vi.spyOn(ViewCtx.prototype, "awaitSync").mockResolvedValue(undefined);
   const site = createSite(), manager = new TplMgr({ site });
-  const component = manager.addComponent({ name: "Mobile Canvas", type: ComponentType.Page });
-  const frame = mkArenaFrame({ site, component, name: "Mobile Canvas", width: 375, height: 812, viewMode: FrameViewMode.Stretch });
+  const component = manager.addComponent({ name: "Custom Canvas", type: ComponentType.Page });
+  const frame = mkArenaFrame({ site, component, name: "Custom Canvas", width: 412, height: 915, viewMode: FrameViewMode.Stretch });
   site.arenas.push(mkMixedArena("Mobile Canvas", [frame]));
   const { studioCtx: studio, appCtx } = fakeStudioCtx({ site, initialUrl: "/projects/test?arena_type=custom&arena=Mobile%20Canvas" });
   await waitFor(() => expect(studio.initialRouteReady).toBe(true));

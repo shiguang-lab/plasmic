@@ -461,19 +461,6 @@ export const ACTIONS_META: Record<(typeof ACTIONS)[number], ActionType<any>> = {
         type: "href",
         displayName: "Destination",
       },
-      transition: {
-        type: "choice",
-        displayName: "Transition",
-        options: [
-          { value: "none", label: "None" },
-          { value: "fade", label: "Fade" },
-          { value: "push-right", label: "Push from right" },
-          { value: "slide-up", label: "Slide from bottom" },
-        ],
-        defaultValueHint: "Push from right",
-        description: "Applies to Phone and Tablet preview devices only. When unset, uses Push from right. Duration and easing are fixed.",
-        disableDynamicValue: true,
-      },
     },
     getDefaultName: (_component, { destination }) => {
       if (!destination) {

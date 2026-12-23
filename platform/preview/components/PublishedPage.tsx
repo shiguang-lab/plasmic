@@ -9,8 +9,8 @@ import {
   readBusinessQuery,
   type BusinessHref,
   type PreviewPage,
-  type PageTransitionPreset,
 } from "@plasmic-shared/preview";
+import PublishedPageSwitcher from "./PublishedPageSwitcher";
 import { usePublishedRoute } from "./usePublishedRoute";
 import type { ComponentRenderData } from "@plasmicapp/loader-nextjs";
 import {
@@ -37,7 +37,7 @@ const RouteContext = React.createContext<
       route: string;
       params: Record<string, string | string[]>;
       query: Record<string, string | string[]>;
-      navigate: (href: BusinessHref, replace?: boolean, transition?: PageTransitionPreset) => Promise<boolean>;
+      navigate: (href: BusinessHref, replace?: boolean) => Promise<boolean>;
       goBack: () => void;
     }
   | undefined
@@ -53,7 +53,7 @@ export default function PublishedPage({
   const anchorHrefs = React.useRef(
     new WeakMap<HTMLAnchorElement, { source: string; encoded: string }>(),
   );
-  const { hash, navigate: navigateRoute, goBack } = usePublishedRoute(entryPath, pages);
+  const { hash, navigate: navigateRoute, goBack } = usePublishedRoute();
   const location = readBusinessLocation(hash, entryPath);
   const path = businessPath(location);
   const match = findPreviewPage(pages, location.pathname);
@@ -74,7 +74,7 @@ export default function PublishedPage({
     }
   }, [path]);
   const navigate = React.useCallback(
-    async (value: BusinessHref, replace = false, transition?: PageTransitionPreset) => {
+    async (value: BusinessHref, replace = false) => {
       const href = publicationHref(
         code,
         value,
@@ -85,7 +85,7 @@ export default function PublishedPage({
         window.location.assign(href);
         return true;
       }
-      await navigateRoute(href, replace, transition);
+      await navigateRoute(href, replace);
       return true;
     },
     [code, entryPath, navigateRoute],
@@ -107,8 +107,8 @@ export default function PublishedPage({
         route: current.route,
         asPath: current.path,
         query: { ...current.params, ...current.query },
-        push: (href: BusinessHref, _as?: BusinessHref, options?: { plasmicTransition?: PageTransitionPreset }) => current.navigate(href, false, options?.plasmicTransition),
-        replace: (href: BusinessHref, _as?: BusinessHref, options?: { plasmicTransition?: PageTransitionPreset }) => current.navigate(href, true, options?.plasmicTransition),
+        push: (href: BusinessHref) => current.navigate(href, false),
+        replace: (href: BusinessHref) => current.navigate(href, true),
         back: current.goBack,
         forward: () => window.history.forward(),
         reload: () => window.location.reload(),
@@ -224,6 +224,13 @@ export default function PublishedPage({
           />
         </PlasmicRootProvider>
       </div>
+      <PublishedPageSwitcher
+        pages={pages}
+        currentPath={match.page.path}
+        onNavigate={(targetPath) => {
+          void navigate(targetPath, false);
+        }}
+      />
     </RouteContext.Provider>
   );
 

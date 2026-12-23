@@ -1407,22 +1407,12 @@ private async handleMouseDown(
     });
 
     if (closest == null) {
-      notification.warning({
-        message: translate(getUiLocale(), "Unknown element"),
-        description: (
-          <span>
-            <UiText
-              message={
-                "Plasmic cannot determine which layer the the clicked element belongs to. This happens typically on code component where Plasmic doesn't know the structure of the DOM in the component. {part1}{part2}Please select nodes from the tree in the left panel."
-              }
-              values={{ part1: <br />, part2: <br /> }}
-            />
-          </span>
-        ),
-      });
-      targetVc.change(() => {
-        targetVc.setStudioFocusByTpl(null);
-        targetVc.canvasCtx.clearRange();
+      targetVc.canvasCtx.clearRange();
+      targetVc.studioCtx.changeSelection(() => {
+        targetVc.studioCtx.setStudioFocusOnFrame({
+          frame: undefined,
+          autoZoom: false,
+        });
       });
       return;
     }

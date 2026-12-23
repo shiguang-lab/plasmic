@@ -58,18 +58,18 @@ class PageLayoutTests(unittest.TestCase):
         ]
         self.project["devicePresets"] = [
             {"name": "Desktop", "width": 1440, "height": 1024},
-            {"name": "iPhone 14 & 15 Pro Max", "width": 430, "height": 932},
+            {"name": "Mobile Large", "width": 390, "height": 844},
         ]
         self.project["pageFrames"] = [
             {"componentUuid": "pc-page", "width": 1440, "height": 1024},
-            {"componentUuid": "m-page", "width": 430, "height": 932},
+            {"componentUuid": "m-page", "width": 390, "height": 844},
         ]
         # Uniform single-preset check rejects mixed PC + Phone project.
         self.assertFalse(check({"results": [self.project]}, ["Desktop"])["passed"])
         # Per-page pagePresets passes both routes cleanly.
         self.assertTrue(check({"results": [self.project]}, page_presets={
             "/admin": ["Desktop"],
-            "/m/home": ["iPhone 14 & 15 Pro Max"],
+            "/m/home": ["Mobile Large"],
         })["passed"])
         # Unknown key or mismatched dimensions still fail.
         self.assertFalse(check({"results": [self.project]}, page_presets={

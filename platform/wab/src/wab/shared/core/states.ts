@@ -1,4 +1,3 @@
-import { PAGE_TRANSITION_PRESETS } from "@plasmic-shared/preview";
 import { TplMgr } from "@/wab/shared/TplMgr";
 import { $$$ } from "@/wab/shared/TplQuery";
 import {
@@ -1293,13 +1292,13 @@ export const initBuiltinActions = (siteCtx: SiteCtx) =>
     },
     navigation: {
       parameters: {},
-      function: `({ destination, transition }) => {
+      function: `({ destination }) => {
         if (typeof destination === "string" && destination.startsWith("#")) {
           document.getElementById(destination.substr(1)).scrollIntoView({ behavior: "smooth" });
         } else {
           ${
             siteCtx.platform === "nextjs"
-              ? "return __nextRouter?.push(destination, undefined, { plasmicTransition: transition });"
+              ? "return __nextRouter?.push(destination);"
               : "location.assign(destination);"
           }
         }
@@ -1396,9 +1395,6 @@ export function interactionActionSchema() {
     z.object({
       actionName: z.literal("navigation"),
       destination: z.string().min(1).describe(interpolatedStringFormatDescription),
-      transition: z.enum(PAGE_TRANSITION_PRESETS).optional().describe(
-        "Fixed transition for Phone and Tablet preview devices only. Omit for the built-in push-right fallback. Desktop and Custom devices navigate without animation, regardless of size.",
-      ),
     }),
   ]);
 }
@@ -1569,7 +1565,6 @@ export function buildInteractionArgs(
             action.destination,
             opts.component,
           ),
-          ...(action.transition !== undefined && { transition: codeLit(action.transition) }),
         });
       } catch (e) {
         return err(e instanceof Error ? e.message : String(e));

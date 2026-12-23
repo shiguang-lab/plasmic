@@ -636,7 +636,7 @@ test("search_templates and read_template enforce mobile & match-inspection gates
   await controller.dispatch("search_templates", { query: "admin list", device: "desktop" }, caller);
   assert.equal(stateCalls, 0);
   await assert.rejects(
-    controller.dispatch("execute", { name: "createComponent", input: { name: "LoanPage", type: "page", preset: "iPhone 14 & 15 Pro" } }, caller),
+    controller.dispatch("execute", { name: "createComponent", input: { name: "LoanPage", type: "page", preset: "Mobile Large" } }, caller),
     (err) => err.context?.code === "MOBILE_TEMPLATE_CHECK_REQUIRED" && err.context?.recovery?.[0]?.tool === "search_templates",
   );
 
@@ -646,7 +646,7 @@ test("search_templates and read_template enforce mobile & match-inspection gates
   assert.equal(stateCalls, callsBeforeSearch);
   assert.equal(searchRes.matches[0].name, "借款审批进度");
   await assert.rejects(
-    controller.dispatch("execute", { name: "createComponent", input: { name: "LoanPage", type: "page", preset: "iPhone 14 & 15 Pro" } }, caller),
+    controller.dispatch("execute", { name: "createComponent", input: { name: "LoanPage", type: "page", preset: "Mobile Large" } }, caller),
     (err) => err.context?.code === "TEMPLATE_INSPECT_REQUIRED" && err.context?.recovery?.[0]?.tool === "read_template",
   );
 
@@ -655,13 +655,13 @@ test("search_templates and read_template enforce mobile & match-inspection gates
   await controller.dispatch("read_template", { templateId: mobileTemplateId }, caller);
   assert.equal(stateCalls, callsBeforeRead);
   await assert.rejects(
-    controller.dispatch("execute", { name: "createComponent", input: { name: "LoanPage", type: "page", preset: "iPhone 14 & 15 Pro" } }, caller),
+    controller.dispatch("execute", { name: "createComponent", input: { name: "LoanPage", type: "page", preset: "Mobile Large" } }, caller),
     (err) => err.context?.code === "TEMPLATE_INSPECT_REQUIRED",
   );
   callsBeforeRead = stateCalls;
   await controller.dispatch("read_template", { templateId: mobileTemplateId, componentUuids: ["loan-progress-uuid"] }, caller);
   assert.equal(stateCalls, callsBeforeRead);
-  await controller.dispatch("execute", { name: "createComponent", input: { name: "LoanPage", type: "page", preset: "iPhone 14 & 15 Pro" } }, caller);
+  await controller.dispatch("execute", { name: "createComponent", input: { name: "LoanPage", type: "page", preset: "Mobile Large" } }, caller);
   assert.ok(editorCalls.some((c) => c.name === "createComponent"));
 
   // Zero-switch read_template on Overseas also satisfies OVERSEAS_TEMPLATE_REQUIRED.
@@ -792,7 +792,7 @@ test("multi-page template gate enforces per-page inspection, canvas mobile detec
   const weakRes = await controller.dispatch("search_templates", { query: "完全不匹配", device: "mobile" }, weakCaller);
   assert.equal(weakRes.matches.length, 0);
   assert.equal(weakRes.fallbackMatches.length, 1);
-  await controller.dispatch("execute", { name: "createComponent", input: { name: "CustomMobile", type: "page", preset: "iPhone 14 & 15 Pro" } }, weakCaller);
+  await controller.dispatch("execute", { name: "createComponent", input: { name: "CustomMobile", type: "page", preset: "Mobile Large" } }, weakCaller);
 });
 
 test("cross-device search_templates calls isolate recommended matches per target device", async (t) => {
@@ -848,7 +848,7 @@ test("cross-device search_templates calls isolate recommended matches per target
 
   // An intervening desktop search must not overwrite the satisfied mobile bucket.
   await controller.dispatch("search_templates", { query: "列表", device: "desktop" }, caller);
-  await controller.dispatch("execute", { name: "createComponent", input: { name: "MobileLoan", type: "page", preset: "iPhone 14 & 15 Pro" } }, caller);
+  await controller.dispatch("execute", { name: "createComponent", input: { name: "MobileLoan", type: "page", preset: "Mobile Large" } }, caller);
 
   // Desktop page creation still enforces reading the uninspected desktop match.
   await assert.rejects(

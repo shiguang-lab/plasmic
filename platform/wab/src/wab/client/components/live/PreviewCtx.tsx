@@ -1,9 +1,7 @@
 import { parseProjectLocation } from "@/wab/client/cli-routes";
-import { getDeviceFrame } from "@/wab/client/components/device-frame/device-frame";
 import { createPreviewCompiler } from "@/wab/client/components/live/preview-compiler";
 import { showCanvasPageNavigationNotification } from "@/wab/client/components/canvas/studio-canvas-util";
 import {
-  DEVICE_VIEWPORTS,
   PreviewViewportMode,
   isViewportDimension,
   parseViewportMode,
@@ -14,7 +12,8 @@ import { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import type { ModelRef, ModelSnapshots } from "@/wab/client/studio-ctx/model-snapshots";
 import { withProvider } from "@/wab/commons/components/ContextUtil";
 import { MainBranchId, ProjectId } from "@/wab/shared/ApiSchema";
-import { getFrameHeight } from "@/wab/shared/Arenas";
+import { getFrameHeight, isWidthHug } from "@/wab/shared/Arenas";
+import { frameSizeGroups } from "@/wab/shared/responsiveness";
 import {
   VariantCombo,
   getReferencedVariantGroups,
@@ -50,8 +49,6 @@ import {
   readBusinessLocation,
   readBusinessQuery,
   resolveBusinessHref,
-  type PageNavigationTransition,
-  type PageTransitionPreset,
   type BusinessQuery,
 } from "@plasmic-shared/preview";
 import * as Sentry from "@sentry/browser";
@@ -116,7 +113,7 @@ export interface PreviewDataSnapshot extends Omit<PreviewDataOutput, "componentP
 export interface PreviewState {
   readonly previewData: PreviewDataSnapshot | undefined;
   readonly isLive: boolean;
-  readonly navigationEntries: readonly (Partial<Location> & { transition?: PageTransitionPreset })[];
+  readonly navigationEntries: readonly Partial<Location>[];
   readonly navigationIndex: number;
   readonly navigating: boolean;
   readonly refreshKey: number;
@@ -133,7 +130,6 @@ export function usePreviewSelector<T>(
 }
 
 export class PreviewCtx {
-  navigationTransition: PageNavigationTransition | undefined;
   private compiler: ReturnType<typeof createPreviewCompiler> | undefined;
   get previewCompiler() {
     if (!this.compiler || this.compiler.disposed) { this.compiler = createPreviewCompiler(); }
@@ -260,7 +256,6 @@ export class PreviewCtx {
 
   private recordNavigation(location: Location) {
     if (!this.isLive) {
-      this.navigationTransition = undefined;
       if (this.navigationEntries.length) {
         this.update({ navigationEntries: [], navigationIndex: -1 });
       }
@@ -276,15 +271,12 @@ export class PreviewCtx {
       ]);
     if (!current || pageKey(current) !== pageKey(location)) {
       this.update({
-        navigationEntries: [...this.navigationEntries.slice(0, this.navigationIndex + 1), {
-          ...location,
-          transition: this.navigationTransition?.preset,
-        }],
+        navigationEntries: [...this.navigationEntries.slice(0, this.navigationIndex + 1), location],
         navigationIndex: this.navigationIndex + 1,
       });
     } else if (!_.isEqual(current, location)) {
       const entries = this.navigationEntries.slice();
-      entries[this.navigationIndex] = { ...location, transition: current.transition };
+      entries[this.navigationIndex] = location;
       this.update({ navigationEntries: entries });
     }
   }
@@ -318,17 +310,10 @@ export class PreviewCtx {
         settings.set(key, value);
       }
     }
-    const previousIndex = this.navigationIndex;
     await this.replaceNavigationEntry(
       { ...location, search: settings.size ? `?${settings}` : "" },
       index,
       this.navigationEntries,
-      {
-        fromPath: this.previewPath,
-        toPath: readBusinessLocation(location.hash).pathname,
-        preset: (index < previousIndex ? this.navigationEntries[previousIndex] : location).transition,
-        reverse: index < previousIndex,
-      },
     );
   }
 
@@ -336,12 +321,9 @@ export class PreviewCtx {
     location: Partial<Location>,
     targetIndex: number,
     nextEntries: PreviewState["navigationEntries"],
-    transition: PageNavigationTransition,
   ) {
     const previousIndex = this.navigationIndex;
     const previousEntries = this.navigationEntries;
-    const previousTransition = this.navigationTransition;
-    this.navigationTransition = transition;
     this.update({
       navigating: true,
       navigationEntries: nextEntries,
@@ -351,7 +333,6 @@ export class PreviewCtx {
       // Replace the Studio route; never traverse the editor's browser history.
       await this.pushRouteToHistory(location, true);
     } catch (error) {
-      this.navigationTransition = previousTransition;
       this.update({
         navigationEntries: previousEntries,
         navigationIndex: previousIndex,
@@ -542,19 +523,22 @@ export class PreviewCtx {
     const pageQuery = readBusinessQuery(business.search);
     const hashParams = settings;
     const pageHash = business.hash;
-    const viewport = parseViewportMode(hashParams.get("viewport"));
-    const defaults =
-      viewport === "phone" || viewport === "tablet"
-        ? DEVICE_VIEWPORTS[viewport]
-        : { width: DEFAULT_VIEWPORT_WIDTH, height: DEFAULT_VIEWPORT_HEIGHT };
+    const rawViewport = hashParams.get("viewport");
+    const viewport = parseViewportMode(rawViewport);
+    const legacyDefaults =
+      rawViewport === "phone"
+        ? { width: 390, height: 844 }
+        : rawViewport === "tablet"
+          ? { width: 768, height: 1024 }
+          : { width: DEFAULT_VIEWPORT_WIDTH, height: DEFAULT_VIEWPORT_HEIGHT };
     const parsedWidth = Number(hashParams.get("width"));
     const parsedHeight = Number(hashParams.get("height"));
     const width = isViewportDimension(parsedWidth)
       ? parsedWidth
-      : defaults.width;
+      : legacyDefaults.width;
     const height = isViewportDimension(parsedHeight)
       ? parsedHeight
-      : defaults.height;
+      : legacyDefaults.height;
     const branchName = hashParams.get(SEARCH_PARAM_BRANCH) || MainBranchId;
 
     let allVariants: VariantCombo = [];
@@ -683,7 +667,7 @@ export class PreviewCtx {
   }
 
   /** Handle navigation, whether via a link or an interaction. */
-  async handleNavigation(href: string, transition?: PageTransitionPreset) {
+  async handleNavigation(href: string) {
     const current = ensure(this.previewData, "Preview route missing");
     const destination = this.resolveNavigation(href);
     if (!destination) {
@@ -713,29 +697,12 @@ export class PreviewCtx {
     };
     if (returnIndex >= 0) {
       const location = await this.buildRouteLocation(routeData);
-      const leavingTransition =
-        this.navigationEntries[this.navigationIndex]?.transition;
-      const preset =
-        transition === "none" || transition === "fade"
-          ? transition
-          : leavingTransition ?? transition;
       return this.replaceNavigationEntry(
         location,
         returnIndex,
         this.navigationEntries.slice(0, returnIndex + 1),
-        {
-          fromPath: current.previewPath,
-          toPath: destination.pathname,
-          preset,
-          reverse: true,
-        },
       );
     }
-    this.navigationTransition = {
-      fromPath: current.previewPath,
-      toPath: destination.pathname,
-      preset: transition,
-    };
     return this.pushRoute(routeData);
   }
 
@@ -1031,12 +998,24 @@ export async function getUrlsForLiveMode(
     excludeMediaQuery: true,
   }).filter((v) => pinManager.isActive(v));
 
-  const deviceFrame = isPageComponent(component) ? getDeviceFrame(arenaFrame.width, arenaFrame.height) : undefined;
+  const desktopPreset = frameSizeGroups
+    .find((group) => group.groupName === "Desktop")
+    ?.sizes.find((size) => size.name === "Desktop");
+  const isDesktopPreset =
+    !!desktopPreset &&
+    arenaFrame.width === desktopPreset.width &&
+    arenaFrame.height === desktopPreset.height;
+  const useArtboardSize =
+    isPageComponent(component) &&
+    !isWidthHug(arenaFrame) &&
+    !isDesktopPreset &&
+    isViewportDimension(arenaFrame.width) &&
+    isViewportDimension(arenaFrame.height);
   return mkPreviewRoute(studioCtx.siteInfo.id, {
     full,
     publishedTemplate: !!studioCtx.siteInfo.publishedTemplateVersion,
     presentationCode,
-    viewport: deviceFrame?.kind ?? "desktop",
+    viewport: useArtboardSize ? "custom" : "desktop",
     componentPath: {
       component: viewCtx.component,
       pageParams: viewCtx.component.pageMeta?.params || {},
@@ -1044,8 +1023,8 @@ export async function getUrlsForLiveMode(
     pageQuery: viewCtx.component.pageMeta?.query || {},
     pageHash: "",
     allVariants: [...variants, ...global],
-    width: deviceFrame ? arenaFrame.width : full ? DEFAULT_VIEWPORT_WIDTH : arenaFrame.width,
-    height: deviceFrame ? arenaFrame.height : full ? DEFAULT_VIEWPORT_HEIGHT : getFrameHeight(arenaFrame),
+    width: useArtboardSize ? arenaFrame.width : full ? DEFAULT_VIEWPORT_WIDTH : arenaFrame.width,
+    height: useArtboardSize ? arenaFrame.height : full ? DEFAULT_VIEWPORT_HEIGHT : getFrameHeight(arenaFrame),
     branchName: studioCtx.branchInfo()?.name ?? null,
   });
 }

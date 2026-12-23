@@ -307,7 +307,7 @@ export class SiteOps {
             ? // If creating frame for the base screen variant,
               // we check the strategy and find the most suitable
               // screen size
-              /iphone/i.test(size.name)
+              size.width <= 500
             : /desktop/i.test(size.name),
       ) ?? {
       name: "Custom size",

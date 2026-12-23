@@ -2,8 +2,6 @@ import themeStyles from "@/wab/client/components/live/PreviewFrame.module.less";
 import { trapInteractionError } from "@/wab/client/components/canvas/studio-canvas-util";
 import { PreviewCtx, usePreviewSelector } from "@/wab/client/components/live/PreviewCtx";
 import { PreviewLoading } from "@/wab/client/components/live/PreviewLoading";
-import { DeviceFrame } from "@/wab/client/components/device-frame/DeviceFrame";
-import { deviceViewportStyle, getDeviceFrame } from "@/wab/client/components/device-frame/device-frame";
 import styles from "@/wab/client/components/live/PreviewViewport.module.scss";
 import {
   onLoadInjectLiveRuntime,
@@ -97,7 +95,7 @@ function installPreviewInteractionHandlers(frameWindow: Window, previewCtx: Prev
               "Navigation destination must be a non-empty string",
             );
           }
-          spawn(previewCtx.handleNavigation(args.destination, args.transition));
+          spawn(previewCtx.handleNavigation(args.destination));
           return;
         }
         return fn();
@@ -493,18 +491,11 @@ export function PreviewFrame({
     width: width,
     height: height,
   };
-  const deviceFrame = !fillsWindow
-    ? getDeviceFrame(dimensions.width, dimensions.height, viewportMode)
-    : undefined;
-  const presentationSize = {
-    width: dimensions.width + 2 * (deviceFrame?.insetX ?? 0),
-    height: dimensions.height + (deviceFrame ? deviceFrame.insetTop + deviceFrame.insetBottom : 0),
-  };
   const scale = fillsWindow
     ? 1
     : dragging && dragScale !== undefined
       ? dragScale
-      : getViewportScale(available, presentationSize);
+      : getViewportScale(available, dimensions);
   const viewport = {
     viewport: viewportMode,
     ...(fillsWindow ? available : dimensions),
@@ -561,19 +552,17 @@ export function PreviewFrame({
             top: fillsWindow
               ? 0
               : full
-                ? Math.max(20, (available.height - presentationSize.height * scale) / 2) + (deviceFrame?.insetTop ?? 0) * scale
-                : 20 + (deviceFrame?.insetTop ?? 0) * scale,
+                ? Math.max(20, (available.height - dimensions.height * scale) / 2)
+                : 20,
             transform: fillsWindow ? undefined : `scale(${scale})`,
             transformOrigin: "top left",
             boxShadow: fillsWindow ? "none" : undefined,
-            borderRadius: fillsWindow ? 0 : deviceFrame?.viewportRadius ?? 8,
-            backgroundColor: deviceFrame ? "white" : undefined,
-            outline: fillsWindow || deviceFrame
+            borderRadius: fillsWindow ? 0 : 8,
+            outline: fillsWindow
               ? undefined
               : "1px solid var(--preview-border)",
           }}
         >
-          {deviceFrame && <DeviceFrame frame={deviceFrame} />}
           <iframe
             src={
               maybeToggleTrailingSlash(
@@ -599,7 +588,6 @@ export function PreviewFrame({
               border: 0,
               display: "block",
               borderRadius: "inherit",
-              ...(deviceFrame && deviceViewportStyle(deviceFrame)),
             }}
             data-test-id="live-frame"
           />
@@ -618,11 +606,6 @@ export function PreviewFrame({
                       })
                 }
                 className={`${styles.resize} ${styles[edge]}`}
-                style={deviceFrame ? {
-                  translate: edge === "bottom"
-                    ? `0 ${deviceFrame.insetBottom}px`
-                    : `${edge === "left" ? -deviceFrame.insetX : deviceFrame.insetX}px 0`,
-                } : undefined}
                 onPointerDown={(event) => {
                   if (event.button !== 0) {
                     return;

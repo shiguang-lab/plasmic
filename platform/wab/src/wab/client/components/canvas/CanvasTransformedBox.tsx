@@ -1,5 +1,4 @@
 import { useCanvasZoom } from "@/wab/client/studio-ctx/viewport-state";
-import { getCanvasScreen, screenBorderClipStyle } from "@/wab/client/components/canvas/canvas-screen-clip";
 import { recomputeBounds } from "@/wab/client/components/canvas/HoverBox";
 import { computeElementVisibility } from "@/wab/client/components/canvas/HoverBox/visible-bounds";
 import { frameToScalerRect } from "@/wab/client/coords";
@@ -21,7 +20,6 @@ export function CanvasTransformedBox({
   children,
   keepDims,
   clipToVisible,
-  clipToScreen,
 }: {
   relativeTo: "arena" | "frame";
   $elt: JQuery<HTMLElement>;
@@ -36,8 +34,6 @@ export function CanvasTransformedBox({
    * highlights; anchors that must follow the real element should not set it.
    */
   clipToVisible?: boolean;
-  /** Clip painted feedback to the device screen; leave external anchors free. */
-  clipToScreen?: boolean;
 }) {
   "use no memo";
   // Element and screen bounds change on resize without changing DOM identities.
@@ -80,7 +76,6 @@ export function CanvasTransformedBox({
         {
           ...cssPropsForJqElt,
           ...style,
-          ...(clipToScreen && frameRect && screenBorderClipStyle(getCanvasScreen(viewCtx), frameToScalerRect(frameRect, viewCtx), viewportZoom)),
         },
         keepDims ? ["width", "height", "transform"] : [],
       )}

@@ -319,6 +319,11 @@ export const styleForLayoutMixin = (
         style.flexGrow = 1;
         style[parentLayoutMode === "HORIZONTAL" ? "width" : "height"] =
           undefined;
+      } else {
+        // Figma never shrinks FIXED or HUG auto-layout children below their
+        // intrinsic size, whereas CSS Flexbox defaults to flex-shrink: 1.
+        // Use a string so RSH.merge() (which skips falsy values like 0) keeps it.
+        style.flexShrink = "0" as any;
       }
       if (node.layoutSizingHorizontal === "HUG") {
         // if layoutSizingHorizontal is HUG, then we want its width to hug. So we
@@ -1013,6 +1018,28 @@ export const styleForDefaultShapeMixin = (
     // and need to be computed together
   );
 
+const overflowStyleForFrame = (node: SceneNode): Style => {
+  const clips = "clipsContent" in node && node.clipsContent;
+  const dir =
+    "overflowDirection" in node ? node.overflowDirection : undefined;
+  switch (dir) {
+    case "VERTICAL":
+      return {
+        ...(clips ? { overflowX: "hidden" } : {}),
+        overflowY: "auto",
+      };
+    case "HORIZONTAL":
+      return {
+        overflowX: "auto",
+        ...(clips ? { overflowY: "hidden" } : {}),
+      };
+    case "BOTH":
+      return { overflow: "auto" };
+    default:
+      return clips ? { overflow: "hidden" } : undefined;
+  }
+};
+
 export const styleForDefaultFrameMixin = (
   node: SceneNode,
   imageAssets: Map<string, ImageAsset>,
@@ -1023,7 +1050,7 @@ export const styleForDefaultFrameMixin = (
     styleForRectangleCornerMixin(node),
     styleForBlendMixin(node),
     styleForLayoutMixinAndConstraintMixin(node),
-    "clipsContent" in node && node.clipsContent && { overflow: "hidden" },
+    overflowStyleForFrame(node),
   );
 
   if ("layoutMode" in node && node.layoutMode !== "NONE") {

@@ -5,6 +5,7 @@ import { PreviewCtx } from "@/wab/client/components/live/PreviewCtx";
 import { ViewEditorController } from "@/wab/client/components/studio/view-editor";
 import { ViewCtx } from "@/wab/client/studio-ctx/view-ctx";
 import { RightTabKey } from "@/wab/client/studio-ctx/StudioCtx";
+import { notification } from "antd";
 import { mkCodeComponent } from "@/wab/shared/code-components/code-components";
 import { mkBaseVariant } from "@/wab/shared/Variants";
 import { mkTplComponent, mkTplTag } from "@/wab/shared/core/tpls";
@@ -14,7 +15,10 @@ import { mock } from "vitest-mock-extended";
 
 vi.mock("@/wab/client/components/canvas/studio-canvas-util", async (original) => ({
   ...await original<typeof import("@/wab/client/components/canvas/studio-canvas-util")>(),
-  closestTaggedNonTextDomElt: (target: JQuery) => target.closest("[data-content], [data-owner]"),
+  closestTaggedNonTextDomElt: (target: JQuery) => {
+    const found = target.closest("[data-content], [data-owner]");
+    return found.length > 0 ? found : null;
+  },
 }));
 
 afterEach(() => { document.body.innerHTML = ""; vi.restoreAllMocks(); });
@@ -91,4 +95,38 @@ it.each([false, true].flatMap((published) =>
       expect(source.setFocusedComponentPart).toHaveBeenLastCalledWith(undefined);
     }
   } finally { studioCtx.dispose(); }
+});
+
+it("silently clears frame and element focus without warning when clicking an unmapped element", () => {
+  const { studioCtx } = fakeStudioCtx();
+  const source = mock<ViewCtx>();
+  const canvas = mock<CanvasCtx>();
+  Reflect.set(source, "studioCtx", studioCtx);
+  Reflect.set(source, "canvasCtx", canvas);
+  canvas.$wabInternalElements.mockReturnValue([]);
+  const warn = vi.spyOn(notification, "warning");
+  const clearFrame = vi.spyOn(studioCtx, "setStudioFocusOnFrame");
+  const orphan = document.body.appendChild(document.createElement("div"));
+  const editor = new ViewEditorController({
+    renderInteractive: studioCtx.renderPolicy.store.getState().interactive,
+    renderDocs: studioCtx.renderPolicy.store.getState().docs,
+    renderDevMode: studioCtx.renderPolicy.store.getState().devMode,
+    panelsHidden: studioCtx.leftPanelState.panelsHidden,
+    studioCtx,
+    viewCtx: source,
+    previewCtx: mock<PreviewCtx>(),
+    canvasLoading: false,
+  });
+  const event = new MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 });
+  try {
+    Reflect.get(editor, "handleLayerMouseDown").call(editor, event, $(orphan), source);
+    expect(warn).not.toHaveBeenCalled();
+    expect(canvas.clearRange).toHaveBeenCalledOnce();
+    expect(clearFrame).toHaveBeenCalledWith({
+      frame: undefined,
+      autoZoom: false,
+    });
+  } finally {
+    studioCtx.dispose();
+  }
 });

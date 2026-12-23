@@ -357,24 +357,32 @@ export class FigFile implements FigFileReader {
         return [];
       });
 
+    type ScopedOverride = { node: FigNode; scale: number };
+
     const convert = (
       source: FigNode,
       ancestors: Set<string>,
-      overrides: FigNode[] = [],
+      overrides: ScopedOverride[] = [],
       inheritedModes = new Map<string, string>(),
       inheritedProps = new Map<string, any>(),
       inSection = false,
+      inheritedScale = 1,
     ): JSONObject | undefined => {
       const id = guidKey(source.guid);
       assert(!ancestors.has(id), "Cyclic Figma node hierarchy");
       const path = new Set(ancestors).add(id);
       assert(path.size <= 512, "Figma hierarchy is too deep");
-      let raw = { ...source };
-      const selfKey = raw.overrideKey ? guidKey(raw.overrideKey) : undefined;
-      const ownKey = raw.guid ? guidKey(raw.guid) : undefined;
-      const nestedOverrides: FigNode[] = [];
+      let raw = scaleFigNode(source, inheritedScale);
+      let fillGeometryScale = inheritedScale;
+      let strokeGeometryScale = inheritedScale;
+      const selfKey = source.overrideKey
+        ? guidKey(source.overrideKey)
+        : undefined;
+      const ownKey = source.guid ? guidKey(source.guid) : undefined;
+      const matchedOverrides: ScopedOverride[] = [];
+      const nestedOverrides: ScopedOverride[] = [];
       for (const override of overrides) {
-        const guids: Guid[] = override.guidPath?.guids ?? [];
+        const guids: Guid[] = override.node.guidPath?.guids ?? [];
         const target = guids[0];
         if (!target) {
           continue;
@@ -391,23 +399,42 @@ export class FigFile implements FigFileReader {
           continue;
         }
         if (guids.length === 1) {
-          raw = {
-            ...raw,
-            ...override,
-            componentPropAssignments: override.componentPropAssignments
-              ? [
-                  ...(raw.componentPropAssignments ?? []),
-                  ...override.componentPropAssignments,
-                ]
-              : raw.componentPropAssignments,
-          };
+          matchedOverrides.push(override);
         } else {
           nestedOverrides.push({
-            ...override,
-            guidPath: { guids: guids.slice(1) },
+            node: {
+              ...override.node,
+              guidPath: { guids: guids.slice(1) },
+            },
+            scale: override.scale,
           });
         }
       }
+      const applyOverrides = (items: ScopedOverride[]) => {
+        for (const { node: override, scale } of items) {
+          const scaledOverride = scaleFigNode(override, scale);
+          if (scaledOverride.fillGeometry !== undefined) {
+            fillGeometryScale = scale;
+          }
+          if (scaledOverride.strokeGeometry !== undefined) {
+            strokeGeometryScale = scale;
+          }
+          raw = {
+            ...raw,
+            ...scaledOverride,
+            componentPropAssignments: scaledOverride.componentPropAssignments
+              ? [
+                  ...(raw.componentPropAssignments ?? []),
+                  ...scaledOverride.componentPropAssignments,
+                ]
+              : raw.componentPropAssignments,
+          };
+        }
+      };
+      // Apply matched overrides before INSTANCE lookup so overridden symbol IDs
+      // or componentPropAssignments take effect; re-apply after merging master
+      // SYMBOL defaults so overrides still win over master fields.
+      applyOverrides(matchedOverrides);
       const collectScopes = (
         target: FigNode,
         baseModes: Map<string, string>,
@@ -440,6 +467,7 @@ export class FigFile implements FigFileReader {
         return { modes: nextModes, properties: nextProps };
       };
       let childSource = id;
+      let childScale = inheritedScale;
       if (raw.type === "INSTANCE") {
         // Resolve INSTANCE_SWAP property bindings before looking up the master
         // SYMBOL so swapped nested instances expand the overridden component.
@@ -470,24 +498,54 @@ export class FigFile implements FigFileReader {
             "Cyclic Figma component instance",
           );
           path.add(guidKey(main.guid));
-          // Constraints and auto-layout child flags belong to the instance's
-          // placement in its own parent rather than the master SYMBOL's canvas.
+          const uniformScale = raw.symbolData?.uniformScaleFactor;
+          const instanceScale =
+            typeof uniformScale === "number" &&
+            Number.isFinite(uniformScale) &&
+            uniformScale > 0
+              ? uniformScale
+              : 1;
+          childScale = inheritedScale * instanceScale;
+          // Master SYMBOL defaults live in the master's coordinate space, so
+          // scale them by childScale while keeping instance-own fields scaled
+          // by inheritedScale. Constraints and auto-layout child flags belong
+          // to the instance's placement in its own parent rather than the
+          // master SYMBOL's canvas.
+          const scaledMain = scaleFigNode(main, childScale);
+          const instanceRaw = raw;
           raw = {
-            ...main,
-            ...raw,
-            horizontalConstraint: raw.horizontalConstraint,
-            verticalConstraint: raw.verticalConstraint,
-            stackChildAlignSelf: raw.stackChildAlignSelf,
-            stackPositioning: raw.stackPositioning,
-            stackChildPrimaryGrow: raw.stackChildPrimaryGrow,
+            ...scaledMain,
+            ...instanceRaw,
+            horizontalConstraint: instanceRaw.horizontalConstraint,
+            verticalConstraint: instanceRaw.verticalConstraint,
+            stackChildAlignSelf: instanceRaw.stackChildAlignSelf,
+            stackPositioning: instanceRaw.stackPositioning,
+            stackChildPrimaryGrow: instanceRaw.stackChildPrimaryGrow,
           };
+          if (
+            instanceRaw.fillGeometry === undefined &&
+            scaledMain.fillGeometry !== undefined
+          ) {
+            fillGeometryScale = childScale;
+          }
+          if (
+            instanceRaw.strokeGeometry === undefined &&
+            scaledMain.strokeGeometry !== undefined
+          ) {
+            strokeGeometryScale = childScale;
+          }
+          // Re-apply matched overrides on top of master defaults.
+          applyOverrides(matchedOverrides);
           childSource = guidKey(main.guid);
           // Apply derived instance layout/geometry first so explicit author
           // overrides in symbolOverrides and outer instances take precedence.
-          nestedOverrides.unshift(
-            ...(raw.derivedSymbolData ?? []),
-            ...(raw.symbolData?.symbolOverrides ?? []),
-          );
+          // Each override carries inheritedScale so nested scaled instances
+          // don't double-scale or lose an outer instance's scale factor.
+          const ownOverrides: ScopedOverride[] = [
+            ...(instanceRaw.derivedSymbolData ?? []),
+            ...(instanceRaw.symbolData?.symbolOverrides ?? []),
+          ].map((node: FigNode) => ({ node, scale: inheritedScale }));
+          nestedOverrides.unshift(...ownOverrides);
         }
       }
       const { modes, properties } = collectScopes(
@@ -495,7 +553,7 @@ export class FigFile implements FigFileReader {
         inheritedModes,
         inheritedProps,
       );
-      raw = this.resolveBindings(raw, modes, properties);
+      raw = this.resolveBindings(raw, modes, properties, inheritedScale);
       const isDynamicStrokedRect =
         raw.type === "ROUNDED_RECTANGLE" &&
         !!raw.dynamicStrokeSettings &&
@@ -519,7 +577,9 @@ export class FigFile implements FigFileReader {
         ...(raw.strokePaints ?? []),
       ].some((paint) => paint.visible !== false);
       const vectorSvg =
-        isVectorCandidate && hasVisiblePaint ? this.svg(raw) : undefined;
+        isVectorCandidate && hasVisiblePaint
+          ? this.svg(raw, fillGeometryScale, strokeGeometryScale)
+          : undefined;
       if (isVectorCandidate && raw.type !== "BOOLEAN_OPERATION" && !vectorSvg) {
         return;
       }
@@ -669,6 +729,9 @@ export class FigFile implements FigFileReader {
             raw.type !== "BOOLEAN_OPERATION" &&
             !raw.resizeToFit &&
             !raw.frameMaskDisabled,
+          ...(raw.scrollDirection && raw.scrollDirection !== "NONE"
+            ? { overflowDirection: raw.scrollDirection }
+            : {}),
           children: (this.children.get(childSource) ?? []).flatMap((child) => {
             const result = convert(
               child,
@@ -677,6 +740,7 @@ export class FigFile implements FigFileReader {
               modes,
               properties,
               raw.type === "SECTION",
+              childScale,
             );
             return result ? [result] : [];
           }),
@@ -800,6 +864,7 @@ export class FigFile implements FigFileReader {
     source: FigNode,
     modes: Map<string, string>,
     properties: Map<string, any>,
+    scale = 1,
   ): FigNode {
     const raw = { ...source };
     const fillStyle = this.references.get(
@@ -827,7 +892,13 @@ export class FigFile implements FigFileReader {
         "textDecoration",
       ]) {
         if (raw[field] === undefined && textStyle[field] !== undefined) {
-          raw[field] = textStyle[field];
+          if (field === "fontSize" && typeof textStyle[field] === "number") {
+            raw[field] = textStyle[field] * scale;
+          } else if (field === "letterSpacing" || field === "lineHeight") {
+            raw[field] = scaleTextMetric(textStyle[field], scale);
+          } else {
+            raw[field] = textStyle[field];
+          }
         }
       }
     }
@@ -899,7 +970,8 @@ export class FigFile implements FigFileReader {
         }
       }
       if (numbers[field] && value.floatValue !== undefined) {
-        raw[numbers[field]] = value.floatValue;
+        raw[numbers[field]] =
+          field === "OPACITY" ? value.floatValue : value.floatValue * scale;
       }
       if (
         (field === "WIDTH" || field === "HEIGHT") &&
@@ -908,7 +980,7 @@ export class FigFile implements FigFileReader {
         raw.size = {
           x: raw.size?.x ?? 0,
           y: raw.size?.y ?? 0,
-          [field === "WIDTH" ? "x" : "y"]: value.floatValue,
+          [field === "WIDTH" ? "x" : "y"]: value.floatValue * scale,
         };
       }
       if (
@@ -923,7 +995,7 @@ export class FigFile implements FigFileReader {
         raw[key] = {
           value: {
             ...(raw[key]?.value ?? { x: 0, y: 0 }),
-            [axis]: value.floatValue,
+            [axis]: value.floatValue * scale,
           },
         };
       }
@@ -947,7 +1019,11 @@ export class FigFile implements FigFileReader {
     return raw;
   }
 
-  private svg(raw: FigNode): string | undefined {
+  private svg(
+    raw: FigNode,
+    fillGeometryScale = 1,
+    strokeGeometryScale = 1,
+  ): string | undefined {
     const width = Math.max(0, raw.size?.x ?? 0),
       height = Math.max(0, raw.size?.y ?? 0);
     const definitions: string[] = [];
@@ -1012,6 +1088,7 @@ export class FigFile implements FigFileReader {
     };
     const decodeGeometry = (
       items: { commandsBlob: number; windingRule?: string }[] = [],
+      scale = 1,
     ): DecodedGeometry[] =>
       items
         .map((item) => {
@@ -1019,7 +1096,7 @@ export class FigFile implements FigFileReader {
             this.blobs[item.commandsBlob]?.bytes,
             "Missing Figma vector geometry",
           );
-          const { d, pathBounds } = pathCommandsWithBounds(bytes);
+          const { d, pathBounds } = pathCommandsWithBounds(bytes, scale);
           return {
             d,
             fillRule: (item.windingRule === "ODD" ? "evenodd" : "nonzero") as
@@ -1075,7 +1152,10 @@ export class FigFile implements FigFileReader {
       !raw.dynamicStrokeSettings &&
       width > 0 &&
       height > 0;
-    const decodedFillGeometry = decodeGeometry(raw.fillGeometry);
+    const decodedFillGeometry = decodeGeometry(
+      raw.fillGeometry,
+      fillGeometryScale,
+    );
     let fillContent = renderGeometry(decodedFillGeometry, raw.fillPaints);
     if (fillContent) {
       for (const item of decodedFillGeometry) {
@@ -1098,7 +1178,7 @@ export class FigFile implements FigFileReader {
     }
     const decodedStrokeGeometry = isAnalyticalEllipse
       ? []
-      : decodeGeometry(raw.strokeGeometry);
+      : decodeGeometry(raw.strokeGeometry, strokeGeometryScale);
     let strokeContent = renderGeometry(decodedStrokeGeometry, raw.strokePaints);
     let outsideMaskContours: DecodedGeometry[] | undefined;
     if (strokeContent) {
@@ -1638,6 +1718,118 @@ function vectorNetworkStrokes(
     .join("");
 }
 
+function scaleTextMetric(
+  metric: { value: number; units?: string } | undefined,
+  scale: number,
+) {
+  if (!metric || scale === 1 || metric.units !== "PIXELS") {
+    return metric;
+  }
+  return { ...metric, value: metric.value * scale };
+}
+
+function scaleFigNode(source: FigNode, scale: number): FigNode {
+  if (scale === 1) {
+    return { ...source };
+  }
+  const scaled: FigNode = { ...source };
+  if (source.transform) {
+    scaled.transform = {
+      ...source.transform,
+      m02: finite(source.transform.m02, 0) * scale,
+      m12: finite(source.transform.m12, 0) * scale,
+    };
+  }
+  if (source.size) {
+    scaled.size = {
+      x: finite(source.size.x, 0) * scale,
+      y: finite(source.size.y, 0) * scale,
+    };
+  }
+  for (const key of ["minSize", "maxSize"] as const) {
+    const val = source[key]?.value;
+    if (val) {
+      scaled[key] = {
+        ...source[key],
+        value: {
+          ...val,
+          ...(typeof val.x === "number" ? { x: val.x * scale } : {}),
+          ...(typeof val.y === "number" ? { y: val.y * scale } : {}),
+        },
+      };
+    }
+  }
+  for (const field of [
+    "cornerRadius",
+    "rectangleTopLeftCornerRadius",
+    "rectangleTopRightCornerRadius",
+    "rectangleBottomLeftCornerRadius",
+    "rectangleBottomRightCornerRadius",
+    "strokeWeight",
+    "borderTopWeight",
+    "borderRightWeight",
+    "borderBottomWeight",
+    "borderLeftWeight",
+    "stackSpacing",
+    "stackCounterSpacing",
+    "stackHorizontalPadding",
+    "stackVerticalPadding",
+    "stackPaddingRight",
+    "stackPaddingBottom",
+    "fontSize",
+  ] as const) {
+    if (typeof source[field] === "number" && Number.isFinite(source[field])) {
+      scaled[field] = source[field] * scale;
+    }
+  }
+  if (Array.isArray(source.dashPattern)) {
+    scaled.dashPattern = source.dashPattern.map((v: number) => v * scale);
+  }
+  if (Array.isArray(source.effects)) {
+    scaled.effects = source.effects.map((effect: any) => ({
+      ...effect,
+      ...(typeof effect.radius === "number"
+        ? { radius: effect.radius * scale }
+        : {}),
+      ...(typeof effect.spread === "number"
+        ? { spread: effect.spread * scale }
+        : {}),
+      ...(effect.offset
+        ? {
+            offset: {
+              x: finite(effect.offset.x, 0) * scale,
+              y: finite(effect.offset.y, 0) * scale,
+            },
+          }
+        : {}),
+    }));
+  }
+  if (source.letterSpacing) {
+    scaled.letterSpacing = scaleTextMetric(source.letterSpacing, scale);
+  }
+  if (source.lineHeight) {
+    scaled.lineHeight = scaleTextMetric(source.lineHeight, scale);
+  }
+  if (source.textData?.styleOverrideTable?.length) {
+    scaled.textData = {
+      ...source.textData,
+      styleOverrideTable: source.textData.styleOverrideTable.map((entry: any) => ({
+        ...entry,
+        ...(typeof entry.fontSize === "number"
+          ? { fontSize: entry.fontSize * scale }
+          : {}),
+        ...(entry.letterSpacing
+          ? { letterSpacing: scaleTextMetric(entry.letterSpacing, scale) }
+          : {}),
+        ...(entry.lineHeight
+          ? { lineHeight: scaleTextMetric(entry.lineHeight, scale) }
+          : {}),
+      })),
+    };
+  }
+  return scaled;
+}
+
 function convertLetterSpacing(raw?: { value: number; units?: string }): JSONObject {
   return {
     value: raw?.value ?? 0,
@@ -1965,7 +2157,10 @@ function vectorNetworkBounds(network: VectorNetwork): Bounds | undefined {
   return Number.isFinite(bounds.minX) ? bounds : undefined;
 }
 
-function pathCommandsWithBounds(bytes: Uint8Array): {
+function pathCommandsWithBounds(
+  bytes: Uint8Array,
+  scale = 1,
+): {
   d: string;
   pathBounds?: Bounds;
 } {
@@ -1993,7 +2188,7 @@ function pathCommandsWithBounds(bytes: Uint8Array): {
     );
     const nums: number[] = [];
     for (let i = 0; i < counts[opcode]; i++, offset += 4) {
-      const value = view.getFloat32(offset, true);
+      const value = view.getFloat32(offset, true) * scale;
       assert(Number.isFinite(value), "Invalid Figma path coordinate");
       result.push(value);
       nums.push(value);

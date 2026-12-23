@@ -1,6 +1,6 @@
 # Mobile UI design and strict library isolation
 
-This guide governs all mobile (`phone`) design work. Mobile designs use **one unified authoring mode**: a **custom auto-hug canvas (`widthMode: "hug"`, `heightMode: "hug"`)** containing side-by-side **`375px` drawn mobile frames**, state/variant annotations, frameless local-component/module specs, and SVG flow connectors. Do **not** offer a choice between modes, and do **not** create standalone `Phone` preset pages with Studio `DeviceFrame` chrome or split screens across `MixedArena` artboards for `createConnector`.
+This guide governs all mobile (`phone`) design work. Mobile designs use **one unified authoring mode**: a **custom auto-hug canvas (`widthMode: "hug"`, `heightMode: "hug"`)** containing side-by-side **`375px` drawn mobile frames**, state/variant annotations, frameless local-component/module specs, and SVG flow connectors. Do **not** offer a choice between modes, and do **not** split screens across `MixedArena` artboards for `createConnector`.
 
 ## Required mobile library dependency (install Material UI first)
 
@@ -28,7 +28,7 @@ This guide governs all mobile (`phone`) design work. Mobile designs use **one un
 Always author mobile flows, screens, variants, overlays, error states, and special modules on **one custom auto-hug canvas Page** (`pageType: "non-admin"`):
 
 - **Outer canvas**:
-  - Create one Page and place its artboard on the mobile canvas group (e.g. `移动端`) with **`widthMode: "hug"` and `heightMode: "hug"`** (via `createArtboard` / `updateArtboard`, or toggling `自适应` on Width and Height in Studio). This disables Studio's native `DeviceFrame` chrome and lets the canvas expand freely without clipping at `1440×1024` or fixed caps.
+  - Create one Page and place its artboard on the mobile canvas group (e.g. `移动端`) with **`widthMode: "hug"` and `heightMode: "hug"`** (via `createArtboard` / `updateArtboard`, or toggling `自适应` on Width and Height in Studio). This lets the canvas expand freely without clipping at `1440×1024` or fixed caps.
   - Set the Page root (`MobileStaticCanvas`) to `display: flex; flex-direction: column; align-items: flex-start; position: relative;` with generous outer canvas padding (e.g. `padding: 56px 96px 72px 84px`) so artboards and flow lines never touch canvas edges.
 - **Canvas sections (recommended vertical flow)**:
   1. **Canvas header**: Concise title + subtitle describing scope, `375px` frame spec (`9:41` status bar + Home Indicator), and auto-hug canvas.

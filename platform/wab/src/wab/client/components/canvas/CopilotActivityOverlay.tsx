@@ -160,8 +160,6 @@ const ActivityRegion = function ActivityRegion({
       aria-hidden="true"
       style={{
         ...bounds,
-        ...(bounds.left === 0 && bounds.top === 0 && bounds.width === getFrameWidth(viewCtx.arenaFrame()) && bounds.height === getFrameHeight(viewCtx.arenaFrame())
-          ? { borderRadius: "var(--device-screen-radius, 3px)" } : {}),
         "--scan-stroke-width": `${1 / zoom}px`,
         "--scan-completion-duration": `${SCAN_COMPLETION_MS}ms`,
       } as React.CSSProperties}

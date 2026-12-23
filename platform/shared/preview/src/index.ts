@@ -1,4 +1,4 @@
-export * from "./transitions";
+export type PreviewDevice = "desktop" | "phone" | "tablet" | "custom";
 
 export interface PreviewPage {
   id: string;

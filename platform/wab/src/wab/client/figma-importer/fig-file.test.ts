@@ -1238,3 +1238,262 @@ it("counts and converts only visible top-level container layers per page with co
     vertical: "MIN",
   });
 });
+
+it("scales nested component instances by uniformScaleFactor without double-scaling derivedSymbolData", () => {
+  const makeRectBlob = (w: number, h: number) => {
+    const buf = new Uint8Array(4 * 9 + 1);
+    const v = new DataView(buf.buffer);
+    let o = 0;
+    const pts: [number, number, number][] = [
+      [1, 0, 0],
+      [2, w, 0],
+      [2, w, h],
+      [2, 0, h],
+    ];
+    for (const [op, x, y] of pts) {
+      buf[o++] = op;
+      v.setFloat32(o, x, true);
+      v.setFloat32(o + 4, y, true);
+      o += 8;
+    }
+    buf[o] = 0;
+    return buf;
+  };
+
+  const file = new FigFile();
+  file.read(
+    fig(
+      [
+        ...pages,
+        // Inner master SYMBOL (App icon, 256x256)
+        node(10, 3, "SYMBOL", {
+          name: "App icon",
+          size: { x: 256, y: 256 },
+          cornerRadius: 64,
+          strokeWeight: 0.5,
+        }),
+        node(11, 10, "FRAME", {
+          name: "Monogram",
+          size: { x: 170, y: 149 },
+          transform: { m00: 1, m01: 0, m02: 43, m10: 0, m11: 1, m12: 55.5 },
+        }),
+        // Vector overridden by outer derivedSymbolData (must not double-scale)
+        node(12, 11, "VECTOR", {
+          name: "Glyph",
+          size: { x: 170, y: 149 },
+          fillPaints: [{ type: "SOLID", color: { r: 0.8, g: 1, b: 0.2, a: 1 } }],
+          fillGeometry: [{ commandsBlob: 0 }],
+        }),
+        // Vector WITHOUT derivedSymbolData override (must scale by combined factor)
+        node(13, 10, "VECTOR", {
+          name: "RawBadge",
+          size: { x: 32, y: 32 },
+          transform: { m00: 1, m01: 0, m02: 160, m10: 0, m11: 1, m12: 128 },
+          fillPaints: [{ type: "SOLID", color: { r: 1, g: 1, b: 1, a: 1 } }],
+          fillGeometry: [{ commandsBlob: 2 }],
+        }),
+        // Outer master SYMBOL (Logo, 351x84)
+        node(20, 3, "SYMBOL", {
+          name: "Logo",
+          size: { x: 351, y: 84 },
+        }),
+        // Inner scaled INSTANCE inside Logo (84/256 = 0.328125)
+        node(21, 20, "INSTANCE", {
+          name: "App icon",
+          size: { x: 84, y: 84 },
+          cornerRadius: 21,
+          strokeWeight: 0.1640625,
+          symbolData: {
+            symbolID: guid(10),
+            uniformScaleFactor: 0.328125,
+          },
+          derivedSymbolData: [
+            {
+              guidPath: { guids: [guid(12)] },
+              fillGeometry: [{ commandsBlob: 3 }],
+            },
+          ],
+        }),
+        node(22, 20, "TEXT", {
+          name: "Brand",
+          size: { x: 241, y: 72 },
+          transform: { m00: 1, m01: 0, m02: 108, m10: 0, m11: 1, m12: 6 },
+          fontSize: 57,
+          lineHeight: { value: 72, units: "PIXELS" },
+          letterSpacing: { value: -4, units: "PERCENT" },
+          textData: {
+            characters: "TaraCash",
+            characterStyleIDs: [1, 1, 1, 1, 0, 0, 0, 0],
+            styleOverrideTable: [
+              {
+                styleID: 1,
+                fontSize: 54,
+                letterSpacing: { value: 3, units: "PIXELS" },
+                lineHeight: { value: 66, units: "PIXELS" },
+              },
+            ],
+          },
+        }),
+        node(23, 20, "FRAME", {
+          name: "Tag",
+          size: { x: 90, y: 30 },
+          transform: { m00: 1, m01: 0, m02: 120, m10: 0, m11: 1, m12: 45 },
+          stackMode: "HORIZONTAL",
+          stackSpacing: 12,
+          stackHorizontalPadding: 15,
+          stackVerticalPadding: 6,
+          effects: [
+            {
+              type: "DROP_SHADOW",
+              radius: 9,
+              spread: 3,
+              offset: { x: 0, y: 6 },
+            },
+          ],
+        }),
+        // Outer scaled INSTANCE on page (1/3)
+        node(30, 1, "INSTANCE", {
+          name: "Logo",
+          size: { x: 117, y: 28 },
+          transform: { m00: 1, m01: 0, m02: 20, m10: 0, m11: 1, m12: 107 },
+          symbolData: {
+            symbolID: guid(20),
+            uniformScaleFactor: 1 / 3,
+          },
+          derivedSymbolData: [
+            {
+              guidPath: { guids: [guid(21), guid(12)] },
+              fillGeometry: [{ commandsBlob: 1 }],
+            },
+            {
+              guidPath: { guids: [guid(22)] },
+              size: { x: 81, y: 24 },
+            },
+          ],
+        }),
+      ],
+      {
+        blobs: [
+          { bytes: makeRectBlob(170, 149) },
+          { bytes: makeRectBlob(170 * (28 / 256), 149 * (28 / 256)) },
+          { bytes: makeRectBlob(32, 32) },
+          { bytes: makeRectBlob(170 * 0.328125, 149 * 0.328125) },
+        ],
+      },
+    ),
+  );
+
+  const { nodes } = denormalizeFigmaData(file.convert("0:1"));
+  expect(nodes).toHaveLength(1);
+  const logo = nodes[0] as any;
+  expect(logo).toMatchObject({ name: "Logo", width: 117, height: 28, x: 20, y: 107 });
+
+  const icon = logo.children[0];
+  expect(icon.width).toBeCloseTo(28, 4);
+  expect(icon.height).toBeCloseTo(28, 4);
+  expect(icon.cornerRadius).toBeCloseTo(7, 4);
+  expect(icon.strokeWeight).toBeCloseTo(0.1640625 / 3, 5);
+
+  const monogram = icon.children[0];
+  expect(monogram.x).toBeCloseTo(43 * (28 / 256), 4);
+  expect(monogram.y).toBeCloseTo(55.5 * (28 / 256), 4);
+  expect(monogram.width).toBeCloseTo(170 * (28 / 256), 4);
+  expect(monogram.height).toBeCloseTo(149 * (28 / 256), 4);
+
+  const glyph = monogram.children[0];
+  expect(glyph.width).toBeCloseTo(170 * (28 / 256), 4);
+  expect(glyph.height).toBeCloseTo(149 * (28 / 256), 4);
+  const glyphVb = glyph.svgData.match(/viewBox="([^"]+)"/)[1].split(" ").map(Number);
+  expect(glyphVb[2]).toBeCloseTo(170 * (28 / 256), 3);
+  expect(glyphVb[3]).toBeCloseTo(149 * (28 / 256), 3);
+
+  const rawBadge = icon.children[1];
+  expect(rawBadge.x).toBeCloseTo(160 * (28 / 256), 4);
+  expect(rawBadge.y).toBeCloseTo(128 * (28 / 256), 4);
+  expect(rawBadge.width).toBeCloseTo(32 * (28 / 256), 4);
+  const badgeVb = rawBadge.svgData.match(/viewBox="([^"]+)"/)[1].split(" ").map(Number);
+  expect(badgeVb[2]).toBeCloseTo(32 * (28 / 256), 3);
+  expect(badgeVb[3]).toBeCloseTo(32 * (28 / 256), 3);
+
+  const brand = logo.children[1];
+  expect(brand.x).toBeCloseTo(36, 4);
+  expect(brand.y).toBeCloseTo(2, 4);
+  expect(brand.width).toBeCloseTo(81, 4);
+  expect(brand.height).toBeCloseTo(24, 4);
+  expect(brand.fontSize).toBeCloseTo(19, 4);
+  expect(brand.lineHeight).toMatchObject({
+    value: expect.closeTo(24, 4),
+    unit: "PIXELS",
+  });
+  expect(brand.letterSpacing).toMatchObject({
+    value: expect.closeTo(-4, 4),
+    unit: "PERCENT",
+  });
+  expect(brand.styleRuns[0].style.fontSize).toBeCloseTo(18, 4);
+  expect(brand.styleRuns[0].style.letterSpacing).toMatchObject({
+    value: expect.closeTo(1, 4),
+    unit: "PIXELS",
+  });
+  expect(brand.styleRuns[0].style.lineHeight).toMatchObject({
+    value: expect.closeTo(22, 4),
+    unit: "PIXELS",
+  });
+
+  const tag = logo.children[2];
+  expect(tag.x).toBeCloseTo(40, 4);
+  expect(tag.y).toBeCloseTo(15, 4);
+  expect(tag.width).toBeCloseTo(30, 4);
+  expect(tag.itemSpacing).toBeCloseTo(4, 4);
+  expect(tag.paddingLeft).toBeCloseTo(5, 4);
+  expect(tag.paddingTop).toBeCloseTo(2, 4);
+  expect(tag.effects[0].radius).toBeCloseTo(3, 4);
+  expect(tag.effects[0].spread).toBeCloseTo(1, 4);
+  expect(tag.effects[0].offset).toMatchObject({
+    x: expect.closeTo(0, 4),
+    y: expect.closeTo(2, 4),
+  });
+});
+
+it("preserves scrollDirection as overflowDirection on frames", () => {
+  const file = new FigFile();
+  file.read(
+    fig([
+      ...pages,
+      node(10, 1, "FRAME", {
+        name: "VerticalScroll",
+        size: { x: 375, y: 554 },
+        scrollDirection: "VERTICAL",
+      }),
+      node(11, 1, "FRAME", {
+        name: "HorizontalScroll",
+        size: { x: 375, y: 120 },
+        scrollDirection: "HORIZONTAL",
+      }),
+      node(12, 1, "FRAME", {
+        name: "BothScroll",
+        size: { x: 375, y: 300 },
+        scrollDirection: "BOTH",
+      }),
+      node(13, 1, "FRAME", {
+        name: "NoScroll",
+        size: { x: 375, y: 300 },
+        scrollDirection: "NONE",
+      }),
+    ]),
+  );
+
+  const { nodes } = denormalizeFigmaData(file.convert("0:1"));
+  expect(nodes[0]).toMatchObject({
+    name: "VerticalScroll",
+    overflowDirection: "VERTICAL",
+  });
+  expect(nodes[1]).toMatchObject({
+    name: "HorizontalScroll",
+    overflowDirection: "HORIZONTAL",
+  });
+  expect(nodes[2]).toMatchObject({
+    name: "BothScroll",
+    overflowDirection: "BOTH",
+  });
+  expect((nodes[3] as any).overflowDirection).toBeUndefined();
+});

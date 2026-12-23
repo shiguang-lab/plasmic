@@ -481,7 +481,7 @@ def device_errors(plan):
                            'message': 'devicePreset must be a built-in Studio preset name from devicePresets'})
         elif preset.strip().lower() == 'mobile':
             errors.append({'check': 'devicePreset', 'pointer': '/devicePreset', 'rule': LAYOUT_VIEWPORT_RULE,
-                           'message': 'There is no "mobile" Studio preset; select a built-in Phone or Tablet preset from devicePresets (defaulting Phone to the first Phone entry, e.g. "iPhone 14 & 15 Pro Max")'})
+                           'message': 'There is no "mobile" Studio preset; select a built-in Phone or Tablet preset from devicePresets (e.g. "Mobile" or "Mobile Large")'})
     mobile_page = is_mobile_page(plan)
     mobile_nodes = _mobile_owned_nodes(plan)
     if is_phone_page(plan) and plan.get('pageType') in PAGE_TYPES:

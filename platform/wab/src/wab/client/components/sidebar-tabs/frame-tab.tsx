@@ -259,7 +259,7 @@ const FrameSizeSection = React.memo(function FrameSizeSection(
   return (
     <>
       {viewMode === FrameViewMode.Stretch && (
-        <LabeledItemRow label={uiT("Device")}>
+        <LabeledItemRow label={uiT("Presets")}>
           <widgets.IFrameAwareDropdownMenu
             menu={() =>
               makeFrameSizeMenu({

@@ -4,8 +4,6 @@ import { useAutoOpenedUuid } from "@/wab/client/studio-ctx/auto-open-state";
 import { useFrameHeight } from "@/wab/client/studio-ctx/frame-heights";
 import { useFrameWidth } from "@/wab/client/studio-ctx/frame-width";
 import { useStudioOverlayState } from "@/wab/client/studio-ctx/studio-overlay-state";
-import { screenClipStyle } from "@/wab/client/components/device-frame/screen-clip";
-import { getCanvasScreen, screenBorderClipStyle } from "@/wab/client/components/canvas/canvas-screen-clip";
 import { useStudioRenderPolicy } from "@/wab/client/studio-ctx/studio-render-policy";
 import { observeCanvasSelectionDom } from "@/wab/client/components/canvas/HoverBox/canvas-selection-dom-observer";
 import { useStudioArena, useViewRegistry } from "@/wab/client/studio-ctx/arena-state";
@@ -344,12 +342,6 @@ function HoverBoxInner_({ viewProps }: { viewProps: HoverBoxViewProps }) {
       : undefined;
 
   const cssProps = cssPropsForInvertTransform(viewportZoom, visibleBox);
-  // Clip content feedback to the screen. Drag handles straddle the real edge.
-  const deviceScreen = viewCtx && visibleBox ? getCanvasScreen(viewCtx) : undefined;
-  const screenClip = deviceScreen && visibleBox && screenClipStyle(deviceScreen, visibleBox, viewportZoom);
-  const clipToScreen = (children: React.ReactNode) => screenClip
-    ? <div style={{ position: "absolute", inset: 0, ...screenClip }}>{children}</div>
-    : children;
 
   useEffect(() => {
     setDimsBoxWidth(dimsBoxRef.current ? dimsBoxRef.current.offsetWidth : 0);
@@ -380,7 +372,6 @@ function HoverBoxInner_({ viewProps }: { viewProps: HoverBoxViewProps }) {
     visibleBox?.width || 0,
     viewportZoom,
     showFrameTag ? viewCtx : undefined,
-    state?.deviceFrame ? (state.deviceFrame.insetTop + 3) * viewportZoom : 0,
   );
   // The size badge sits centered below the box. When the name tag has to go
   // below the box too, stack the badge under the tag instead of over it.
@@ -457,19 +448,14 @@ function HoverBoxInner_({ viewProps }: { viewProps: HoverBoxViewProps }) {
             onPointerDown={(e) => e.stopPropagation()}
           >
             <div
-              style={deviceScreen && visibleBox ? {
-                ...screenBorderClipStyle(deviceScreen, visibleBox, viewportZoom),
-                borderRadius: state?.deviceFrame && state.deviceFrame.viewportRadius * viewportZoom,
-              } : undefined}
               className={cn({
                 HoverBox__Border: true,
-                "HoverBox__Border--screen": !!screenClip,
                 "HoverBox__Border--autoWidth": state && state.autoWidth,
                 "HoverBox__Border--autoHeight": state && state.autoHeight,
                 "HoverBox__Border--dashed": state && state.dashedBorder,
               })}
             />
-            {shouldShowSideControls && clipToScreen(
+            {shouldShowSideControls && (
               <div style={geometryLayer(-1)}>
                 <SpacingVisualizer
                   allowPadding={state?.edgeControls.top.includes("padding") ?? false}
@@ -553,20 +539,6 @@ function HoverBoxInner_({ viewProps }: { viewProps: HoverBoxViewProps }) {
                       return (
                         <SpaceEdgeControls
                           side={side}
-                          clipPaint={deviceScreen && visibleBox ? (kind, inset, thickness) => {
-                            // Margin strips extend across the adjacent margins, just as in the resizer CSS.
-                            const rect = Box.fromRect(visibleBox).rect();
-                            const bounds = { top: rect.top, left: rect.left, right: rect.right, bottom: rect.bottom };
-                            const direction = side === "top" || side === "left" ? 1 : -1;
-                            bounds[side] += direction * inset / viewportZoom;
-                            bounds[oppSide(side)] = bounds[side] + direction * thickness / viewportZoom;
-                            if (kind === "margin") {
-                              const [start, end] = isVertical ? ["top", "bottom"] as const : ["left", "right"] as const;
-                              bounds[start] -= clippedSides[start] ? 0 : state?.marginPx?.[start] ?? 0;
-                              bounds[end] += clippedSides[end] ? 0 : state?.marginPx?.[end] ?? 0;
-                            }
-                            return screenClipStyle(deviceScreen, Box.fromRectSides(bounds).rect(), viewportZoom);
-                          } : undefined}
                           paddingLabel={
                             allowPadding
                               ? maybe(
@@ -861,8 +833,7 @@ function HoverBoxInner_({ viewProps }: { viewProps: HoverBoxViewProps }) {
                   })}
               </div>
             </div>
-            {clipToScreen(
-              <>
+            <>
                 {focusedElt && viewCtx && (
                   // The editor scrollbar maps 1:1 onto the element's own
                   // scroll area, so it is laid out on the real box.
@@ -903,8 +874,7 @@ function HoverBoxInner_({ viewProps }: { viewProps: HoverBoxViewProps }) {
                       zoom={viewportZoom}
                     />
                   )}
-              </>
-            )}
+            </>
             {showFrameTag && viewCtx && (
               <div
                 className={styles.hoverBoxTagContainer}

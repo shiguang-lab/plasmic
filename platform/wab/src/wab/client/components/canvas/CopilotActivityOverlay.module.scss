@@ -4,7 +4,6 @@
   pointer-events: none;
   z-index: 100;
   overflow: hidden;
-  clip-path: var(--device-content-clip, inset(0));
 }
 
 .cursorHost {
@@ -13,7 +12,6 @@
   pointer-events: none;
   z-index: 101;
   overflow: hidden;
-  clip-path: var(--device-content-clip, inset(0));
 }
 
 .region {

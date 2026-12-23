@@ -7,14 +7,10 @@ import { useStudioSelection } from "@/wab/client/studio-ctx/selection-state";
 import { useStudioOverlayState } from "@/wab/client/studio-ctx/studio-overlay-state";
 import { CanvasFrameHash } from "@/wab/client/components/canvas/canvas-frame-hash-observer";
 import { useStudioRenderPolicy } from "@/wab/client/studio-ctx/studio-render-policy";
-import { useCanvasExporting } from "@/wab/client/components/canvas/canvas-frame-info";
 import { CanvasFrameLoad } from "@/wab/client/components/canvas/canvas-frame-load";
 import { CanvasActions } from "@/wab/client/components/canvas/CanvasActions/CanvasActions";
 import styles from "@/wab/client/components/canvas/CanvasFrame/CanvasFrame.module.scss";
 import { CanvasHeader } from "@/wab/client/components/canvas/CanvasFrame/CanvasHeader";
-import { DeviceFrame } from "@/wab/client/components/device-frame/DeviceFrame";
-import { deviceViewportStyle, getDeviceFrame } from "@/wab/client/components/device-frame/device-frame";
-import { isPageComponent } from "@/wab/shared/core/components";
 import { headRegexp } from "@/wab/client/components/canvas/CanvasFrame/headRegexp";
 import { CopilotActivityOverlay } from "@/wab/client/components/canvas/CopilotActivityOverlay";
 import { CanvasCtx } from "@/wab/client/components/canvas/canvas-ctx";
@@ -30,7 +26,7 @@ import { bindShortcutHandlers } from "@/wab/client/shortcuts/shortcut-handler";
 import { STUDIO_SHORTCUTS } from "@/wab/client/shortcuts/studio/studio-shortcuts";
 import { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import { AsyncGeneratorReturnType } from "@/wab/commons/types";
-import { AnyArena, getArenaName, holdFrameAtViewportHeight, isFrameSizeHug } from "@/wab/shared/Arenas";
+import { AnyArena, getArenaName } from "@/wab/shared/Arenas";
 import {
   cx,
   ensure,
@@ -42,7 +38,6 @@ import { ArenaFrame } from "@/wab/shared/model/classes";
 import { Button, Skeleton } from "antd";
 import $ from "jquery";
 import { useStore } from "zustand";
-import { useCanvasComponentValue, type CanvasViewFieldRecipe } from "@/wab/client/components/canvas/canvas-view-inputs";
 import { ok } from "neverthrow";
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useMountedState, useUnmount } from "react-use";
@@ -81,19 +76,6 @@ export const CanvasFrame = React.memo(function CanvasFrame({
   const { t: studioUiT } = useI18n();
   const frameHeight = useFrameHeight(studioCtx, arenaFrame);
   const frameWidth = useFrameWidth(studioCtx, arenaFrame);
-  const modelFields = React.useCallback<CanvasViewFieldRecipe>((field) => {
-    field(arenaFrame, "width", "height", "widthMode", "heightMode", "left", "top", "container");
-    field(arenaFrame.container, "component");
-    field(arenaFrame.container.component, "type");
-    if ("name" in arena) { field(arena, "name"); }
-    else { field(arena.component, "name"); }
-  }, [arena, arenaFrame]);
-  const selectFramePresentation = React.useCallback(() => ({
-    deviceFrame: isPageComponent(arenaFrame.container.component) && !isFrameSizeHug(arenaFrame)
-      ? getDeviceFrame(arenaFrame.width, arenaFrame.height)
-      : undefined,
-  }), [arenaFrame]);
-  const framePresentation = useCanvasComponentValue(studioCtx, arenaFrame, modelFields, selectFramePresentation);
   const canComment = useStore(studioCtx.uiEnvironment.store, (state) => state.canComment);
 
   const [createdVc, setCreatedVc] = useState(false);
@@ -600,31 +582,15 @@ export const CanvasFrame = React.memo(function CanvasFrame({
   const commentsOverlay = useStudioOverlayState(studioCtx, (state) => state.commentsOverlay);
 
 
-  const fullPageHeight = useStudioRenderPolicy(studioCtx, (policy) => policy.fullPageHeight && !policy.interactive);
-  const exporting = useCanvasExporting(entry?.view);
   const contentView = useActiveContentEditor(studioCtx)?.viewCtx;
   const [contentSize, isContentEditing, contentReady] = useContentEditor(maybeViewCtx()?.contentEditor,
     useShallow((state) => [state.size, !!state.target, state.ready] as const));
-  const deviceFrame = isContentEditing || (fullPageHeight && !exporting) ? undefined : framePresentation?.deviceFrame;
-  const deviceHeight = deviceFrame && arenaFrame.height;
-  React.useLayoutEffect(() => {
-    if (deviceHeight !== undefined && studioCtx.arenaState.isCurrentLifetime(modelLifetime)) {
-      return holdFrameAtViewportHeight(arenaFrame);
-    }
-    return undefined;
-  }, [arenaFrame, deviceHeight, modelLifetime, studioCtx]);
-  if (!framePresentation || !studioCtx.arenaState.isCurrentLifetime(modelLifetime)) { return null; }
+  if (!studioCtx.arenaState.isCurrentLifetime(modelLifetime)) { return null; }
   return (
     <div onClick={handleSelectionClick} style={contentView && contentView.arenaFrame() !== arenaFrame ? { visibility: "hidden", pointerEvents: "none" } : undefined}>
       <div
-        className={cx("CanvasFrame__Container", deviceFrame && styles.device)}
+        className="CanvasFrame__Container"
         style={{
-          ...(deviceFrame ? {
-            "--device-content-clip": deviceViewportStyle(deviceFrame).clipPath,
-            "--device-inset-x": `${deviceFrame.insetX}px`,
-            "--device-inset-top": `${deviceFrame.insetTop}px`,
-            "--device-screen-radius": `${deviceFrame.viewportRadius}px`,
-          } : {}),
           ...(isFree
             ? {
                 position: "absolute",
@@ -647,7 +613,6 @@ export const CanvasFrame = React.memo(function CanvasFrame({
         }}
         data-frame-id={`${arenaFrame.uid}`}
       >
-        {deviceFrame && <DeviceFrame frame={deviceFrame} />}
         {frameError ? (
           <div className={styles.loadingOverlay} role="alert">
             <div>
@@ -679,7 +644,7 @@ export const CanvasFrame = React.memo(function CanvasFrame({
         <iframe
           style={isContentEditing
             ? { background: "transparent", opacity: contentReady ? 1 : 0 }
-            : deviceFrame ? deviceViewportStyle(deviceFrame) : undefined}
+            : undefined}
           data-plasmic-frame-uuid={arenaFrame.uuid}
           data-plasmic-component-uuid={arenaFrame.container.component.uuid}
           className={cx(

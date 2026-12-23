@@ -37,7 +37,7 @@ function currentPreviewUpdate(previewCtx: PreviewCtx) {
     appUser: { user: previewCtx.studioCtx.currentAppUser, userAuthToken: previewCtx.studioCtx.currentAppUserCtx.fakeAuthToken },
   });
   if (update.render && "root" in update.render) {
-    update.render = { ...update.render, pagePath: previewCtx.previewPath, device: previewCtx.viewport, transition: previewCtx.navigationTransition };
+    update.render = { ...update.render, pagePath: previewCtx.previewPath };
   }
   return update;
 }

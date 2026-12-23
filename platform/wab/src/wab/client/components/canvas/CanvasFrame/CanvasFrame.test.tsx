@@ -39,7 +39,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("decorates mobile pages outside the viewport and reacts to resizing without changing page content", async () => {
+it("renders every artboard as a plain rectangular frame without device chrome", async () => {
   const site = createSite();
   const component = mkComponent({ name: "Mobile", type: ComponentType.Page, tplTree: mkTplTag("div") });
   site.components.push(component);
@@ -53,45 +53,17 @@ it("decorates mobile pages outside the viewport and reacts to resizing without c
   try {
     const iframe = ensure(mounted.container.querySelector("iframe"), "Page iframe");
     const container = ensure(iframe.parentElement, "Page container");
-    const shell = mounted.container.querySelector('[data-test-id="device-frame"]');
-    expect(shell?.parentElement).toBe(container);
+    expect(mounted.container.querySelector('[data-test-id="device-frame"]')).toBeNull();
     expect(container.style.width).toBe("393px");
     expect(container.style.height).toBe("852px");
     act(() => updateAutoDerivedFrameHeight(frame, 1800));
-    expect(mounted.container.querySelector('[data-test-id="device-frame"]')).toBe(shell);
-    expect(frame.height).toBe(852);
-    expect(container.style.height).toBe("852px");
-    expect(iframe.style.top).toBe("0px");
-    expect(iframe.style.height).toBe("852px");
-    const committedViewport = vi.fn(() => iframe.style.height);
-    const subscription = studioCtx.framesChanged.add(committedViewport);
-    act(() => studioCtx.setFullPageHeightOverride(true));
-    expect(committedViewport.mock.results.at(-1)?.value).toBe("");
-    act(() => updateAutoDerivedFrameHeight(frame, 1231));
-    expect(container.style.height).toBe("1231px");
-    expect(iframe.style.top).toBe("");
-    expect(container.querySelector('[data-test-id="device-frame"]')).toBeNull();
-    committedViewport.mockClear();
-    act(() => studioCtx.setFullPageHeightOverride(false));
-    expect(committedViewport.mock.results.at(-1)?.value).toBe("852px");
-    subscription.detach();
-    expect(container.style.height).toBe("852px");
-    expect(iframe.style.height).toBe("852px");
-    expect(container.querySelector("iframe")).toBe(iframe);
-    await act(async () => { await studioCtx.changeUnsafe(() => { frame.width = 1440; frame.height = 1024; }); });
-    expect(mounted.container.querySelector('[data-test-id="device-frame"]')).toBeNull();
-    for (const [width, height, kind] of [[834, 1194, "tablet"], [800, 600, undefined], [1194, 834, "tablet"], [768, 1024, "tablet"], [1024, 768, "tablet"], [852, 393, "phone"], [600, 900, undefined], [375, 812, undefined], [393, 852, "phone"]] as const) {
+    expect(container.style.height).toBe("1800px");
+    expect(iframe.style.height).toBe("");
+    for (const [width, height] of [[834, 1194], [768, 1024], [375, 812], [393, 852], [1440, 1024]] as const) {
       await act(async () => { await studioCtx.changeUnsafe(() => { frame.width = width; frame.height = height; }); });
-      expect(mounted.container.querySelector('[data-test-id="device-frame"]')?.getAttribute("data-device")).toBe(kind);
+      expect(mounted.container.querySelector('[data-test-id="device-frame"]')).toBeNull();
       expect(container.style.width).toBe(`${width}px`);
-      if (kind === "tablet") {
-        expect(iframe.style.top).toBe("0px");
-        expect(iframe.style.width).toBe("100%");
-        expect(iframe.style.height).toBe(`${height}px`);
-      }
     }
-    await act(async () => { await studioCtx.changeUnsafe(() => { frame.width = 393; frame.height = 852; component.type = ComponentType.Plain; }); });
-    expect(mounted.container.querySelector('[data-test-id="device-frame"]')).toBeNull();
     expect(mounted.container.querySelector("iframe")).toBe(iframe);
     expect(component.tplTree).toBe(originalTree);
   } finally { mounted.unmount(); studioCtx.dispose(); }

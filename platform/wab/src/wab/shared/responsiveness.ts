@@ -18,36 +18,18 @@ export const enum ResponsiveStrategy {
   unknown = "unknown",
 }
 
-// Based on Figma's presets.
+// Quick frame dimension presets; selecting one only fills width and height.
 export const frameSizeGroups = [
-  mkGroup("Phone")`
-    iPhone 14 & 15 Pro Max 430 × 932
-    iPhone 14 & 15 Pro 393 × 852
-    iPhone 13 & 14 390 × 844
-    iPhone 14 Plus 428 × 926
-    iPhone SE 320 × 568
-    iPhone 8 Plus 414 × 736
-    iPhone 8 375 × 667
-    Google Pixel 8 412 × 732
-    Android Small 360 × 640
-    Android Large 360 × 800`,
-
-  mkGroup("Tablet")`
-    Surface Pro 8 1440 × 960
-    iPad mini 8.3 744 × 1133
-    iPad Pro 11" 834 × 1194
-    iPad Pro 12.9" 1024 × 1366`,
-
   mkGroup("Desktop")`
     Desktop 1440 × 1024
-    MacBook Air 1280 × 832
-    MacBook Pro 1512 × 982
-    Surface Book 1500 × 1000
-    iMac 1280 × 720`,
+    Laptop 1280 × 720`,
 
-  mkGroup("TVs")`
-    Standard 4K UDH 3840 × 2160
-    Cinema 4096 × 2160`,
+  mkGroup("Tablet")`
+    Tablet 768 × 1024`,
+
+  mkGroup("Phone")`
+    Mobile 375 × 812
+    Mobile Large 390 × 844`,
 ];
 
 export const defaultResponsiveSettings =

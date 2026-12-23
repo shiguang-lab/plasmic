@@ -92,7 +92,7 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 export type FrameSizeMode = "fixed" | "hug";
 export type AnyArena = Arena | ComponentArena | PageArena;
 type AutoFrameHeightStore = Pick<StoreApi<number | undefined>, "getState" | "getInitialState" | "subscribe">;
-const autoFrameHeights = new WeakMap<ArenaFrame, { readonly state: StoreApi<number | undefined>; readonly store: AutoFrameHeightStore; viewportOwners: number }>();
+const autoFrameHeights = new WeakMap<ArenaFrame, { readonly state: StoreApi<number | undefined>; readonly store: AutoFrameHeightStore }>();
 const autoFrameWidths = new WeakMap<ArenaFrame, { readonly state: StoreApi<number | undefined>; readonly store: AutoFrameHeightStore }>();
 
 /** A record can be demanded without initializing its first-read cached height. */
@@ -100,7 +100,7 @@ function autoFrameHeight(frame: ArenaFrame) {
   let record = autoFrameHeights.get(frame);
   if (!record) {
     const state = createStore<number | undefined>(() => undefined);
-    record = { state, viewportOwners: 0, store: { getState: state.getState, getInitialState: state.getInitialState, subscribe: state.subscribe } };
+    record = { state, store: { getState: state.getState, getInitialState: state.getInitialState, subscribe: state.subscribe } };
     autoFrameHeights.set(frame, record);
   }
   return record;
@@ -445,13 +445,6 @@ export function isHeightAutoDerived(
 }
 
 /** A mounted device screen uses its preset height for every geometry consumer. */
-export function holdFrameAtViewportHeight(frame: ArenaFrame) {
-  const record = autoFrameHeight(frame);
-  record.viewportOwners++;
-  record.state.setState(frame.height, true);
-  return () => { record.viewportOwners--; };
-}
-
 export function measuredFrameWidth(frame: ArenaFrame, contentWidth: number) {
   return Math.max(1, Math.round(contentWidth));
 }
@@ -466,7 +459,6 @@ export function updateAutoDerivedFrameWidth(
 
 export function measuredFrameHeight(frame: ArenaFrame, bodyHeight: number) {
   if (isHeightHug(frame)) { return Math.max(1, Math.round(bodyHeight)); }
-  if (autoFrameHeights.get(frame)?.viewportOwners) { return frame.height; }
   return Math.max(bodyHeight, isPageFrame(frame) ? frame.height : 0);
 }
 

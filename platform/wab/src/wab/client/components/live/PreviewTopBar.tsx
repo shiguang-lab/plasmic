@@ -5,12 +5,9 @@ import {
   ArrowRightOutlined,
   CheckOutlined,
   CloseOutlined,
-  DesktopOutlined,
   DownOutlined,
   EllipsisOutlined,
-  MobileOutlined,
   ReloadOutlined,
-  TabletOutlined,
 } from "@ant-design/icons";
 import { Scrollbar } from "@shiguang2/components/esm/scrollbar";
 import {
@@ -19,16 +16,12 @@ import {
   InputNumber,
   MenuProps,
   Popover,
-  Segmented,
   Tooltip,
 } from "antd";
 import React, { useState } from "react";
 import { useStore } from "zustand";
-import { MdScreenRotation } from "react-icons/md";
 import { BrandLink } from "@/wab/client/components/BrandLink";
-import { getDeviceFrame } from "@/wab/client/components/device-frame/device-frame";
 import {
-  DEVICE_VIEWPORTS,
   isViewportDimension,
   PreviewViewportMode,
 } from "@/wab/client/components/live/preview-viewport";
@@ -205,17 +198,11 @@ export function PreviewTopBar({
   };
 
   const handleViewportChange = (val: PreviewViewportMode) => {
-    let newWidth = previewWidth;
-    let newHeight = previewHeight;
-    if (val === "phone" || val === "tablet") {
-      newWidth = DEVICE_VIEWPORTS[val].width;
-      newHeight = DEVICE_VIEWPORTS[val].height;
-    }
     spawn(
       previewCtx.pushViewport({
         viewport: val,
-        width: newWidth,
-        height: newHeight,
+        width: previewWidth,
+        height: previewHeight,
       }),
     );
   };
@@ -232,11 +219,6 @@ export function PreviewTopBar({
       setSizeMenuOpen(false);
     }
   };
-
-  const currentDevice =
-    viewportMode === "custom"
-      ? getDeviceFrame(previewWidth, previewHeight)?.kind ?? "desktop"
-      : viewportMode;
 
   return (
     <div
@@ -326,24 +308,6 @@ export function PreviewTopBar({
       </div>
 
       <div ref={centerSectionRef} className={cx(styles.section, styles.centerSection)}>
-        <Segmented
-          aria-label={t("Preview device")}
-          options={[
-            {
-              value: "desktop",
-              icon: <DesktopOutlined />,
-              label: t("Desktop"),
-            },
-            { value: "tablet", icon: <TabletOutlined />, label: t("Tablet") },
-            { value: "phone", icon: <MobileOutlined />, label: t("Phone") },
-          ]}
-          value={currentDevice}
-          onChange={(val) => {
-            if (val === "desktop" || val === "tablet" || val === "phone") {
-              handleViewportChange(val);
-            }
-          }}
-        />
         <Popover
           open={sizeMenuOpen}
           onOpenChange={openSizeMenu}
@@ -367,9 +331,11 @@ export function PreviewTopBar({
               </Button>
               <div className={styles.divider} />
               {[
+                [1440, 1024],
                 [1280, 720],
-                [1440, 900],
-                [1920, 1080],
+                [768, 1024],
+                [390, 844],
+                [375, 812],
               ].map(([width, height]) => {
                 const selected =
                   viewportMode === "custom" &&
@@ -452,34 +418,6 @@ export function PreviewTopBar({
             <DownOutlined />
           </Button>
         </Popover>
-        {currentDevice !== "desktop" && (
-          <Tooltip
-            title={t(
-              previewWidth > previewHeight
-                ? "Switch to portrait"
-                : "Switch to landscape",
-            )}
-          >
-            <Button
-              aria-label={t(
-                previewWidth > previewHeight
-                  ? "Switch to portrait"
-                  : "Switch to landscape",
-              )}
-              type="text"
-              icon={<MdScreenRotation size={18} />}
-              onClick={() => {
-                spawn(
-                  previewCtx.pushViewport({
-                    viewport: viewportMode,
-                    width: previewHeight,
-                    height: previewWidth,
-                  }),
-                );
-              }}
-            />
-          </Tooltip>
-        )}
       </div>
 
       <div ref={rightGroupRef} className={styles.rightGroup}>

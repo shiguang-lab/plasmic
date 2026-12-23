@@ -98,13 +98,6 @@ it("follows element scroll and frame movement, updates navigation, removes one a
     dragOffset = 60;
     destinationContainer.style.transform = "translateX(60px)";
     await waitFor(() => expect(path().getAttribute("d")).toContain("960 240"));
-    // A newly visible device shell becomes the destination boundary.
-    const shell = destinationContainer.appendChild(document.createElement("div"));
-    shell.setAttribute("data-test-id", "device-frame");
-    vi.spyOn(shell, "getBoundingClientRect").mockReturnValue(new DOMRect(948, -32, 424, 764));
-    await waitFor(() => expect(path().getAttribute("d")).toContain("948 240"));
-    shell.remove();
-    await waitFor(() => expect(path().getAttribute("d")).toContain("960 240"));
     await act(async () => { await studio.changeUnsafe(() => { frames[1].left = -700; }); });
     await waitFor(() => expect(path().getAttribute("d")).toContain("-152"));
     headerTop = -160;

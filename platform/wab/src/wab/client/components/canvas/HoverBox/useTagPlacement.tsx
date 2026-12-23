@@ -8,7 +8,6 @@ export function useTagPlacement(
   width: number,
   zoom: number,
   viewCtx?: ViewCtx,
-  frameOutset = 0,
 ) {
   const [placement, setPlacement] = React.useState<React.CSSProperties>({
     visibility: "hidden",
@@ -100,7 +99,7 @@ export function useTagPlacement(
       const left = Math.min(0, width * zoom - w);
       const candidates = toolbarBounds.length
         ? [
-            { left, top: -h - frameOutset },
+            { left, top: -h },
             // Keep the label horizontally associated with its node. When the
             // content toolbar overlaps it, stack the label above the toolbar.
             ...toolbarBounds.map((rect) => ({
@@ -112,10 +111,10 @@ export function useTagPlacement(
             })),
           ]
         : [
-            { left, top: -h - frameOutset },
-            { left, top: bounds.height + 5 + frameOutset },
-            { left: bounds.width + 5 + frameOutset, top: 0 },
-            { left: -w - 5 - frameOutset, top: 0 },
+            { left, top: -h },
+            { left, top: bounds.height + 5 },
+            { left: bounds.width + 5, top: 0 },
+            { left: -w - 5, top: 0 },
           ];
       const collides = (candidate: { left: number; top: number }) => {
         const x = bounds.left + candidate.left;
@@ -189,7 +188,7 @@ export function useTagPlacement(
       );
     };
     compute();
-  }, [tagRef, width, zoom, viewCtx, frameOutset]);
+  }, [tagRef, width, zoom, viewCtx]);
 
   // Attach observers once per label/viewCtx lifetime and run the latest measurement
   // before paint so a new node never uses the previous node's placement.
