@@ -1,4 +1,9 @@
 import type { CodeComponentMeta } from "@plasmicapp/host/registerComponent";
+import {
+  DeclarationList,
+  generate as cssGenerate,
+  parse as cssParse,
+} from "css-tree";
 import { unwrap } from "@/wab/commons/neverthrow-utils";
 import { AppCtx } from "@/wab/client/app-ctx";
 import {
@@ -149,6 +154,95 @@ export interface HtmlToTplResult {
     tplMgr: TplMgr;
     ccRegistry: CodeComponentsRegistry;
   }) => WIError[];
+}
+
+const ROOT_SVG_LAYOUT_STYLE_EXACT = new Set([
+  "align-self",
+  "bottom",
+  "clear",
+  "flex",
+  "float",
+  "grid",
+  "inset",
+  "isolation",
+  "justify-self",
+  "left",
+  "margin",
+  "order",
+  "perspective",
+  "perspective-origin",
+  "place-self",
+  "position",
+  "right",
+  "rotate",
+  "scale",
+  "top",
+  "transform",
+  "transform-origin",
+  "transform-style",
+  "translate",
+  "z-index",
+]);
+
+const ROOT_SVG_LAYOUT_STYLE_PREFIXES = [
+  "flex-",
+  "grid-",
+  "inset-",
+  "margin-",
+];
+
+function isRootSvgLayoutStyleProp(prop: string): boolean {
+  const name = prop.trim().toLowerCase().replace(/^-(?:webkit|moz|ms)-/, "");
+  return (
+    ROOT_SVG_LAYOUT_STYLE_EXACT.has(name) ||
+    ROOT_SVG_LAYOUT_STYLE_PREFIXES.some((prefix) => name.startsWith(prefix))
+  );
+}
+
+/**
+ * Strip host-layout styles from an imported SVG's root element before saving it
+ * as a standalone image asset; collectWIVariantData already places those styles
+ * on the generated `<img>` node. Keeping them inside the `.svg` shifts artwork
+ * out of its own viewport when rendered via `<img>`.
+ */
+export function stripRootSvgLayoutStyles(svgXml: string): string {
+  if (typeof DOMParser === "undefined" || typeof XMLSerializer === "undefined") {
+    return svgXml;
+  }
+  const doc = new DOMParser().parseFromString(svgXml, "image/svg+xml");
+  if (doc.querySelector("parsererror")) {
+    return svgXml;
+  }
+  const root = doc.documentElement;
+  if (!root || root.localName.toLowerCase() !== "svg") {
+    return svgXml;
+  }
+  const rawStyle = root.getAttribute("style");
+  if (!rawStyle) {
+    return svgXml;
+  }
+  const ast = cssParse(rawStyle, {
+    context: "declarationList",
+    parseValue: false,
+    parseCustomProperty: false,
+  }) as DeclarationList;
+  let changed = false;
+  ast.children.forEach((node, item, list) => {
+    if (node.type === "Declaration" && isRootSvgLayoutStyleProp(node.property)) {
+      list.remove(item);
+      changed = true;
+    }
+  });
+  if (!changed) {
+    return svgXml;
+  }
+  const nextStyle = cssGenerate(ast).trim();
+  if (nextStyle) {
+    root.setAttribute("style", nextStyle);
+  } else {
+    root.removeAttribute("style");
+  }
+  return new XMLSerializer().serializeToString(root);
 }
 
 /**
@@ -802,7 +896,7 @@ async function wiTreeToTpl(
     if (node.type === "svg") {
       const svgImage = await readAndSanitizeSvgXmlAsImage(
         appCtx,
-        node.outerHtml,
+        stripRootSvgLayoutStyles(node.outerHtml),
       );
 
       if (svgImage) {
