@@ -14,7 +14,7 @@ class FakeDeployment(rollout.Deployment):
         self.calls = []
         self.fail = fail
 
-    def run(self, *args):
+    def run(self, *args, cwd=None):
         self.calls.append(args)
         if self.fail == "missing-image" and args[:3] == ("docker", "image", "inspect"):
             raise RuntimeError("image not found locally")
@@ -45,6 +45,10 @@ class FakeDeployment(rollout.Deployment):
             return "[ ] pending migration" if self.fail == "migration" else "[X] applied migration"
         if args[0] == "exec" and self.fail == "rollback-failure":
             raise RuntimeError("candidate healthcheck failed")
+        return ""
+
+    def snapshot_compose(self, *args):
+        self.calls.append(("snapshot", *args))
         return ""
 
 
@@ -144,6 +148,31 @@ class RolloutTest(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             rollout.initialize_edge(self.directory)
         self.assertEqual(self.edge.read_text(), switched)
+
+    def test_upgrades_canvas_snapshot_when_present(self):
+        snapshot = self.directory / "canvas-snapshot/compose.yml"
+        snapshot.parent.mkdir()
+        snapshot.write_text("services: {}\n")
+        deployment = FakeDeployment(self.directory)
+        deployment.deploy()
+        self.assertIn(("snapshot", "pull"), deployment.calls)
+        self.assertLess(deployment.calls.index(("switch", "web-next")),
+                        deployment.calls.index(("snapshot", "up", "-d", "--no-deps")))
+        self.assertLess(deployment.calls.index(("snapshot", "up", "-d", "--no-deps")),
+                        deployment.calls.index(("stop", "web", "preview", "server")))
+
+    def test_skip_pull_verifies_cover_worker_when_snapshot_present(self):
+        snapshot = self.directory / "canvas-snapshot/compose.yml"
+        snapshot.parent.mkdir()
+        snapshot.write_text("services: {}\n")
+        deployment = FakeDeployment(self.directory)
+        deployment.deploy(skip_pull=True)
+        self.assertFalse(any(c == ("snapshot", "pull") for c in deployment.calls))
+        self.assertIn(
+            ("docker", "image", "inspect", "ghcr.io/shiguang-lab/plasmic-cover-worker:0.6.5"),
+            deployment.calls,
+        )
+        self.assertIn(("snapshot", "up", "-d", "--no-deps"), deployment.calls)
 
 
 if __name__ == "__main__":

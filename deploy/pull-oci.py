@@ -76,6 +76,7 @@ def release_images(tag):
         f"ghcr.io/shiguang-lab/plasmic-web:{tag}",
         f"ghcr.io/shiguang-lab/plasmic-preview:{tag}",
         f"ghcr.io/shiguang-lab/plasmic-server:{tag}",
+        f"ghcr.io/shiguang-lab/plasmic-cover-worker:{tag}",
     ]
 
 
@@ -256,7 +257,7 @@ def pull_image(image_ref, work_root, platform="linux/amd64", workers=6, chunk_si
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("images", nargs="*", help="full image references (e.g. ghcr.io/org/app:0.10.16)")
-    parser.add_argument("--tag", help="pull plasmic-web, plasmic-preview, and plasmic-server for this numeric release tag")
+    parser.add_argument("--tag", help="pull plasmic-web, plasmic-preview, plasmic-server, and plasmic-cover-worker for this numeric release tag")
     parser.add_argument("--platform", default="linux/amd64")
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--chunk-mb", type=int, default=16)

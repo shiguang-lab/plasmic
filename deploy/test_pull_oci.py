@@ -44,6 +44,7 @@ class PullOciTest(unittest.TestCase):
                 "ghcr.io/shiguang-lab/plasmic-web:0.10.16",
                 "ghcr.io/shiguang-lab/plasmic-preview:0.10.16",
                 "ghcr.io/shiguang-lab/plasmic-server:0.10.16",
+                "ghcr.io/shiguang-lab/plasmic-cover-worker:0.10.16",
             ],
         )
         with self.assertRaises(ValueError):

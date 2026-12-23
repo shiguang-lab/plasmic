@@ -40,11 +40,20 @@ class Deployment:
         self.directory = Path(directory)
         self.env = dict(os.environ, IMAGE_TAG=tag)
 
-    def run(self, *args):
-        return subprocess.check_output(args, cwd=self.directory, env=self.env, text=True)
+    def run(self, *args, cwd=None):
+        return subprocess.check_output(args, cwd=cwd or self.directory, env=self.env, text=True)
 
     def compose(self, *args):
         return self.run("docker", "compose", "--profile", "rollout", *args)
+
+    def has_snapshot(self):
+        return (self.directory / "canvas-snapshot/compose.yml").is_file()
+
+    def snapshot_compose(self, *args):
+        return self.run(
+            "docker", "compose", "--env-file", str(self.directory / ".env"), *args,
+            cwd=self.directory / "canvas-snapshot",
+        )
 
     def healthy(self, service):
         container = self.compose("ps", "-q", service).strip()
@@ -77,7 +86,10 @@ class Deployment:
 
     def verify_local_images(self):
         tag = self.env["IMAGE_TAG"]
-        for service in ("server", "web", "preview"):
+        services = ["server", "web", "preview"]
+        if self.has_snapshot():
+            services.append("cover-worker")
+        for service in services:
             self.run("docker", "image", "inspect", f"ghcr.io/shiguang-lab/plasmic-{service}:{tag}")
 
     def deploy(self, skip_pull=False):
@@ -95,6 +107,8 @@ class Deployment:
             self.verify_local_images()
         else:
             self.compose("pull", *services, "ai-worker")
+            if self.has_snapshot():
+                self.snapshot_compose("pull")
         # Startup automatically runs migrations. Refuse schema changes before
         # starting a standby against the live database; those require maintenance.
         migrations = self.compose("run", "--rm", "--no-deps", services[0],
@@ -127,9 +141,12 @@ class Deployment:
             output.write(content)
         temporary.replace(env_file)
         self.compose("up", "-d", "--no-deps", "ai-worker")
+        if self.has_snapshot():
+            self.snapshot_compose("up", "-d", "--no-deps")
         old_suffix = "-next" if old_web == "web-next" else ""
         self.compose("stop", "web" + old_suffix, "preview" + old_suffix, "server" + old_suffix)
-        print(f"Active runtime: {services[2]}; image: {self.env['IMAGE_TAG']}")
+        snapshot_status = f"; snapshot: {self.env['IMAGE_TAG']}" if self.has_snapshot() else ""
+        print(f"Active runtime: {services[2]}; image: {self.env['IMAGE_TAG']}{snapshot_status}")
 
 
 def main():
