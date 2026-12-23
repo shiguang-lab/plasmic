@@ -19,7 +19,7 @@ import { initRootCanvasPkgs } from "@/wab/client/frame-ctx/windows";
 import { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import { ViewportCtx } from "@/wab/client/studio-ctx/ViewportCtx";
 import { promisifyMethods } from "@/wab/commons/promisify-methods";
-import { getArenaFrames, getFrameHeight } from "@/wab/shared/Arenas";
+import { getArenaFrames, getFrameHeight, isFrameSizeHug } from "@/wab/shared/Arenas";
 import { FastBundler } from "@/wab/shared/bundler";
 import type { CanvasSnapshot } from "@/wab/shared/canvas-snapshot";
 import { ensure } from "@/wab/shared/common";
@@ -181,7 +181,7 @@ async function render() {
     height: getFrameHeight(frame),
     left: free ? (frame.left ?? 0) : (i % 2) * (maxWidth + 80),
     top: free ? (frame.top ?? 0) : Math.floor(i / 2) * (maxHeight + 80),
-    deviceFrame: frame.container.component.pageMeta
+    deviceFrame: frame.container.component.pageMeta && !isFrameSizeHug(frame)
       ? getDeviceFrame(frame.width, frame.height)
       : undefined,
   }));

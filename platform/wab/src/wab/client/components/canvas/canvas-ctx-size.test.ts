@@ -36,10 +36,30 @@ function fixture() {
   });
   const frame = mkArenaFrame({ site, component, name: "Page", width: 800, height: 600 });
   const studio = mock<StudioCtx>();
-  const state = { full: false, edits: 0 };
+  const state = {
+    full: false,
+    edits: 0,
+    canEdit: true,
+    canEditProject: true,
+    canEditBranch: true,
+    isPublishedTemplate: false,
+    isChanging: false,
+    hasPendingModelChanges: false,
+  };
   Object.defineProperties(studio, {
     fullPageHeight: { get: () => state.full },
     _changeCounter: { get: () => state.edits },
+    isPublishedTemplate: { get: () => state.isPublishedTemplate },
+  });
+  studio.isChanging.mockImplementation(() => state.isChanging);
+  studio.hasPendingModelChanges.mockImplementation(() => state.hasPendingModelChanges);
+  studio.canEditProject.mockImplementation(() => state.canEditProject);
+  studio.canEditBranch.mockImplementation(() => state.canEditBranch);
+  studio.canEditComponent.mockImplementation(() => state.canEdit);
+  studio.changeUnsafe.mockImplementation(async (fn) => {
+    fn();
+    state.edits += 1;
+    return { isErr: () => false } as never;
   });
   studio.tplMgr.mockReturnValue({ describeArenaFrame: () => "Page" } as never);
   const canvas = new CanvasCtx({
@@ -154,7 +174,8 @@ it("retires replaced observer callbacks without cancelling the new measurement t
   f.canvas.dispose();
 });
 
-it("grows and shrinks transient width and height when frame size modes are hug", () => {
+it("grows and shrinks hug width and height immediately and debounces persisting back to the frame without undo records", async () => {
+  vi.useFakeTimers();
   const root = document.createElement("div");
   root.className = "__wab_root";
   document.body.appendChild(root);
@@ -167,19 +188,148 @@ it("grows and shrinks transient width and height when frame size modes are hug",
     f.paint();
     expect(getFrameWidth(f.frame)).toBe(1840);
     expect(getFrameHeight(f.frame)).toBe(920);
+    // Not persisted yet before debounce settles.
     expect(f.frame.width).toBe(800);
     expect(f.frame.height).toBe(600);
+    expect(f.studio.changeUnsafe).not.toHaveBeenCalled();
 
-    // Hug mode can shrink below authored dimensions too.
+    // Subsequent resize within debounce window coalesces into a single write.
+    f.resizeTarget(root, 2100, 1080);
+    f.paint();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(f.studio.changeUnsafe).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(200);
+    expect(f.studio.changeUnsafe).toHaveBeenCalledTimes(1);
+    expect(f.studio.changeUnsafe).toHaveBeenCalledWith(expect.any(Function), { skipUndoLog: true });
+    expect(f.frame.width).toBe(2100);
+    expect(f.frame.height).toBe(1080);
+
+    // Hug mode can shrink below authored dimensions and persists the shrunk size.
     f.resizeTarget(root, 420, 320);
     f.paint();
     expect(getFrameWidth(f.frame)).toBe(420);
     expect(getFrameHeight(f.frame)).toBe(320);
-    expect(f.frame.width).toBe(800);
-    expect(f.frame.height).toBe(600);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(f.studio.changeUnsafe).toHaveBeenCalledTimes(2);
+    expect(f.frame.width).toBe(420);
+    expect(f.frame.height).toBe(320);
     f.canvas.dispose();
   } finally {
     root.remove();
+    vi.useRealTimers();
+  }
+});
+
+it("does not persist hug dimensions when read-only or after canvas disposal, and cancels pending timers", async () => {
+  vi.useFakeTimers();
+  const root = document.createElement("div");
+  root.className = "__wab_root";
+  document.body.appendChild(root);
+  try {
+    const f = fixture();
+    f.state.canEditProject = false;
+    f.canvas["observeUserBodySize"](f.studio, f.frame, document.body);
+    f.frame.widthMode = "hug";
+    f.frame.heightMode = "hug";
+    f.resizeTarget(root, 1200, 900);
+    f.paint();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(getFrameWidth(f.frame)).toBe(1200);
+    expect(f.frame.width).toBe(800);
+    expect(f.studio.changeUnsafe).not.toHaveBeenCalled();
+
+    f.state.canEditProject = true;
+    f.state.canEdit = false;
+    f.resizeTarget(root, 1250, 920);
+    f.paint();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(f.frame.width).toBe(800);
+    expect(f.studio.changeUnsafe).not.toHaveBeenCalled();
+
+    f.state.canEdit = true;
+    f.resizeTarget(root, 1300, 950);
+    f.paint();
+    f.canvas.dispose();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(f.frame.width).toBe(800);
+    expect(f.studio.changeUnsafe).not.toHaveBeenCalled();
+  } finally {
+    root.remove();
+    vi.useRealTimers();
+  }
+});
+
+it("keeps non-hug auto-derived page heights transient and does not overwrite authored height", async () => {
+  vi.useFakeTimers();
+  try {
+    const f = fixture();
+    f.state.full = true;
+    f.resize(2400);
+    f.paint();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(getFrameHeight(f.frame)).toBe(2400);
+    expect(f.frame.height).toBe(600);
+    expect(f.studio.changeUnsafe).not.toHaveBeenCalled();
+    f.canvas.dispose();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("does not let self-persisted hug updates reset the ResizeObserver loop guard", async () => {
+  vi.useFakeTimers();
+  const warning = vi.spyOn(notification, "warning").mockImplementation(() => undefined);
+  const root = document.createElement("div");
+  root.className = "__wab_root";
+  document.body.appendChild(root);
+  try {
+    const f = fixture();
+    f.canvas["observeUserBodySize"](f.studio, f.frame, document.body);
+    f.frame.widthMode = "hug";
+    f.frame.heightMode = "hug";
+    for (let i = 0; i < 20; i++) {
+      f.resizeTarget(root, 1000 + i * 50, 700 + i * 50);
+      f.paint();
+      await vi.advanceTimersByTimeAsync(450);
+    }
+    expect(warning).toHaveBeenCalledTimes(1);
+    f.canvas.dispose();
+  } finally {
+    root.remove();
+    vi.useRealTimers();
+  }
+});
+
+it("keeps the loop guard intact even if ResizeObserver fires synchronously before changeUnsafe resolves", async () => {
+  vi.useFakeTimers();
+  const warning = vi.spyOn(notification, "warning").mockImplementation(() => undefined);
+  const root = document.createElement("div");
+  root.className = "__wab_root";
+  document.body.appendChild(root);
+  try {
+    const f = fixture();
+    let resolveChange: (() => void) | undefined;
+    f.studio.changeUnsafe.mockImplementation(async (fn) => {
+      fn();
+      f.state.edits += 1;
+      await new Promise<void>((resolve) => { resolveChange = resolve; });
+      return { isErr: () => false } as never;
+    });
+    f.canvas["observeUserBodySize"](f.studio, f.frame, document.body);
+    f.frame.widthMode = "hug";
+    f.frame.heightMode = "hug";
+    for (let i = 0; i < 20; i++) {
+      f.resizeTarget(root, 1000 + i * 50, 700 + i * 50);
+      f.paint();
+      await vi.advanceTimersByTimeAsync(450);
+      resolveChange?.();
+    }
+    expect(warning).toHaveBeenCalledTimes(1);
+    f.canvas.dispose();
+  } finally {
+    root.remove();
+    vi.useRealTimers();
   }
 });
 

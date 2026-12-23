@@ -607,6 +607,11 @@ export interface StudioChangeOpts {
   // - Reactions to other changes, such as fixes made by a resize observer;
   // - Fixes made to the data model when initializing Studio.
   noUndoRecord?: boolean;
+
+  // Persist derived/cached model updates (such as measured hug frame sizes)
+  // without creating an undo entry, mutating the previous undo record, or
+  // clearing the redo stack.
+  skipUndoLog?: boolean;
 }
 
 enum SaveResult {
@@ -2024,6 +2029,8 @@ export class StudioCtx extends WithDbCtx {
               this._queuedUnloggedChanges,
               newChanges,
             );
+          } else if (opts.skipUndoLog) {
+            this.addToChangeRecords(newChanges);
           } else if (opts.noUndoRecord) {
             if (this.canUndo()) {
               this.undoLog.appendChangesToLastRecord({

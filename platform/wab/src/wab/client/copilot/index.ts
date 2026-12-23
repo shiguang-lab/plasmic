@@ -64,6 +64,7 @@ import {
   getArenaType,
   getArenaUuidOrName,
   getFrameHeight,
+  getFrameWidth,
   isDedicatedArena,
   isHeightAutoDerived,
   mkArenaFrame,
@@ -1055,12 +1056,16 @@ function planMutation(studio: StudioCtx, operation: PrototypeMutation, assets: M
             if (input.widthMode === undefined && frame.widthMode === "hug") {
               frame.widthMode = "fixed";
             }
+          } else if (input.widthMode === "fixed" && frame.widthMode === "hug") {
+            frame.width = getFrameWidth(frame);
           }
           if (input.height !== undefined) {
             frame.height = input.height;
             if (input.heightMode === undefined && frame.heightMode === "hug") {
               frame.heightMode = "fixed";
             }
+          } else if (input.heightMode === "fixed" && frame.heightMode === "hug") {
+            frame.height = getFrameHeight(frame);
           }
           if (input.widthMode !== undefined) {frame.widthMode = input.widthMode;}
           if (input.heightMode !== undefined) {frame.heightMode = input.heightMode;}

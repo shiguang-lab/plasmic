@@ -36,6 +36,7 @@ import {
   isHeightAutoDerived,
   isHeightHug,
   isWidthAutoDerived,
+  isWidthHug,
   measuredFrameHeight,
   measuredFrameWidth,
   updateAutoDerivedFrameHeight,
@@ -425,8 +426,11 @@ export class CanvasCtx {
     if (this._isDisposed) { return; }
     let closed = false;
     let pendingFrame: number | undefined;
+    let pendingPersistTimer: number | undefined;
+    const HUG_SIZE_PERSIST_DEBOUNCE_MS = 400;
     const MAX_RESIZES_WITHOUT_USER_EDIT = 16;
     let resizeObserverLastChangeCounter = sc._changeCounter;
+    let expectedSelfChangeCounter: number | undefined;
     let resizeObserverResizeCounter = 0;
     let resizeObserverLastFullPageHeight = sc.fullPageHeight;
     let resizeObserverLastWidthMode = arenaFrame.widthMode;
@@ -436,6 +440,13 @@ export class CanvasCtx {
     let rootHeight = 0;
     let observedRoot: HTMLElement | null = null;
     const resetLoopGuardIfInputsChanged = () => {
+      if (
+        expectedSelfChangeCounter !== undefined &&
+        sc._changeCounter === expectedSelfChangeCounter
+      ) {
+        resizeObserverLastChangeCounter = sc._changeCounter;
+        expectedSelfChangeCounter = undefined;
+      }
       if (
         resizeObserverLastChangeCounter !== sc._changeCounter ||
         resizeObserverLastFullPageHeight !== sc.fullPageHeight ||
@@ -480,6 +491,98 @@ export class CanvasCtx {
       }
       return changed;
     };
+    const canPersistHugSize = () =>
+      !sc.isPublishedTemplate &&
+      sc.canEditProject() &&
+      sc.canEditBranch() &&
+      sc.canEditComponent(arenaFrame.container.component);
+    const cancelPendingPersist = () => {
+      if (pendingPersistTimer !== undefined) {
+        window.clearTimeout(pendingPersistTimer);
+        pendingPersistTimer = undefined;
+      }
+    };
+    const schedulePersistHugSize = () => {
+      if (closed || this._isDisposed || !canPersistHugSize()) {
+        return;
+      }
+      cancelPendingPersist();
+      pendingPersistTimer = window.setTimeout(() => {
+        pendingPersistTimer = undefined;
+        if (closed || this._isDisposed || !canPersistHugSize()) {
+          return;
+        }
+        if (sc.isChanging() || sc.hasPendingModelChanges()) {
+          schedulePersistHugSize();
+          return;
+        }
+        const nextWidth = isWidthHug(arenaFrame)
+          ? measuredFrameWidth(arenaFrame, getFrameWidth(arenaFrame))
+          : undefined;
+        const nextHeight = isHeightHug(arenaFrame)
+          ? measuredFrameHeight(arenaFrame, getFrameHeight(arenaFrame))
+          : undefined;
+        const shouldPersistWidth =
+          nextWidth !== undefined && nextWidth !== arenaFrame.width;
+        const shouldPersistHeight =
+          nextHeight !== undefined && nextHeight !== arenaFrame.height;
+        if (!shouldPersistWidth && !shouldPersistHeight) {
+          return;
+        }
+        spawn(
+          (async () => {
+            let expectedCounter: number | undefined;
+            await sc.changeUnsafe(
+              () => {
+                if (closed || this._isDisposed) {
+                  return;
+                }
+                let mutated = false;
+                if (
+                  shouldPersistWidth &&
+                  isWidthHug(arenaFrame) &&
+                  nextWidth !== undefined &&
+                  arenaFrame.width !== nextWidth
+                ) {
+                  arenaFrame.width = nextWidth;
+                  mutated = true;
+                }
+                if (
+                  shouldPersistHeight &&
+                  isHeightHug(arenaFrame) &&
+                  nextHeight !== undefined &&
+                  arenaFrame.height !== nextHeight
+                ) {
+                  arenaFrame.height = nextHeight;
+                  mutated = true;
+                }
+                if (mutated) {
+                  expectedCounter = sc._changeCounter + 1;
+                  expectedSelfChangeCounter = expectedCounter;
+                }
+              },
+              { skipUndoLog: true },
+            );
+            // Our own hug-size sync should not reset the ResizeObserver loop guard.
+            if (!closed && expectedCounter !== undefined) {
+              if (sc._changeCounter === expectedCounter) {
+                resizeObserverLastChangeCounter = sc._changeCounter;
+              }
+              if (expectedSelfChangeCounter === expectedCounter) {
+                expectedSelfChangeCounter = undefined;
+              }
+            }
+          })(),
+        );
+      }, HUG_SIZE_PERSIST_DEBOUNCE_MS);
+    };
+    const needsHugSizePersist = () =>
+      (isWidthHug(arenaFrame) &&
+        measuredFrameWidth(arenaFrame, getFrameWidth(arenaFrame)) !==
+          arenaFrame.width) ||
+      (isHeightHug(arenaFrame) &&
+        measuredFrameHeight(arenaFrame, getFrameHeight(arenaFrame)) !==
+          arenaFrame.height);
     const measureAndApply = () => {
       if (closed) { return; }
       pendingFrame = undefined;
@@ -531,6 +634,12 @@ export class CanvasCtx {
         }
       }
       if (!didResize) {
+        if (
+          resizeObserverResizeCounter < MAX_RESIZES_WITHOUT_USER_EDIT &&
+          needsHugSizePersist()
+        ) {
+          schedulePersistHugSize();
+        }
         return;
       }
       // We need to resize, but we want to limit how many resizes
@@ -538,12 +647,17 @@ export class CanvasCtx {
       resetLoopGuardIfInputsChanged();
 
       if (resizeObserverResizeCounter < MAX_RESIZES_WITHOUT_USER_EDIT) {
-        // Auto-derived size is transient and never saved in the bundle.
+        // Apply immediately to the transient store so rendering stays crisp,
+        // then debounce persisting hug dimensions back to the model without
+        // creating undo entries. Non-hug auto-derived page heights stay transient.
         if (nextWidthToApply !== undefined) {
           updateAutoDerivedFrameWidth(arenaFrame, nextWidthToApply);
         }
         if (nextHeightToApply !== undefined) {
           updateAutoDerivedFrameHeight(arenaFrame, nextHeightToApply);
+        }
+        if (needsHugSizePersist()) {
+          schedulePersistHugSize();
         }
       } else if (
         resizeObserverResizeCounter === MAX_RESIZES_WITHOUT_USER_EDIT
@@ -627,6 +741,7 @@ export class CanvasCtx {
         this.fullHeightScheduleSync = undefined;
       }
       if (pendingFrame !== undefined) { window.cancelAnimationFrame(pendingFrame); pendingFrame = undefined; }
+      cancelPendingPersist();
       if (this.bodySizeCleanup === dispose) { this.bodySizeCleanup = undefined; }
     };
     this.bodySizeCleanup = dispose;

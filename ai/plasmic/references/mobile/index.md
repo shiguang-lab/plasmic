@@ -53,14 +53,16 @@ All flow arrows live **inside the single wide canvas Page** — do **not** split
    - Vertical corridor between stacked rows: **`120–168px+`** (and leverage wide empty space below shorter columns for cross-column horizontal lanes).
 2. **Measure real pixel coordinates after spacing**:
    - Apply spacing changes first, capture `get_screenshot({ fullContent: true })`, and measure exact clickable-element edges, frame edges, and row heights from the rendered canvas before writing path coordinates — never guess Y offsets.
-3. **Render a single non-interactive overlay (`FlowConnectorsOverlay`)**:
-   - Append a full-canvas `position: absolute; left: 0; top: 0; width: <W>px; height: <H>px; pointer-events: none; z-index: 20;` layer containing:
-     - **One `<svg viewBox="0 0 W H">`**:
+3. **Render a single background connector layer (`FlowConnectorsOverlay`)**:
+   - **Never put a full-canvas `z-index: 20` overlay above content** — Plasmic Studio ignores CSS `pointer-events: none`, so a full-canvas overlay on top intercepts every click and double-click across all mobile frames and prevents layer-by-layer selection in the editor.
+   - Instead, place the full-canvas `FlowConnectorsOverlay` (`position: absolute; left: 0; top: 0; width: <W>px; height: <H>px; z-index: 0;`) **behind** the content sections, and set each content section (`CanvasHeader`, screen rows, spec row) to `position: relative; z-index: 1;`. Because the section backgrounds are transparent, all connector paths, arrowheads, and pills remain fully visible across gutters and corridors while every frame element stays directly double-clickable.
+   - Inside `FlowConnectorsOverlay`, include:
+     - **One `<svg viewBox="0 0 W H">`** (Studio converts imported inline `<svg>` into an `<img>` asset — rename that node semantically, e.g. `FlowConnectorLines`, instead of leaving `image N`):
        - Rounded orthogonal paths (`Q` corner bends), distinct stroke colors per branch, dashed stroke for error/fallback paths (e.g. `stroke-dasharray="7 5"`).
        - Background-colored halo stroke (`6–7px` matching canvas background) beneath crossing horizontal lines so intersections stay crisp and legible.
        - Explicit `<polygon>` arrowheads (avoid `<marker>` ID scoping issues in Plasmic).
-       - Start anchor dots (`<circle>` white ring + colored inner dot) pinned directly to the clickable source element's edge.
-     - **Absolute-positioned HTML pill badges** (`white-space: nowrap`, rounded border, soft tint fill, subtle shadow) centered inside open gutter/corridor stretches via fixed-width centered flex wrappers (`position: absolute; left; top; width; height; display: flex; align-items: center; justify-content: center;`). Prefer HTML pills over SVG `<text>` for sharp CJK/Latin typography and direct editability.
+       - Start anchor dots (`<circle>` white ring + colored inner dot) aligned to the clickable source element's edge.
+     - **Absolute-positioned HTML pill badges** (`white-space: nowrap`, rounded border, soft tint fill, subtle shadow) centered inside open gutter/corridor stretches via fixed-width centered flex wrappers (`position: absolute; left; top; width; height; display: flex; align-items: center; justify-content: center;`). Rename each wrapper in English PascalCase (e.g. `WarningNoticeLabel`, `FaqCardLabel`). If a pill needs to be directly clickable above empty transparent section boxes, lift only that small pill wrapper (never a full-canvas wrapper) to `z-index: 2`. Prefer HTML pills over SVG `<text>` for sharp CJK/Latin typography and direct editability.
 4. **Return flows**: For long-distance return jumps back to Home or an earlier screen, place a concise return-anchor note (`↩ 返回 [01 首页]`) inside the screen's `AnnotationCard` rather than drawing crossing lines back across unrelated frames.
 
 ## Mobile structure and template discovery

@@ -21,6 +21,8 @@ import { ViewComponentProps, ViewCtx } from "@/wab/client/studio-ctx/view-ctx";
 import { isTokenRef } from "@/wab/commons/StyleToken";
 import {
   FrameViewMode,
+  getFrameHeight,
+  getFrameWidth,
   isHeightAutoDerived,
 } from "@/wab/shared/Arenas";
 import { cx } from "@/wab/shared/common";
@@ -234,12 +236,21 @@ const FrameSizeSection = React.memo(function FrameSizeSection(
     viewCtx.change(() => {
       if (!inputs.isActive()) { return; }
       if (prop === "width") {
-        // Keep the authored frame.width intact when turning hug off so the
-        // frame restores to its previous fixed size instead of latching a
-        // transient hug measurement.
-        frame.widthMode = frame.widthMode === "hug" ? "fixed" : "hug";
+        if (frame.widthMode === "hug") {
+          // Latch the current hug width when turning hug off so the user edits
+          // from the size currently shown on canvas instead of snapping back.
+          frame.width = getFrameWidth(frame);
+          frame.widthMode = "fixed";
+        } else {
+          frame.widthMode = "hug";
+        }
       } else {
-        frame.heightMode = frame.heightMode === "hug" ? "fixed" : "hug";
+        if (frame.heightMode === "hug") {
+          frame.height = getFrameHeight(frame);
+          frame.heightMode = "fixed";
+        } else {
+          frame.heightMode = "hug";
+        }
       }
       viewCtx.studioCtx.spreadNewFrameSize(frame);
     });

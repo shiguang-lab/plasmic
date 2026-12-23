@@ -4,7 +4,13 @@ import { StudioCtxContext } from "@/wab/client/contexts/StudioContexts";
 import { AppCtxContext } from "@/wab/client/contexts/AppContexts";
 import { TargetedStylePanelInputs } from "@/wab/client/studio-ctx/targeted-style-panel-inputs";
 import { ViewCtx } from "@/wab/client/studio-ctx/view-ctx";
-import { FrameViewMode, mkArenaFrame, mkMixedArena } from "@/wab/shared/Arenas";
+import {
+  FrameViewMode,
+  mkArenaFrame,
+  mkMixedArena,
+  updateAutoDerivedFrameHeight,
+  updateAutoDerivedFrameWidth,
+} from "@/wab/shared/Arenas";
 import { RuleSetHelpers } from "@/wab/shared/RuleSetHelpers";
 import { TplMgr } from "@/wab/shared/TplMgr";
 import { ensure } from "@/wab/shared/common";
@@ -71,5 +77,34 @@ it("shows localized Custom for non-preset Stretch frames and exposes a Custom op
     const customItem = await screen.findByRole("menuitem", { name: "Custom" });
     fireEvent.click(customItem);
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "artboard-size-width" }));
+  } finally { mounted.unmount(); await studio.awaitEval(); studio.dispose(); }
+});
+
+it("latches the current measured hug size when turning hug off instead of restoring the stale authored size", async () => {
+  vi.spyOn(ViewCtx.prototype, "isVisible").mockReturnValue(false);
+  vi.spyOn(ViewCtx.prototype, "scheduleSync").mockImplementation(() => undefined);
+  vi.spyOn(ViewCtx.prototype, "awaitSync").mockResolvedValue(undefined);
+  const site = createSite(), manager = new TplMgr({ site });
+  const component = manager.addComponent({ name: "Hug Canvas", type: ComponentType.Page });
+  const frame = mkArenaFrame({ site, component, name: "Hug Canvas", width: 430, height: 812, viewMode: FrameViewMode.Stretch, widthMode: "hug", heightMode: "hug" });
+  updateAutoDerivedFrameWidth(frame, 2455);
+  updateAutoDerivedFrameHeight(frame, 3538);
+  site.arenas.push(mkMixedArena("Hug Canvas", [frame]));
+  const { studioCtx: studio, appCtx } = fakeStudioCtx({ site, initialUrl: "/projects/test?arena_type=custom&arena=Hug%20Canvas" });
+  await waitFor(() => expect(studio.initialRouteReady).toBe(true));
+  const view = ensure(studio.tryGetViewCtxForFrame(frame), "Frame view"); studio.setStudioFocusOnViewCtxContent(view);
+  const mounted = render(<AppCtxContext.Provider value={appCtx}><StudioCtxContext.Provider value={studio}><FramePanel viewCtx={view} frame={frame} /></StudioCtxContext.Provider></AppCtxContext.Provider>);
+  try {
+    expect(screen.getByRole("textbox", { name: "artboard-size-width" })).toHaveProperty("value", "2455px");
+    expect(screen.getByRole("textbox", { name: "artboard-size-height" })).toHaveProperty("value", "3538px");
+    const toggles = screen.getAllByRole("button", { name: "Hug" });
+    await act(async () => { fireEvent.click(toggles[0]); });
+    expect(frame.widthMode).toBe("fixed");
+    expect(frame.width).toBe(2455);
+    expect(screen.getByRole("textbox", { name: "artboard-size-width" })).toHaveProperty("value", "2455px");
+    await act(async () => { fireEvent.click(toggles[1]); });
+    expect(frame.heightMode).toBe("fixed");
+    expect(frame.height).toBe(3538);
+    expect(screen.getByRole("textbox", { name: "artboard-size-height" })).toHaveProperty("value", "3538px");
   } finally { mounted.unmount(); await studio.awaitEval(); studio.dispose(); }
 });
