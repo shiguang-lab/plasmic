@@ -7,6 +7,7 @@ import { translate } from "@/wab/client/i18n/locales";
 /// <reference types="@types/resize-observer-browser" />
 import { handleError, normalizeError } from "@/wab/client/ErrorNotifications";
 import { isCanvasOverlay } from "@/wab/client/components/canvas/CanvasFrame";
+import { pickCanvasTargetFromStack } from "@/wab/client/components/canvas/canvas-hit-test";
 import { CanvasFrameInfoOwner } from "@/wab/client/components/canvas/canvas-frame-info";
 import { observeFullHeightExpansion } from "@/wab/client/components/canvas/canvas-full-height";
 import { CanvasRegistrations } from "@/wab/client/components/canvas/canvas-registrations";
@@ -821,12 +822,17 @@ export class CanvasCtx {
    * @returns the nearest element under the canvas overlay, to be focused as a result of the click
    */
   getActualTargetUnderCanvasOverlay(x: number, y: number): Element | undefined {
-    for (const elt of this.$doc().get(0).elementsFromPoint(x, y)) {
-      if (!isCanvasOverlay($(elt as HTMLElement))) {
-        return elt;
-      }
-    }
-    return undefined;
+    const doc = this.$doc().get(0);
+    const view = doc.defaultView ?? window;
+    const iframe = this.$viewport()?.[0] as HTMLIFrameElement | undefined;
+    const canvasScale =
+      iframe && iframe.offsetWidth > 0
+        ? iframe.getBoundingClientRect().width / iframe.offsetWidth
+        : 1;
+    return pickCanvasTargetFromStack(doc.elementsFromPoint(x, y), x, y, view, {
+      isCanvasOverlay: (elt) => isCanvasOverlay($(elt as HTMLElement)),
+      canvasScale,
+    });
   }
 
   // We cannot evaluate it in constructor since by then, the tplRoot hasn't
