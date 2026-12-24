@@ -95,6 +95,7 @@ import {
   CopilotTool,
   defineCopilotTool as defineTool,
 } from "@/wab/shared/copilot/copilot-tool-types";
+import { buildImageAssetSummary } from "@/wab/shared/copilot/image-assets";
 import { interpolatedStringToCodeExpr } from "@/wab/shared/copilot/dynamic-value-input";
 import {
   LocalEditBinding,
@@ -2361,6 +2362,7 @@ export const COPILOT_TOOLS: Record<string, CopilotTool<any>> = {
             tokens: site.styleTokens.length, dataTokens: site.dataTokens.length,
             globalVariantGroups: site.globalVariantGroups.filter((group) => !isScreenVariantGroup(group) || group === site.activeScreenVariantGroup).length,
             screenBreakpoints: site.activeScreenVariantGroup?.variants.length ?? 0,
+            imageAssets: site.imageAssets.length,
             importedProjects: site.projectDependencies.length },
         }], read: { fields: ["id", "counts"], depth: 0 } };
       }
@@ -2374,6 +2376,11 @@ export const COPILOT_TOOLS: Record<string, CopilotTool<any>> = {
         globalVariants: includes("globalVariantGroups"),
         imports: false,
       });
+      if (includes("imageAssets")) {
+        project.imageAssets = site.imageAssets.map((asset) =>
+          buildImageAssetSummary(site, asset),
+        );
+      }
       if (includes("importedProjects")) {
         project.importedProjects = site.projectDependencies.map((dep) => ({
           __type: "ImportedProject" as const, id: dep.projectId, name: dep.name,

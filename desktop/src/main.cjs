@@ -21,6 +21,7 @@ const appIcon = path.join(
 );
 const { StudioWindow } = require("./studio-window.cjs");
 const { createAssetHandler } = require("./asset-handler.cjs");
+const { setExportHtmlProtocolEnabled } = require("./export-html-store.cjs");
 const { forwardRemoteRequest } = require("./remote-fetch.cjs");
 const { openBrowser } = require("./open-browser.cjs");
 const { UnifiedAuthWindow, AUTH_PATH } = require("./unified-auth-window.cjs");
@@ -257,6 +258,7 @@ async function startDesktop() {
     desktopLogin.on("session-changed", () => {
       if (desktopLogin.signingOut) void libraryCache.clear().catch(error => console.warn("Cannot clear library cache:", error.message));
     });
+    setExportHtmlProtocolEnabled(true);
     desktopSession.protocol.handle(
       "https",
       createAssetHandler({

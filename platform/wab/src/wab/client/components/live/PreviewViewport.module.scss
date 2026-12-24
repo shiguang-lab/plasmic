@@ -62,6 +62,13 @@
   overflow: hidden;
   background: var(--preview-layout);
 }
+.stageScroll {
+  width: 100%;
+  height: 100%;
+}
+.stageCanvas {
+  position: relative;
+}
 .desktop {
   background: var(--preview-surface);
 }

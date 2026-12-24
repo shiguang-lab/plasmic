@@ -63,6 +63,8 @@ function mockPreview(options: Partial<PreviewCtx>): PreviewCtx {
     navigating: false,
     targets: [],
     hasVariants: false,
+    viewportPinned: false,
+    scaleMode: "fit",
   }));
   const preview = mock<PreviewCtx>();
   Object.assign(preview, options, { store, studioCtx: { ...options.studioCtx, subscribeModelChanges: (listener: (event: any) => void) => { mocks.modelListeners.add(listener); return () => { mocks.modelListeners.delete(listener); }; } } });

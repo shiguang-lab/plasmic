@@ -35,6 +35,7 @@ function requiredContext(method, input = {}) {
     return { ...editableContext };
   }
   if (method === "read_image") return { surface: "editor", previewKind: [null, "interactive"] };
+  if (method === "export_assets") return { surface: "editor" };
   return null;
 }
 

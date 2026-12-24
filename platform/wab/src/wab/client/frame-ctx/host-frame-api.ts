@@ -81,6 +81,13 @@ export type HostFrameApi = {
   ): Promise<CopilotToolCallResult>;
   cancelCopilotToolCall(requestId: string): Promise<void>;
   clearCopilotCallerActivity(callerId: string): Promise<void>;
+  readImageAssetSources(input: {
+    assetUuids?: string[];
+    cssVars?: string[];
+    componentUuid?: string;
+    type?: "picture" | "icon";
+    all?: boolean;
+  }): Promise<import("@/wab/shared/copilot/image-assets").ImageAssetSource[]>;
   /** Store the AI agent's preferred copilot tool output format on StudioCtx. */
   setPreferredAiOutputFormat(format: AiOutputFormat): Promise<void>;
   /** Resolves once the studio and its active canvas are ready. */

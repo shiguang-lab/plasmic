@@ -2,9 +2,11 @@ import { parseProjectLocation } from "@/wab/client/cli-routes";
 import { createPreviewCompiler } from "@/wab/client/components/live/preview-compiler";
 import { showCanvasPageNavigationNotification } from "@/wab/client/components/canvas/studio-canvas-util";
 import {
+  PreviewScaleMode,
   PreviewViewportMode,
   isViewportDimension,
   parseViewportMode,
+  resolveArtboardViewport,
 } from "@/wab/client/components/live/preview-viewport";
 import { ClientPinManager } from "@/wab/client/components/variants/ClientPinManager";
 import { HostFrameCtx } from "@/wab/client/frame-ctx/host-frame-ctx";
@@ -12,8 +14,7 @@ import { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import type { ModelRef, ModelSnapshots } from "@/wab/client/studio-ctx/model-snapshots";
 import { withProvider } from "@/wab/commons/components/ContextUtil";
 import { MainBranchId, ProjectId } from "@/wab/shared/ApiSchema";
-import { getFrameHeight, isWidthHug } from "@/wab/shared/Arenas";
-import { frameSizeGroups } from "@/wab/shared/responsiveness";
+import { getArenaFrames, isHeightHug, isMixedArena, isWidthHug } from "@/wab/shared/Arenas";
 import {
   VariantCombo,
   getReferencedVariantGroups,
@@ -34,8 +35,8 @@ import {
   isPageComponent,
   isReusableComponent,
 } from "@/wab/shared/core/components";
-import { allGlobalVariants } from "@/wab/shared/core/sites";
-import { Component, Variant, isKnownComponent } from "@/wab/shared/model/classes";
+import { allGlobalVariants, getDedicatedArena } from "@/wab/shared/core/sites";
+import { AnyArena, ArenaFrame, Component, Site, Variant, isKnownComponent } from "@/wab/shared/model/classes";
 import {
   APP_ROUTES,
   SEARCH_PARAM_BRANCH,
@@ -120,6 +121,8 @@ export interface PreviewState {
   readonly targets: readonly PreviewTarget[];
   readonly hasVariants: boolean;
   readonly componentUuid?: string;
+  readonly viewportPinned: boolean;
+  readonly scaleMode: PreviewScaleMode;
 }
 
 export function usePreviewSelector<T>(
@@ -146,6 +149,8 @@ export class PreviewCtx {
     refreshKey: 0,
     targets: [],
     hasVariants: false,
+    viewportPinned: false,
+    scaleMode: "fit",
   }));
   private previousLocation: Partial<Location> | undefined = undefined;
   private commandPreviewData: PreviewDataOutput | undefined = undefined;
@@ -293,6 +298,13 @@ export class PreviewCtx {
     }
   }
 
+  get viewportPinned() { return this.store.getState().viewportPinned; }
+  get scaleMode() { return this.store.getState().scaleMode; }
+
+  setScaleMode(scaleMode: PreviewScaleMode) {
+    this.update({ scaleMode });
+  }
+
   private async goToNavigationEntry(index: number) {
     const location = ensure(
       this.navigationEntries[index],
@@ -303,7 +315,7 @@ export class PreviewCtx {
       this.hostFrameCtx.history.location.search,
     );
     for (const key of ["viewport", "width", "height"]) {
-      const value = currentSettings.get(key);
+      const value = this.viewportPinned ? currentSettings.get(key) : null;
       if (value === null) {
         settings.delete(key);
       } else {
@@ -501,6 +513,7 @@ export class PreviewCtx {
     this.isLive = isLiveMode(this.hostFrameCtx.history.location.pathname);
     if (!isLiveMode(location.pathname)) {
       this.previewData = undefined;
+      this.update({ viewportPinned: false, scaleMode: "fit" });
       return;
     }
 
@@ -524,7 +537,24 @@ export class PreviewCtx {
     const hashParams = settings;
     const pageHash = business.hash;
     const rawViewport = hashParams.get("viewport");
-    const viewport = parseViewportMode(rawViewport);
+    const explicitViewport =
+      rawViewport === "phone" ||
+      rawViewport === "tablet" ||
+      rawViewport === "custom";
+    const resolvedFromPage =
+      !explicitViewport && !this.viewportPinned
+        ? resolveViewportForComponent(
+            this.studioCtx.site,
+            componentPath?.component,
+            undefined,
+            this.studioCtx.currentArena,
+          )
+        : undefined;
+    const viewport = resolvedFromPage
+      ? resolvedFromPage.viewport
+      : explicitViewport
+        ? parseViewportMode(rawViewport)
+        : "desktop";
     const legacyDefaults =
       rawViewport === "phone"
         ? { width: 390, height: 844 }
@@ -533,12 +563,24 @@ export class PreviewCtx {
           : { width: DEFAULT_VIEWPORT_WIDTH, height: DEFAULT_VIEWPORT_HEIGHT };
     const parsedWidth = Number(hashParams.get("width"));
     const parsedHeight = Number(hashParams.get("height"));
-    const width = isViewportDimension(parsedWidth)
-      ? parsedWidth
-      : legacyDefaults.width;
-    const height = isViewportDimension(parsedHeight)
-      ? parsedHeight
-      : legacyDefaults.height;
+    const width = resolvedFromPage
+      ? resolvedFromPage.width
+      : isViewportDimension(parsedWidth)
+        ? parsedWidth
+        : legacyDefaults.width;
+    const height = resolvedFromPage
+      ? resolvedFromPage.height
+      : isViewportDimension(parsedHeight)
+        ? parsedHeight
+        : legacyDefaults.height;
+    const previousComponentUuid = this.store.getState().componentUuid;
+    const nextComponentUuid = componentPath?.component.uuid;
+    const nextPinned = explicitViewport ? true : this.viewportPinned;
+    const nextScaleMode =
+      !nextPinned && previousComponentUuid !== nextComponentUuid
+        ? "fit"
+        : this.scaleMode;
+    this.update({ viewportPinned: nextPinned, scaleMode: nextScaleMode });
     const branchName = hashParams.get(SEARCH_PARAM_BRANCH) || MainBranchId;
 
     let allVariants: VariantCombo = [];
@@ -706,11 +748,18 @@ export class PreviewCtx {
     return this.pushRoute(routeData);
   }
 
-  /** Update the preview viewport. */
+  /** Update the preview viewport and pin it across page switches. */
   async pushViewport(
     previewData: Pick<PreviewInputData, "viewport" | "width" | "height">,
   ) {
+    this.update({ viewportPinned: true, scaleMode: "fit" });
     return this.pushRoute(previewData);
+  }
+
+  /** Stop pinning viewport overrides and follow each page's natural dimensions. */
+  async followPageViewport() {
+    this.update({ viewportPinned: false, scaleMode: "fit" });
+    return this.pushRoute({ viewport: "desktop" });
   }
 
   private async buildRouteLocation({
@@ -728,11 +777,13 @@ export class PreviewCtx {
     }
 
     const prev = ensure(this.previewData, "missing previous previewData");
+    const effectiveViewport =
+      viewport ?? (this.viewportPinned ? prev.viewport : "desktop");
     return mkPreviewRoute(this.studioCtx.siteInfo.id, {
       full: prev.full,
       publishedTemplate: prev.publishedTemplate,
       presentationCode: prev.presentationCode,
-      viewport: viewport ?? prev.viewport,
+      viewport: effectiveViewport,
       componentPath: componentPath || prev.componentPath,
       pageQuery: pageQuery || prev.pageQuery,
       pageHash: pageHash !== undefined ? pageHash : prev.pageHash,
@@ -963,6 +1014,73 @@ function mkPreviewSettings({
   return hashParams.toString();
 }
 
+function findFrameForComponent(
+  site: Site,
+  component: Component,
+  currentArena?: AnyArena | null,
+): ArenaFrame | undefined {
+  const findInMixedArena = (arena: AnyArena | null | undefined) =>
+    isMixedArena(arena)
+      ? getArenaFrames(arena).find(
+          (frame) => frame.container.component === component,
+        )
+      : undefined;
+  // Prefer the actual canvas artboard over the dedicated pageArena, which can
+  // hold a stale default size when pages are edited/imported in mixed canvases.
+  const activeMatch = findInMixedArena(currentArena);
+  if (activeMatch) {
+    return activeMatch;
+  }
+  for (const arena of site.arenas) {
+    const match = findInMixedArena(arena);
+    if (match) {
+      return match;
+    }
+  }
+  const dedicated = getDedicatedArena(site, component);
+  return dedicated ? getArenaFrames(dedicated)[0] : undefined;
+}
+
+function resolveViewportForComponent(
+  site: Site,
+  component: Component | undefined,
+  explicitFrame?: ArenaFrame,
+  currentArena?: AnyArena | null,
+) {
+  if (!component) {
+    return {
+      viewport: "desktop" as const,
+      width: DEFAULT_VIEWPORT_WIDTH,
+      height: DEFAULT_VIEWPORT_HEIGHT,
+    };
+  }
+  const frame =
+    explicitFrame ?? findFrameForComponent(site, component, currentArena);
+  if (!frame) {
+    return {
+      viewport: "desktop" as const,
+      width: DEFAULT_VIEWPORT_WIDTH,
+      height: DEFAULT_VIEWPORT_HEIGHT,
+    };
+  }
+  const resolved = resolveArtboardViewport({
+    isPage: isPageComponent(component),
+    width: frame.width,
+    height: frame.height,
+    widthHug: isWidthHug(frame),
+    heightHug: isHeightHug(frame),
+  });
+  return {
+    viewport: resolved.viewport,
+    width: isViewportDimension(resolved.width)
+      ? resolved.width
+      : DEFAULT_VIEWPORT_WIDTH,
+    height: isViewportDimension(resolved.height)
+      ? resolved.height
+      : DEFAULT_VIEWPORT_HEIGHT,
+  };
+}
+
 export async function getUrlsForLiveMode(
   studioCtx: StudioCtx,
   full: boolean,
@@ -998,24 +1116,18 @@ export async function getUrlsForLiveMode(
     excludeMediaQuery: true,
   }).filter((v) => pinManager.isActive(v));
 
-  const desktopPreset = frameSizeGroups
-    .find((group) => group.groupName === "Desktop")
-    ?.sizes.find((size) => size.name === "Desktop");
-  const isDesktopPreset =
-    !!desktopPreset &&
-    arenaFrame.width === desktopPreset.width &&
-    arenaFrame.height === desktopPreset.height;
-  const useArtboardSize =
-    isPageComponent(component) &&
-    !isWidthHug(arenaFrame) &&
-    !isDesktopPreset &&
-    isViewportDimension(arenaFrame.width) &&
-    isViewportDimension(arenaFrame.height);
+  const resolved = resolveViewportForComponent(
+    viewCtx.site,
+    component,
+    arenaFrame,
+  );
+  // In-studio preview omits viewport params so switching pages follows each
+  // page's own artboard; standalone presentation links encode explicit sizes.
   return mkPreviewRoute(studioCtx.siteInfo.id, {
     full,
     publishedTemplate: !!studioCtx.siteInfo.publishedTemplateVersion,
     presentationCode,
-    viewport: useArtboardSize ? "custom" : "desktop",
+    viewport: full ? resolved.viewport : "desktop",
     componentPath: {
       component: viewCtx.component,
       pageParams: viewCtx.component.pageMeta?.params || {},
@@ -1023,8 +1135,8 @@ export async function getUrlsForLiveMode(
     pageQuery: viewCtx.component.pageMeta?.query || {},
     pageHash: "",
     allVariants: [...variants, ...global],
-    width: useArtboardSize ? arenaFrame.width : full ? DEFAULT_VIEWPORT_WIDTH : arenaFrame.width,
-    height: useArtboardSize ? arenaFrame.height : full ? DEFAULT_VIEWPORT_HEIGHT : getFrameHeight(arenaFrame),
+    width: resolved.width,
+    height: resolved.height,
     branchName: studioCtx.branchInfo()?.name ?? null,
   });
 }

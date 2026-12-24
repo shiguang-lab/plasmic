@@ -24,9 +24,17 @@ export function useInspectorPending(studio: StudioCtx) {
 }
 
 function useInspectorReadOwner(view: ViewCtx | undefined) {
+  "use no memo";
   const selection = useInspectorSelection(view?.studioCtx);
   useStore(view && selection?.viewCtx !== view ? view.selectionStore ?? emptyFocus : emptyFocus, useShallow((state) => [state.tpls, state.targets, state.cloneKeys, state.context, state.disabledAutoOpenUuid]));
-  return view && !view.isDisposed ? selection?.viewCtx === view ? selection : view.getInspectorReadOwner() : undefined;
+  if (!view || view.isDisposed) {
+    return undefined;
+  }
+  if (selection?.viewCtx === view) {
+    return selection.isDisposed ? undefined : selection;
+  }
+  const owner = view.getInspectorReadOwner();
+  return owner.isDisposed ? undefined : owner;
 }
 
 export function useInspectorComponentEvalContext(view: ViewCtx | undefined, tpl: TplTag | TplComponent | undefined, param?: Param) {
@@ -40,8 +48,9 @@ export function useInspectorCanvasEnv(view: ViewCtx | undefined, tpl: TplNode | 
 }
 
 export function useInspectorDom(view: ViewCtx | undefined) {
+  "use no memo";
   const selection = useInspectorSelection(view?.studioCtx);
-  return useStore(selection && selection.viewCtx === view ? selection.domStore() : emptyDom);
+  return useStore(selection && !selection.isDisposed && selection.viewCtx === view ? selection.domStore() : emptyDom);
 }
 
 const emptyStateValue = createStore<StateValueSnapshot>(() => Object.freeze({ value: undefined, hasTempValue: false, hasUnstableInitializer: false }));

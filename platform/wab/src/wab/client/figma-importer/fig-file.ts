@@ -86,6 +86,41 @@ const TOP_LEVEL_CONTAINER_TYPES = new Set([
   "COMPONENT_SET",
 ]);
 
+function expandUnclippedFrameBounds(root: JSONObject): {
+  width: number;
+  height: number;
+} {
+  let width = Math.max(0, finite(root.width, 0));
+  let height = Math.max(0, finite(root.height, 0));
+  // Canvas artboards are rendered in iframes that hard-clip to their frame
+  // bounds, so unclipped Figma frames must expand to encompass overflowing
+  // descendants on the right/bottom edges.
+  if (root.type !== "FRAME" || root.clipsContent !== false) {
+    return { width, height };
+  }
+  const visitChildren = (node: JSONObject, offsetX: number, offsetY: number) => {
+    const children = Array.isArray(node.children)
+      ? (node.children as JSONObject[])
+      : [];
+    for (const child of children) {
+      if (child.visible === false) {
+        continue;
+      }
+      const x = offsetX + finite(child.x, 0);
+      const y = offsetY + finite(child.y, 0);
+      const w = Math.max(0, finite(child.width, 0));
+      const h = Math.max(0, finite(child.height, 0));
+      width = Math.max(width, x + w);
+      height = Math.max(height, y + h);
+      if (child.clipsContent === false) {
+        visitChildren(child, x, y);
+      }
+    }
+  };
+  visitChildren(root, 0, 0);
+  return { width, height };
+}
+
 function isTopLevelPageLayer(node: FigNode) {
   return (
     node.visible !== false &&
@@ -282,13 +317,14 @@ export class FigFile implements FigFileReader {
         continue;
       }
       const name = String(node.name || child.name || "").trim() || "Page";
+      const bounds = expandUnclippedFrameBounds(node);
       layers.push({
         id: guidKey(child.guid),
         name,
         x: finite(node.x, 0),
         y: finite(node.y, 0),
-        width: finite(node.width, 0),
-        height: finite(node.height, 0),
+        width: bounds.width,
+        height: bounds.height,
         data: normalize([node], images, vectors),
       });
     }

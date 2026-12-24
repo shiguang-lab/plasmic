@@ -8,6 +8,7 @@ const frame = vi.hoisted(() => ({
     openCopilotChat: vi.fn(async () => {}),
     cancelCopilotToolCall: vi.fn(async (_requestId: string) => {}),
     clearCopilotCallerActivity: vi.fn(async (_callerId: string) => {}),
+    readImageAssetSources: vi.fn(async () => []),
     waitForStudioReady: vi.fn(async () => {}),
     executeCopilotToolCall: vi.fn(
       async (_name: string, _input: Record<string, unknown>) => ({

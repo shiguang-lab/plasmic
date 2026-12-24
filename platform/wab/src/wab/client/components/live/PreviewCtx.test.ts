@@ -6,7 +6,7 @@ import {
   getUrlsForLiveMode,
 } from "@/wab/client/components/live/PreviewCtx";
 import { HostFrameCtx } from "@/wab/client/frame-ctx/host-frame-ctx";
-import { getArenaFrames } from "@/wab/shared/Arenas";
+import { getArenaFrames, mkArenaFrame } from "@/wab/shared/Arenas";
 import { ensure } from "@/wab/shared/common";
 import { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import { mkComponentVariantGroup, mkVariant } from "@/wab/shared/Variants";
@@ -45,14 +45,21 @@ test("ordinary preview defaults to desktop without carrying artboard dimensions"
 });
 
 test.each([
-  [393, 852, "fixed", "fixed", "custom"],
-  [390, 844, "fixed", "hug", "custom"],
-  [768, 1024, "fixed", "fixed", "custom"],
-  [800, 600, "fixed", "fixed", "custom"],
-  [1440, 1024, "fixed", "fixed", "desktop"],
-  [390, 844, "hug", "hug", "desktop"],
-  [390, 844, "hug", "fixed", "desktop"],
-] as const)("opening a page uses its authored dimensions for non-Desktop fixed-width artboards and Auto for Desktop or width-hug (%i × %i, w:%s h:%s -> %s)", async (width, height, widthMode, heightMode, expectedViewport) => {
+  [393, 852, "fixed", "fixed", "custom", 393, 852],
+  [390, 844, "fixed", "hug", "custom", 390, 844],
+  [390, 3200, "fixed", "hug", "custom", 390, 844],
+  [768, 1024, "fixed", "fixed", "custom", 768, 1024],
+  [800, 600, "fixed", "fixed", "custom", 800, 600],
+  [1280, 720, "fixed", "fixed", "custom", 1280, 720],
+  [1440, 900, "fixed", "fixed", "custom", 1440, 900],
+  [1440, 1024, "fixed", "fixed", "custom", 1440, 1024],
+  [1546, 1449, "fixed", "fixed", "custom", 1546, 1449],
+  [1920, 1080, "fixed", "fixed", "custom", 1920, 1080],
+  [4067, 3520, "fixed", "fixed", "custom", 4067, 3520],
+  [11565, 6480, "fixed", "fixed", "custom", 11565, 6480],
+  [390, 844, "hug", "hug", "desktop", 390, 844],
+  [390, 844, "hug", "fixed", "desktop", 390, 844],
+] as const)("opening a page resolves viewport by artboard category (%i × %i, w:%s h:%s -> %s %i × %i)", async (width, height, widthMode, heightMode, expectedViewport, expectedWidth, expectedHeight) => {
   const { ctx, history } = await setup();
   const studio = ctx.studioCtx;
   try {
@@ -68,16 +75,228 @@ test.each([
     });
     vi.spyOn(studio, "getPreviewInitialViewCtx").mockResolvedValue(view);
     studio.appCtx.api.createPresentation = vi.fn().mockResolvedValue({ code: "0123456789" });
-    for (const full of [false, true]) {
-      const location = await getUrlsForLiveMode(studio, full);
-      const search = new URLSearchParams(location.search);
-      expect(search.get("viewport")).toBe(expectedViewport === "desktop" ? null : "custom");
-      expect(search.get("width")).toBe(expectedViewport === "desktop" ? null : String(width));
-      expect(search.get("height")).toBe(expectedViewport === "desktop" ? null : String(height));
+    // In-studio preview omits URL viewport overrides so switching pages follows each page.
+    const liveLocation = await getUrlsForLiveMode(studio, false);
+    const liveSearch = new URLSearchParams(liveLocation.search);
+    expect(liveSearch.get("viewport")).toBeNull();
+    history.replace(liveLocation);
+    await ctx.parseRoute();
+    expect(ctx.viewportPinned).toBe(false);
+    expect(ctx.viewport).toBe(expectedViewport);
+    if (expectedViewport === "custom") {
+      expect([ctx.width, ctx.height]).toEqual([expectedWidth, expectedHeight]);
     }
+    // Standalone presentation links encode explicit dimensions.
+    const fullLocation = await getUrlsForLiveMode(studio, true);
+    const fullSearch = new URLSearchParams(fullLocation.search);
+    expect(fullSearch.get("viewport")).toBe(expectedViewport === "desktop" ? null : "custom");
+    expect(fullSearch.get("width")).toBe(expectedViewport === "desktop" ? null : String(expectedWidth));
+    expect(fullSearch.get("height")).toBe(expectedViewport === "desktop" ? null : String(expectedHeight));
     expect(frame.width).toBe(width);
     expect(frame.height).toBe(height);
   } finally { ctx.dispose(); studio.dispose(); }
+});
+
+test("switching pages follows each page's dimensions until the user pins a viewport, and followPageViewport restores following", async () => {
+  const { ctx, history } = await setup();
+  const studio = ctx.studioCtx;
+  try {
+    history.replace("/projects/project");
+    const addPage = async (name: string, width: number, height: number) => {
+      const page = await studio.changeUnsafe(() =>
+        studio.tplMgr().addComponent({ name, type: ComponentType.Page }),
+      );
+      const arena = ensure(
+        studio.site.pageArenas.find((a) => a.component === page),
+        `${name} arena`,
+      );
+      const frame = ensure(getArenaFrames(arena)[0], `${name} frame`);
+      await studio.changeUnsafe(() => {
+        frame.width = width;
+        frame.height = height;
+        frame.widthMode = "fixed";
+        frame.heightMode = "fixed";
+      });
+      return { page, frame };
+    };
+    await studio.changeUnsafe(() =>
+      studio.addComponent("Board", { type: ComponentType.Page }),
+    );
+    const boardPage = studio.currentArena.component!;
+    const boardFrame = ensure(
+      getArenaFrames(studio.currentArena)[0],
+      "Board frame",
+    );
+    await studio.changeUnsafe(() => {
+      boardFrame.width = 4067;
+      boardFrame.height = 3520;
+      boardFrame.widthMode = "fixed";
+      boardFrame.heightMode = "fixed";
+    });
+    const { page: phonePage } = await addPage("Phone", 390, 844);
+    const { page: webPage } = await addPage("Web", 1440, 900);
+    const boardView = ensure(
+      studio.tryGetViewCtxForFrame(boardFrame),
+      "Board view",
+    );
+    vi.spyOn(studio, "getPreviewInitialViewCtx").mockResolvedValue(boardView);
+    await ctx.toggleLiveMode();
+    expect([ctx.viewportPinned, ctx.viewport, ctx.width, ctx.height]).toEqual([
+      false,
+      "custom",
+      4067,
+      3520,
+    ]);
+
+    await ctx.pushComponent(phonePage);
+    expect([ctx.viewportPinned, ctx.viewport, ctx.width, ctx.height]).toEqual([
+      false,
+      "custom",
+      390,
+      844,
+    ]);
+
+    await ctx.pushComponent(webPage);
+    expect([ctx.viewportPinned, ctx.viewport, ctx.width, ctx.height]).toEqual([
+      false,
+      "custom",
+      1440,
+      900,
+    ]);
+
+    await ctx.goBack();
+    expect([ctx.viewportPinned, ctx.viewport, ctx.width, ctx.height]).toEqual([
+      false,
+      "custom",
+      390,
+      844,
+    ]);
+
+    // Pinning Responsive window keeps it across page switches.
+    await ctx.pushViewport({ viewport: "desktop", width: 1440, height: 900 });
+    expect([ctx.viewportPinned, ctx.viewport]).toEqual([true, "desktop"]);
+    await ctx.pushComponent(phonePage);
+    expect([ctx.viewportPinned, ctx.viewport]).toEqual([true, "desktop"]);
+
+    // Returning to Follow page restores the current page's natural size.
+    await ctx.followPageViewport();
+    expect([ctx.viewportPinned, ctx.viewport, ctx.width, ctx.height]).toEqual([
+      false,
+      "custom",
+      390,
+      844,
+    ]);
+
+    await ctx.pushComponent(boardPage);
+    expect([ctx.viewportPinned, ctx.viewport, ctx.width, ctx.height]).toEqual([
+      false,
+      "custom",
+      4067,
+      3520,
+    ]);
+  } finally {
+    ctx.dispose();
+    studio.dispose();
+  }
+});
+
+test("switching pages prefers mixed canvas artboard dimensions over stale pageArena frames", async () => {
+  const { ctx, history } = await setup();
+  const studio = ctx.studioCtx;
+  try {
+    history.replace("/projects/project");
+    const { page: overviewPage, frame: overviewPageFrame } = await (async () => {
+      const page = await studio.changeUnsafe(() =>
+        studio.tplMgr().addComponent({ name: "Overview", type: ComponentType.Page }),
+      );
+      const arena = ensure(
+        studio.site.pageArenas.find((a) => a.component === page),
+        "Overview pageArena",
+      );
+      return { page, frame: ensure(getArenaFrames(arena)[0], "Overview frame") };
+    })();
+    const { page: componentsPage, frame: componentsPageFrame } = await (async () => {
+      const page = await studio.changeUnsafe(() =>
+        studio.tplMgr().addComponent({ name: "Components", type: ComponentType.Page }),
+      );
+      const arena = ensure(
+        studio.site.pageArenas.find((a) => a.component === page),
+        "Components pageArena",
+      );
+      return { page, frame: ensure(getArenaFrames(arena)[0], "Components frame") };
+    })();
+    const { page: reviewPage, frame: reviewPageFrame } = await (async () => {
+      const page = await studio.changeUnsafe(() =>
+        studio.tplMgr().addComponent({ name: "Review", type: ComponentType.Page }),
+      );
+      const arena = ensure(
+        studio.site.pageArenas.find((a) => a.component === page),
+        "Review pageArena",
+      );
+      return { page, frame: ensure(getArenaFrames(arena)[0], "Review frame") };
+    })();
+    // Simulate stale 4067×3520 defaults inside hidden dedicated pageArenas.
+    await studio.changeUnsafe(() => {
+      for (const frame of [overviewPageFrame, componentsPageFrame, reviewPageFrame]) {
+        frame.width = 4067;
+        frame.height = 3520;
+        frame.widthMode = "fixed";
+        frame.heightMode = "fixed";
+      }
+      const mixed = studio.tplMgr().addArena("Design");
+      const addCanvasFrame = (component: typeof overviewPage, width: number, height: number) => {
+        const frame = mkArenaFrame({
+          site: studio.site,
+          name: component.name,
+          component,
+          width,
+          height,
+          widthMode: "fixed",
+          heightMode: "fixed",
+        });
+        mixed.children.push(frame);
+        return frame;
+      };
+      addCanvasFrame(overviewPage, 4067, 3520);
+      addCanvasFrame(componentsPage, 1546, 1449);
+      addCanvasFrame(reviewPage, 2794, 18402);
+    });
+    const overviewArena = ensure(
+      studio.site.pageArenas.find((a) => a.component === overviewPage),
+      "Overview arena",
+    );
+    const mixedArena = studio.site.arenas[0];
+    vi.spyOn(studio, "currentArena", "get").mockReturnValue(mixedArena);
+    expect(overviewArena).toBeTruthy();
+
+    history.replace("/projects/project/preview#/" + encodeURIComponent(overviewPage.pageMeta!.path.slice(1)));
+    await ctx.parseRoute();
+    expect([ctx.viewportPinned, ctx.viewport, ctx.width, ctx.height]).toEqual([
+      false,
+      "custom",
+      4067,
+      3520,
+    ]);
+
+    await ctx.pushComponent(componentsPage);
+    expect([ctx.viewportPinned, ctx.viewport, ctx.width, ctx.height]).toEqual([
+      false,
+      "custom",
+      1546,
+      1449,
+    ]);
+
+    await ctx.pushComponent(reviewPage);
+    expect([ctx.viewportPinned, ctx.viewport, ctx.width, ctx.height]).toEqual([
+      false,
+      "custom",
+      2794,
+      2096,
+    ]);
+  } finally {
+    ctx.dispose();
+    studio.dispose();
+  }
 });
 
 test("exiting a comment-linked preview preserves the complete editor URL", async () => {

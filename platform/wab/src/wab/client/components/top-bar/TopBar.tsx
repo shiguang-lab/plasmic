@@ -93,6 +93,7 @@ function TopBarContent({ preview }: TopBarProps) {
   const appCtx = useAppCtx();
   const previewCtx = usePreviewCtx();
   usePreviewSelector(previewCtx, (state) => state.previewData);
+  const isPreviewLive = usePreviewSelector(previewCtx, (state) => state.isLive);
   const topFrameApi = useTopFrameApi();
   const { openShareDialog } = useShareDialog();
   const [projectOpen, setProjectOpen] = React.useState(false);
@@ -130,7 +131,7 @@ function TopBarContent({ preview }: TopBarProps) {
   const rightRef = React.useRef<HTMLDivElement>(null);
 
   React.useLayoutEffect(() => {
-    if (!hasWindowOverlay) {
+    if (!hasWindowOverlay || preview || isPreviewLive) {
       return;
     }
     const root = ensure(topBarRef.current, "Top bar is mounted");
@@ -178,7 +179,7 @@ function TopBarContent({ preview }: TopBarProps) {
       mutationObserver.disconnect();
       spawn(topFrameApi.setDesktopTitleBarDragRegions([]));
     };
-  }, [hasWindowOverlay, topFrameApi]);
+  }, [hasWindowOverlay, isPreviewLive, preview, topFrameApi]);
   const { data } = useSWR("top-bar-config", async () => {
     const [team, canEditUiConfig] = await Promise.all([
       topFrameApi.getCurrentTeam(),

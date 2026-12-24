@@ -9,6 +9,13 @@ export type PlasmicAiTools = {
   _meta: ReturnType<typeof mapCopilotToolsToJsonSchema>;
   _getLocalContext: () => Promise<CopilotToolCallResult>;
   _clearCallerActivity: (callerId: string) => Promise<void>;
+  _readImageAssetSources: (input: {
+    assetUuids?: string[];
+    cssVars?: string[];
+    componentUuid?: string;
+    type?: "picture" | "icon";
+    all?: boolean;
+  }) => Promise<import("@/wab/shared/copilot/image-assets").ImageAssetSource[]>;
   _executeLocal: (
     input: Record<string, unknown>,
     signal?: AbortSignal,
@@ -112,6 +119,7 @@ export function TopFrameCopilotToolsBridge({ onOpenChatChange }: {
       ...tools,
       _meta: mapCopilotToolsToJsonSchema(PROTOTYPE_TOOL_META),
       _clearCallerActivity: (callerId: string) => hostFrameApi.clearCopilotCallerActivity(callerId),
+      _readImageAssetSources: (input) => hostFrameApi.readImageAssetSources(input),
       _getLocalContext: () =>
         enqueue("getEditorContext", {}, undefined, "json"),
       _executeLocal: (input: Record<string, unknown>, signal?: AbortSignal) =>

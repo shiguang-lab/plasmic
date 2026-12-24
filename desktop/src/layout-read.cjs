@@ -10,7 +10,7 @@ function readLayout(layout, input = {}) {
       type: "horizontal-overflow", elementUuid: el.elementUuid, index: el.index,
       bounds: { x: el.x, width: el.width }, viewportWidth: layout.width,
     })),
-    ...images.filter((image) => !image.loaded).map((image) => ({ type: "image-unloaded", elementUuid: image.elementUuid, src: image.src })),
+    ...images.filter((image) => image.loaded === false).map((image) => ({ type: "image-unloaded", elementUuid: image.elementUuid, src: image.src })),
   ];
   const view = input.view || "summary";
   const base = { ...frame, read: { view }, counts: { elements: elements.length, images: images.length, problems: problems.length } };

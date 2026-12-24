@@ -8,7 +8,11 @@ import {
   preparePreviewModules,
   pushPreviewModules,
 } from "@/wab/client/components/live/live-syncer";
-import { getViewportScale } from "@/wab/client/components/live/preview-viewport";
+import {
+  getViewportScale,
+  MAX_VIEWPORT_DIMENSION,
+  MIN_VIEWPORT_DIMENSION,
+} from "@/wab/client/components/live/preview-viewport";
 import { installPreviewReadScan } from "@/wab/client/components/live/preview-read-scan";
 import { liveFrame, showPreviewLoadError } from "@/wab/client/components/live/preview-sync";
 import {
@@ -38,6 +42,7 @@ import {
 import { getDedicatedArena } from "@/wab/shared/core/sites";
 import { getPublicUrl, getStaticBaseUrl } from "@/wab/shared/urls";
 import { readBusinessAnchor } from "@plasmic-shared/preview";
+import { Scrollbar } from "@shiguang2/components/esm/scrollbar";
 import { theme as AntdTheme } from "antd";
 import React from "react";
 import { useMountedState } from "react-use";
@@ -50,6 +55,7 @@ const frameHash =
 
 interface PreviewFrameProps {
   onDimensionsChange?: (dimensions: { width: number; height: number }) => void;
+  onScaleChange?: (metrics: { scale: number; fitScale: number }) => void;
   previewCtx: PreviewCtx;
 }
 
@@ -123,6 +129,7 @@ function installPreviewInteractionHandlers(frameWindow: Window, previewCtx: Prev
 
 interface LivePreview {
   loading: boolean;
+  switchingComponent: boolean;
   attachFrame: (window: Window | null) => void;
   onLoad: () => Promise<void>;
   reset: () => void;
@@ -135,12 +142,14 @@ export function useLivePreview(previewCtx: PreviewCtx): LivePreview {
   const { token } = AntdTheme.useToken();
   const full = usePreviewSelector(previewCtx, (state) => state.previewData?.full ?? false);
   const route = usePreviewSelector(previewCtx, (state) => state.previewData);
+  const componentUuid = usePreviewSelector(previewCtx, (state) => state.componentUuid);
   const pageHash = route?.pageHash ?? "";
   const isLive = usePreviewSelector(previewCtx, (state) => state.isLive);
   const [binding] = React.useState(() => new PreviewFrameBinding());
   const frame = React.useSyncExternalStore(binding.subscribe, binding.read, binding.read);
   const [loadedFrame, setLoadedFrame] = React.useState<ReturnType<PreviewFrameBinding["read"]> | null>(null);
   const [settledFrame, setSettledFrame] = React.useState<ReturnType<PreviewFrameBinding["read"]> | null>(null);
+  const [renderedComponentUuid, setRenderedComponentUuid] = React.useState<string>();
   const frameLoaded = loadedFrame === frame;
 
   const frameReadyForInput = frameLoaded || settledFrame === frame;
@@ -232,6 +241,7 @@ export function useLivePreview(previewCtx: PreviewCtx): LivePreview {
     setInstalledPkgs([]);
     setLoadedFrame(null);
     setSettledFrame(null);
+    setRenderedComponentUuid(undefined);
   };
 
   const scrollToHash = () => {
@@ -386,14 +396,20 @@ export function useLivePreview(previewCtx: PreviewCtx): LivePreview {
     const dispose = pushPreviewModules(win, previewCtx, {
       lazy: false,
       onRendered: () => {
-        if (
-          active &&
-          !readyNotified &&
-          binding.isCurrent(win, generation)
-        ) {
-          readyNotified = true;
-          setSettledFrame(frame);
-          if (full) { spawn(revealStudio()); }
+        if (active && binding.isCurrent(win, generation)) {
+          const domComponentUuid = win.document
+            ?.querySelector("[data-plasmic-preview-component]")
+            ?.getAttribute("data-plasmic-preview-component");
+          setRenderedComponentUuid(
+            domComponentUuid ?? previewCtx.store.getState().componentUuid,
+          );
+          if (!readyNotified) {
+            readyNotified = true;
+            setSettledFrame(frame);
+            if (full) {
+              spawn(revealStudio());
+            }
+          }
         }
       },
     });
@@ -424,8 +440,15 @@ export function useLivePreview(previewCtx: PreviewCtx): LivePreview {
     if (pageHash) { scrollToHash(); } else { frame.window.scrollTo(0, 0); }
   }, [frame.window, previewCtx, isLive, route, pageHash]);
 
+  const switchingComponent =
+    settledFrame === frame &&
+    renderedComponentUuid !== undefined &&
+    componentUuid !== undefined &&
+    renderedComponentUuid !== componentUuid;
+
   return {
-    loading: settledFrame !== frame,
+    loading: settledFrame !== frame || switchingComponent,
+    switchingComponent,
     attachFrame: binding.attach,
     onLoad,
     reset,
@@ -435,6 +458,7 @@ export function useLivePreview(previewCtx: PreviewCtx): LivePreview {
 export function PreviewFrame({
   previewCtx,
   onDimensionsChange,
+  onScaleChange,
 }: PreviewFrameProps) {
 
   const { t: uiT } = useI18n();
@@ -442,11 +466,33 @@ export function PreviewFrame({
   const hostUrl = useStore(studioCtx.uiEnvironment.store, (state) => state.hostUrl);
   const full = usePreviewSelector(previewCtx, (state) => state.previewData?.full ?? false);
   const viewportMode = usePreviewSelector(previewCtx, (state) => state.previewData?.viewport ?? "desktop");
+  const scaleMode = usePreviewSelector(previewCtx, (state) => state.scaleMode);
   const width = usePreviewSelector(previewCtx, (state) => state.previewData?.width ?? 320);
   const height = usePreviewSelector(previewCtx, (state) => state.previewData?.height ?? 480);
   const [stage, setStage] = React.useState<HTMLDivElement | null>(null);
   const [iframe, setIframe] = React.useState<HTMLIFrameElement | null>(null);
-  const { attachFrame, onLoad, loading } = useLivePreview(previewCtx);
+  const [scrollReady, setScrollReady] = React.useState(false);
+  const scrollEvents = React.useMemo(
+    () => ({
+      initialized: () => setScrollReady(true),
+    }),
+    [],
+  );
+  const { attachFrame, onLoad, loading, switchingComponent } =
+    useLivePreview(previewCtx);
+  const [committedViewport, setCommittedViewport] = React.useState({
+    viewportMode,
+    width,
+    height,
+  });
+  React.useEffect(() => {
+    if (!switchingComponent) {
+      setCommittedViewport({ viewportMode, width, height });
+    }
+  }, [switchingComponent, viewportMode, width, height]);
+  const activeViewport = switchingComponent
+    ? committedViewport
+    : { viewportMode, width, height };
   const attachIframe = React.useCallback((element: HTMLIFrameElement | null) => {
     setIframe(element);
     attachFrame(element?.contentWindow ?? null);
@@ -482,28 +528,37 @@ export function PreviewFrame({
 
   React.useEffect(() => {
     setDraft(null);
-  }, [viewportMode, width, height]);
+  }, [activeViewport.viewportMode, activeViewport.width, activeViewport.height]);
 
   const updateFrameBgColor = useFrameBgColor(iframe, previewCtx);
 
-  const fillsWindow = viewportMode === "desktop";
+  const fillsWindow = activeViewport.viewportMode === "desktop";
   const dimensions = draft ?? {
-    width: width,
-    height: height,
+    width: activeViewport.width,
+    height: activeViewport.height,
   };
+  const fitScale = fillsWindow ? 1 : getViewportScale(available, dimensions);
+  const useActualScroll =
+    !fillsWindow && scaleMode === "actual" && fitScale < 0.999;
   const scale = fillsWindow
     ? 1
     : dragging && dragScale !== undefined
       ? dragScale
-      : getViewportScale(available, dimensions);
+      : useActualScroll
+        ? 1
+        : fitScale;
   const viewport = {
-    viewport: viewportMode,
+    viewport: activeViewport.viewportMode,
     ...(fillsWindow ? available : dimensions),
   };
 
   React.useEffect(() => {
     onDimensionsChange?.({ width: viewport.width, height: viewport.height });
   }, [onDimensionsChange, viewport.width, viewport.height]);
+
+  React.useEffect(() => {
+    onScaleChange?.({ scale, fitScale });
+  }, [onScaleChange, scale, fitScale]);
 
   const draggedDimensions = (event: React.PointerEvent) => {
     const start = ensure(drag.current, "Expected active preview resize");
@@ -512,9 +567,9 @@ export function PreviewFrame({
     return {
       width: Math.round(
         Math.min(
-          7680,
+          MAX_VIEWPORT_DIMENSION,
           Math.max(
-            240,
+            MIN_VIEWPORT_DIMENSION,
             start.width +
               (start.edge === "bottom"
                 ? 0
@@ -524,8 +579,11 @@ export function PreviewFrame({
       ),
       height: Math.round(
         Math.min(
-          7680,
-          Math.max(240, start.height + (start.edge === "bottom" ? deltaY : 0)),
+          MAX_VIEWPORT_DIMENSION,
+          Math.max(
+            MIN_VIEWPORT_DIMENSION,
+            start.height + (start.edge === "bottom" ? deltaY : 0),
+          ),
         ),
       ),
     };
@@ -540,29 +598,51 @@ export function PreviewFrame({
         className={`${styles.stage} ${fillsWindow ? styles.desktop : ""}`}
         data-test-id="preview-stage"
       >
-        <div
-          className="CanvasFrame__Container CanvasFrame__Container--live"
-          style={{
-            display: "block",
-            width: fillsWindow ? "100%" : dimensions.width,
-            height: fillsWindow ? "100%" : dimensions.height,
-            left: fillsWindow
-              ? 0
-              : (available.width - dimensions.width * scale) / 2,
-            top: fillsWindow
-              ? 0
-              : full
-                ? Math.max(20, (available.height - dimensions.height * scale) / 2)
-                : 20,
-            transform: fillsWindow ? undefined : `scale(${scale})`,
-            transformOrigin: "top left",
-            boxShadow: fillsWindow ? "none" : undefined,
-            borderRadius: fillsWindow ? 0 : 8,
-            outline: fillsWindow
-              ? undefined
-              : "1px solid var(--preview-border)",
-          }}
+        <Scrollbar
+          className={styles.stageScroll}
+          scrollX={useActualScroll}
+          scrollY={useActualScroll}
+          events={scrollEvents}
+          defer={false}
         >
+          <div
+            className={styles.stageCanvas}
+            style={
+              useActualScroll
+                ? {
+                    width: Math.max(available.width, dimensions.width + 40),
+                    height: Math.max(available.height, dimensions.height + 40),
+                  }
+                : { width: "100%", height: "100%" }
+            }
+          >
+            <div
+              className="CanvasFrame__Container CanvasFrame__Container--live"
+              style={{
+                display: "block",
+                width: fillsWindow ? "100%" : dimensions.width,
+                height: fillsWindow ? "100%" : dimensions.height,
+                left: fillsWindow
+                  ? 0
+                  : useActualScroll
+                    ? Math.max(20, (available.width - dimensions.width) / 2)
+                    : Math.max(20, (available.width - dimensions.width * scale) / 2),
+                top: fillsWindow
+                  ? 0
+                  : Math.max(
+                      20,
+                      (available.height - dimensions.height * scale) / 2,
+                    ),
+                transform: fillsWindow ? undefined : `scale(${scale})`,
+                transformOrigin: "top left",
+                boxShadow: fillsWindow ? "none" : undefined,
+                borderRadius: fillsWindow ? 0 : 8,
+                outline: fillsWindow
+                  ? undefined
+                  : "1px solid var(--preview-border)",
+              }}
+            >
+          {scrollReady && (
           <iframe
             src={
               maybeToggleTrailingSlash(
@@ -591,9 +671,10 @@ export function PreviewFrame({
             }}
             data-test-id="live-frame"
           />
+          )}
           {dragging && <div className="CanvasFrame__Cover" />}
           {!full &&
-            viewportMode === "custom" &&
+            activeViewport.viewportMode === "custom" &&
             (["left", "right", "bottom"] as const).map((edge) => (
               <button
                 key={edge}
@@ -657,14 +738,19 @@ export function PreviewFrame({
                   event.preventDefault();
                   const next = { ...dimensions };
                   const axis = edge === "bottom" ? "height" : "width";
-                  next[axis] = Math.min(7680, Math.max(240, next[axis] + step));
+                  next[axis] = Math.min(
+                    MAX_VIEWPORT_DIMENSION,
+                    Math.max(MIN_VIEWPORT_DIMENSION, next[axis] + step),
+                  );
                   spawn(
                     previewCtx.pushViewport({ viewport: "custom", ...next }),
                   );
                 }}
               />
             ))}
-        </div>
+            </div>
+          </div>
+        </Scrollbar>
       </div>
       {loading && <PreviewLoading />}
     </div>

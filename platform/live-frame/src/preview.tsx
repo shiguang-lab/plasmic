@@ -8,6 +8,7 @@ export type PreviewRender =
       root: string;
       componentUuid: string;
       isPage: boolean;
+      centerBoard?: boolean;
       pagePath?: string;
       depCss: string[];
       propsModule: string;
@@ -53,6 +54,7 @@ class PreviewSession {
 interface PreviewDefinition {
   readonly Root: React.ElementType;
   readonly isPage: boolean;
+  readonly centerBoard: boolean;
   readonly componentUuid: string;
   readonly StyleTokensProvider: React.ElementType | undefined;
   readonly GlobalContexts: React.ElementType | undefined;
@@ -67,7 +69,13 @@ interface PreviewDefinition {
 function PreviewRoot({session, definition}: {session: PreviewSession; definition: PreviewDefinition}) {
   const {props, globals} = React.useSyncExternalStore(session.subscribe, session.read, session.read);
   const {Root, StyleTokensProvider, GlobalContexts, PageParamsProvider, DataProvider, DataSourceContextProvider} = definition;
-  let content = <div className={`live-root-container ${definition.isPage ? "" : "live-root-container--centered"}`}
+  let content = <div className={`live-root-container ${
+    !definition.isPage
+      ? "live-root-container--centered"
+      : definition.centerBoard
+        ? "live-root-container--centered-board"
+        : ""
+  }`}
     data-plasmic-preview-component={definition.componentUuid}>
     <Root {...props} __plasmicIsPreviewRoot />
   </div>;
@@ -104,7 +112,7 @@ export function createPreview(Sub: any, require: (spec: string) => any, renderRo
     const Root = require(spec.root).default;
     const initialProps: Values = require(spec.propsModule).default;
     const definition: PreviewDefinition = Object.freeze({
-      Root, isPage: spec.isPage, componentUuid: spec.componentUuid,
+      Root, isPage: spec.isPage, centerBoard: !!spec.centerBoard, componentUuid: spec.componentUuid,
       StyleTokensProvider: spec.styleTokensProvider ? require(spec.styleTokensProvider).StyleTokensProvider : undefined,
       GlobalContexts: spec.globalContexts ? require(spec.globalContexts).default : undefined,
       globalVariants: Object.freeze(spec.globalVariants.map(g => Object.freeze({Provider: require(g.module)[g.provider], prop: g.prop}))),

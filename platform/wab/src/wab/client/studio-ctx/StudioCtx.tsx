@@ -2519,8 +2519,9 @@ export class StudioCtx extends WithDbCtx {
       this.frameHeights.resetModelOwner();
       this.prepareNativeArenaInputs();
       this.inspectorFocus = undefined;
-      this.inspectorSelection?.dispose();
+      const previousInspector = this.inspectorSelection;
       this.inspectorStore.setState(Object.freeze({ selection: undefined, pending: false }), true);
+      previousInspector?.dispose();
       this.latestVariantCreated = undefined;
       this.pendingVariantGroupEdit = undefined;
       this.variantGroupEditingStore.setState(undefined, true);
@@ -2549,8 +2550,9 @@ export class StudioCtx extends WithDbCtx {
     (() => {
       this.hoveredViewStore.setState(undefined, true);
       this.selection.dispose();
-      this.inspectorSelection?.dispose();
+      const previousInspector = this.inspectorSelection;
       this.inspectorStore.setState(Object.freeze({ selection: undefined, pending: false }), true);
+      previousInspector?.dispose();
     })();
     this.copilotActivity.dispose();
     this.saveState.dispose();

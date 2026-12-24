@@ -6027,5 +6027,8 @@
   "Cover upload failed. Please try again.": "カバーをアップロードできませんでした。もう一度お試しください。",
   "Replace cover": "カバーを変更",
   "Upload cover": "カバーをアップロード",
-  "PNG, JPG or WebP · Up to 5 MB · Recommended 4:3": "PNG・JPG・WebP · 最大 5 MB · 推奨比率 4:3"
+  "PNG, JPG or WebP · Up to 5 MB · Recommended 4:3": "PNG・JPG・WebP · 最大 5 MB · 推奨比率 4:3",
+  "Follow page": "ページに合わせる（デフォルト）",
+  "Responsive window": "レスポンシブウィンドウ",
+  "View scale": "表示倍率"
 }

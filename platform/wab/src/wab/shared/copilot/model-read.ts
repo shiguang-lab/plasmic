@@ -9,9 +9,9 @@ const fullReadFields = [
   "codeComponent", "refActions", "globalActions", "props", "variants", "variantGroups", "states",
   "dataQueries", "legacyDataQueries", "baseVariantTplTree", "variantSettings",
   "interactions", "id", "components", "canvases", "pageFrames", "devicePresets",
-  "screenBreakpoints", "tokens", "dataTokens", "globalVariantGroups", "globalContexts", "importedProjects", "dataQueryFunctions",
+  "screenBreakpoints", "tokens", "dataTokens", "globalVariantGroups", "globalContexts", "importedProjects", "dataQueryFunctions", "imageAssets",
 ] as const;
-export const readFields = z.enum([...fullReadFields, "tree", "children", "slots", "editable", "source", "properties", "styles", "attributes", "text"]);
+export const readFields = z.enum([...fullReadFields, "tree", "children", "slots", "editable", "source", "properties", "styles", "attributes", "text", "cssVar", "width", "height", "aspectRatio", "mimeType", "usedBy"]);
 export const modelReadOptions = {
   view: z.enum(["tree", "properties", "contract", "context", "full"]).default("tree").describe("Code-component properties expose the public runtime contract; internal editing controls are omitted in every view."),
   depth: z.union([z.number().int().nonnegative(), z.literal("all")]).optional(),
@@ -167,4 +167,4 @@ export const modelReadResultSchema = z.object({
   nextOffset: z.number().optional(),
 });
 
-export const projectCollections = z.enum(["components", "globalContexts", "canvases", "pageFrames", "devicePresets", "screenBreakpoints", "tokens", "dataTokens", "globalVariantGroups", "importedProjects"]);
+export const projectCollections = z.enum(["components", "globalContexts", "canvases", "pageFrames", "devicePresets", "screenBreakpoints", "tokens", "dataTokens", "globalVariantGroups", "importedProjects", "imageAssets"]);

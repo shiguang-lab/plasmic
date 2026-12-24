@@ -25,6 +25,10 @@ function Preview(props: PreviewProps) {
     width: number;
     height: number;
   }>();
+  const [scaleMetrics, setScaleMetrics] = React.useState<{
+    scale: number;
+    fitScale: number;
+  }>();
 
   React.useEffect(() => {
     fixStudioIframePositionAndOverflow();
@@ -58,12 +62,13 @@ function Preview(props: PreviewProps) {
         <TopFrameObserver preview={true} />
       )}
       {!full && isLive && (
-        <PreviewTopBar dimensions={dimensions} />
+        <PreviewTopBar dimensions={dimensions} scaleMetrics={scaleMetrics} />
       )}
       <PreviewFrame
         key={refreshKey}
         previewCtx={previewCtx}
         onDimensionsChange={setDimensions}
+        onScaleChange={setScaleMetrics}
       />
     </div>
   );

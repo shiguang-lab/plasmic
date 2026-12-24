@@ -59,7 +59,11 @@ describe("StudioErrorBoundary", () => {
         root.render(
           <div data-testid="shell">
             <div data-testid="sibling">Canvas still alive</div>
-            <StudioErrorBoundary studioCtx={studioCtx}>
+            <StudioErrorBoundary
+              studioCtx={studioCtx}
+              fallbackWrapperClassName="canvas-editor__right-pane-viewport"
+              fallbackClassName="canvas-editor__right-pane"
+            >
               <Volatile />
             </StudioErrorBoundary>
           </div>,
@@ -70,6 +74,9 @@ describe("StudioErrorBoundary", () => {
       expect(host.childElementCount).toBe(1);
       expect(screen.getByTestId("sibling")).toBeTruthy();
       expect(handleErrorMock).toHaveBeenCalledTimes(1);
+      const fallbackWrapper = host.querySelector(".canvas-editor__right-pane-viewport");
+      expect(fallbackWrapper).toBeTruthy();
+      expect(fallbackWrapper?.querySelector(".canvas-editor__right-pane")).toBeTruthy();
 
       shouldThrow = false;
       await act(async () => {

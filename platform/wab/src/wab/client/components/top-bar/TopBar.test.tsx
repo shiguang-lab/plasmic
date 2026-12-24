@@ -223,3 +223,36 @@ it("keeps share and configuration items in project menu without redundant projec
     studioCtx.dispose();
   }
 });
+
+it("does not overwrite preview titlebar drag regions while hidden for preview", () => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+    "PlasmicDesktop/darwin",
+  );
+  const site = createSite();
+  const { appCtx, studioCtx } = fakeStudioCtx({ site });
+  const topFrameApi = createTopFrameApi();
+  appCtx.topFrameApi = topFrameApi;
+  const previewCtx = new PreviewCtx(
+    { history: appCtx.history } as unknown as HostFrameCtx,
+    studioCtx,
+  );
+  previewCtx.isLive = true;
+  const { unmount } = render(
+    <HistoryProvider history={appCtx.history}>
+      {providesAppCtx(appCtx)(
+        providesStudioCtx(studioCtx)(
+          providesPreviewCtx(previewCtx)(<TopBar />),
+        ),
+      )}
+    </HistoryProvider>,
+  );
+
+  try {
+    expect(topFrameApi.setDesktopTitleBarDragRegions).not.toHaveBeenCalled();
+  } finally {
+    vi.restoreAllMocks();
+    unmount();
+    previewCtx.dispose();
+    studioCtx.dispose();
+  }
+});

@@ -18,6 +18,7 @@ import {
   selectIsCopilotChatOpen,
   selectPanelsHidden,
 } from "@/wab/client/studio-ctx/left-panel-state";
+import { readImageAssetSourcesFromSite } from "@/wab/shared/copilot/image-assets";
 import { COPILOT_TOOLS } from "@/wab/client/copilot";
 import { getLocalAiContext, subscribeLocalAiContextInputs } from "@/wab/client/copilot/local-ai-context";
 import { fileDragMonitor } from "@/wab/client/file-drag/file-drag-monitor";
@@ -440,6 +441,9 @@ export const TopFrameObserver = React.memo(function TopFrameObserverContent({
       },
       async clearCopilotCallerActivity(callerId: string) {
         studioCtx.copilotActivity.clearCaller(callerId);
+      },
+      async readImageAssetSources(input) {
+        return readImageAssetSourcesFromSite(studioCtx.site, input);
       },
       async executeCopilotToolCall(
         toolName: string,

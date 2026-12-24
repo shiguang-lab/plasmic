@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   preview: {
     component: { uuid: "page", name: "Page1", kind: "page" },
     viewport: "desktop",
+    viewportPinned: false,
+    scaleMode: "fit" as "fit" | "actual",
     width: 1440,
     height: 900,
     studioCtx: {
@@ -23,6 +25,8 @@ const mocks = vi.hoisted(() => ({
       },
     },
     pushViewport: vi.fn(),
+    followPageViewport: vi.fn(),
+    setScaleMode: vi.fn(),
     pushComponent: vi.fn(),
     toggleLiveMode: vi.fn(),
     stopLiveMode: vi.fn(),
@@ -47,6 +51,8 @@ vi.mock("@/wab/client/components/live/PreviewCtx", () => ({
     targets: mocks.preview.studioCtx.site.components.length ? mocks.preview.studioCtx.site.components : [mocks.preview.component],
     hasVariants: mocks.variants.length > 0,
     isLive: true, navigating: false,
+    viewportPinned: mocks.preview.viewportPinned,
+    scaleMode: mocks.preview.scaleMode,
     navigationIndex: mocks.preview.canGoBack ? 1 : 0,
     navigationEntries: Array(mocks.preview.canGoForward ? 3 : 1),
   }),
@@ -96,6 +102,8 @@ beforeEach(() => {
   mocks.preview.canGoBack = false;
   mocks.preview.canGoForward = false;
   mocks.preview.viewport = "desktop";
+  mocks.preview.viewportPinned = false;
+  mocks.preview.scaleMode = "fit";
   mocks.preview.width = 1440;
   mocks.preview.height = 900;
   mocks.preview.studioCtx.site.components = [];
@@ -385,4 +393,32 @@ test("updates preview brand links from the native environment while mounted", ()
   expect(screen.getByRole("link", { name: "Project identity" }).getAttribute("href")).toBe("/project-home");
   expect(screen.getByRole("img", { name: "Project logo" }).getAttribute("src")).toBe("/project-logo.svg");
   expect(screen.queryByRole("link", { name: "Back to dashboard" })).toBeNull();
+});
+
+test("shows scale percentage and Follow page / Responsive window / Fit-to-100% controls", async () => {
+  mocks.preview.viewport = "custom";
+  mocks.preview.width = 4067;
+  mocks.preview.height = 3520;
+  mocks.preview.viewportPinned = false;
+  mocks.preview.scaleMode = "fit";
+  render(
+    <PreviewTopBar
+      dimensions={{ width: 4067, height: 3520 }}
+      scaleMetrics={{ scale: 0.32, fitScale: 0.32 }}
+    />,
+  );
+  const trigger = screen.getByRole("button", { name: "Preview viewport" });
+  expect(trigger.textContent).toContain("4067 × 3520 · 32%");
+  fireEvent.click(trigger);
+  fireEvent.click(await screen.findByText("100%"));
+  expect(mocks.preview.setScaleMode).toHaveBeenCalledWith("actual");
+  fireEvent.click(screen.getByRole("button", { name: "Responsive window" }));
+  expect(mocks.preview.pushViewport).toHaveBeenCalledWith({
+    viewport: "desktop",
+    width: 4067,
+    height: 3520,
+  });
+  fireEvent.click(trigger);
+  fireEvent.click(await screen.findByRole("button", { name: "Follow page" }));
+  expect(mocks.preview.followPageViewport).toHaveBeenCalledOnce();
 });

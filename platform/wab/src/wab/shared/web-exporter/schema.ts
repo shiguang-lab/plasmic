@@ -213,6 +213,41 @@ export function projectSchema() {
       .describe(
         "Installed and installable custom functions usable by createDataQuery/updateDataQuery, when requested.",
       ),
+    imageAssets: z
+      .array(
+        z.object({
+          __type: z.literal("ImageAsset"),
+          uuid: z.string(),
+          cssVar: z.string(),
+          name: z.string(),
+          type: z.enum(["picture", "icon"]),
+          width: z.number().nullable(),
+          height: z.number().nullable(),
+          aspectRatio: z.number().nullable(),
+          mimeType: z.string().nullable(),
+          usedBy: z.array(
+            z.object({
+              usageType: z.enum([
+                "tpl-image",
+                "background",
+                "mask",
+                "component-arg",
+                "component-param",
+                "mixin",
+                "page-meta",
+              ]),
+              componentUuid: z.string().optional(),
+              componentName: z.string().optional(),
+              elementUuid: z.string().optional(),
+              elementName: z.string().optional(),
+              mixinUuid: z.string().optional(),
+              mixinName: z.string().optional(),
+            }),
+          ),
+        }),
+      )
+      .optional()
+      .describe("Project image and SVG assets with component/element references."),
     importedProjects: z
       .array(importedProjectSchema())
       .describe(

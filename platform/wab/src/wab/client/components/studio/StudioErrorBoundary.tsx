@@ -75,32 +75,42 @@ export function StudioErrorBoundary({
   resetKeys,
   fallback,
   fallbackClassName,
+  fallbackWrapperClassName,
   children,
 }: {
   studioCtx: StudioCtx;
   resetKeys?: unknown[];
   fallback?: "none" | "panel";
   fallbackClassName?: string;
+  fallbackWrapperClassName?: string;
   children: React.ReactNode;
 }) {
   return (
     <ErrorBoundary
       resetKeys={resetKeys}
       onError={(error) => handleError(normalizeError(error))}
-      fallbackRender={({ resetErrorBoundary }) =>
-        fallback === "none" ? (
-          <SelectionAutoReset
-            studioCtx={studioCtx}
-            resetErrorBoundary={resetErrorBoundary}
-          />
-        ) : (
+      fallbackRender={({ resetErrorBoundary }) => {
+        if (fallback === "none") {
+          return (
+            <SelectionAutoReset
+              studioCtx={studioCtx}
+              resetErrorBoundary={resetErrorBoundary}
+            />
+          );
+        }
+        const panel = (
           <StudioPanelFallback
             studioCtx={studioCtx}
             resetErrorBoundary={resetErrorBoundary}
             className={fallbackClassName}
           />
-        )
-      }
+        );
+        return fallbackWrapperClassName ? (
+          <div className={fallbackWrapperClassName}>{panel}</div>
+        ) : (
+          panel
+        );
+      }}
     >
       {children}
     </ErrorBoundary>

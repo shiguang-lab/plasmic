@@ -66,6 +66,14 @@
           ...(toolNames === undefined ? {} : { availableEditorTools }),
           editorContext,
         };
+      } else if (method === "readImageAssetSources") {
+        if (!tools || typeof tools._readImageAssetSources !== "function") {
+          throw new Error("Open a design before reading image assets");
+        }
+        result = {
+          success: true,
+          assets: await tools._readImageAssetSources(input || {}),
+        };
       } else if (method === "renderReady") {
         await document.fonts.ready;
         await new Promise((resolve) =>

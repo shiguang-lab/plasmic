@@ -1,5 +1,4 @@
 body {
-  background-color: #fff;
   padding: 0;
   margin: 0;
   width: 100%;
@@ -29,6 +28,20 @@ body {
   display: flex;
   justify-content: safe center;
   align-items: safe center;
+}
+
+.live-root-container--centered-board > .plasmic_page_wrapper > *,
+.live-root-container--centered-board > div:not(.plasmic_page_wrapper) {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: safe center !important;
+  align-items: safe center !important;
+  min-height: 100vh !important;
+}
+
+.live-root-container--centered-board > .plasmic_page_wrapper > * > *,
+.live-root-container--centered-board > div:not(.plasmic_page_wrapper) > * {
+  flex-shrink: 0 !important;
 }
 
 /*

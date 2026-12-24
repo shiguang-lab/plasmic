@@ -1226,7 +1226,7 @@ it("counts and converts only visible top-level container layers per page with co
   const layers = file.convertPageLayers("0:1");
   expect(layers.map((l) => ({ name: l.name, x: l.x, y: l.y, width: l.width, height: l.height }))).toEqual([
     { name: "还款H5引导页", x: 100, y: 200, width: 390, height: 844 },
-    { name: "1、还款主页结构对比", x: 600, y: 240, width: 960, height: 700 },
+    { name: "1、还款主页结构对比", x: 600, y: 240, width: 960, height: 844 },
     { name: "ButtonVariants", x: 1700, y: 200, width: 240, height: 120 },
   ]);
   expect(Object.keys(layers[0].data.i)).toEqual(["aa"]);
@@ -1237,6 +1237,61 @@ it("counts and converts only visible top-level container layers per page with co
     horizontal: "MIN",
     vertical: "MIN",
   });
+});
+
+it("expands top-level unclipped frames to fit overflowing visible children without expanding clipped frames", () => {
+  const file = new FigFile();
+  file.read(
+    fig([
+      node(1, 0, "CANVAS", { name: "Page 1" }),
+      node(2, 1, "FRAME", {
+        name: "UnclippedBoard",
+        size: { x: 2794, y: 1000 },
+        frameMaskDisabled: true,
+        transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
+      }),
+      node(3, 2, "RECTANGLE", {
+        name: "ExtendedRight",
+        size: { x: 477, y: 1200 },
+        transform: { m00: 1, m01: 0, m02: 2762, m10: 0, m11: 1, m12: 100 },
+      }),
+      node(4, 2, "FRAME", {
+        name: "NestedUnclipped",
+        size: { x: 100, y: 100 },
+        frameMaskDisabled: true,
+        transform: { m00: 1, m01: 0, m02: 10, m10: 0, m11: 1, m12: 10 },
+      }),
+      node(5, 4, "RECTANGLE", {
+        name: "DeepOverflow",
+        size: { x: 200, y: 1500 },
+        transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
+      }),
+      node(6, 2, "RECTANGLE", {
+        name: "HiddenOverflow",
+        visible: false,
+        size: { x: 9999, y: 9999 },
+        transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
+      }),
+      node(7, 1, "FRAME", {
+        name: "ClippedBoard",
+        size: { x: 390, y: 844 },
+        frameMaskDisabled: false,
+        transform: { m00: 1, m01: 0, m02: 4000, m10: 0, m11: 1, m12: 0 },
+      }),
+      node(8, 7, "RECTANGLE", {
+        name: "ClippedOverflow",
+        size: { x: 800, y: 1600 },
+        transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
+      }),
+    ]),
+  );
+  const layers = file.convertPageLayers("0:1");
+  expect(
+    layers.map((l) => ({ name: l.name, width: l.width, height: l.height })),
+  ).toEqual([
+    { name: "UnclippedBoard", width: 3239, height: 1510 },
+    { name: "ClippedBoard", width: 390, height: 844 },
+  ]);
 });
 
 it("scales nested component instances by uniformScaleFactor without double-scaling derivedSymbolData", () => {

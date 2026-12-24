@@ -495,7 +495,7 @@ class DesktopController {
       return Promise.resolve({ operationId: input.operationId, cancellationRequested: true });
     }
     const id = randomUUID();
-    if (caller?.id && ["get_screenshot", "snapshot_layout", "export_design", "export_pages"].includes(method)) {
+    if (caller?.id && ["get_screenshot", "snapshot_layout", "export_design", "export_pages", "export_assets"].includes(method)) {
       const controller = new AbortController();
       this.cancellableReads.set(id, { callerId: caller.id, controller });
       signal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
@@ -1259,29 +1259,38 @@ class DesktopController {
       return this.uploadImage(bytes, path.parse(input.path).name);
     }
     if (method === "read_image") {
-      const frames = await canvasFrames(win, undefined, undefined, { imagesOnly: true });
-      const images = frames.flatMap(({ layout }) => layout.images);
-      if (!images.some((image) => image.src === input.src)) {
-        throw new Error(
-          "Image source is not present in the current design; call snapshot_layout first",
-        );
+      const hasSrc = typeof input.src === "string" && input.src.length > 0;
+      const hasAssetUuid = typeof input.assetUuid === "string" && input.assetUuid.length > 0;
+      const hasCssVar = typeof input.cssVar === "string" && input.cssVar.length > 0;
+      if (!hasSrc && !hasAssetUuid && !hasCssVar) {
+        throw new Error("Provide src, assetUuid, or cssVar");
       }
-      let data;
-      if (input.src.startsWith("data:")) {
-        const match = input.src.match(
-          /^data:image\/(?:png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/,
-        );
-        if (!match) {
-          throw new Error("Unsupported image data URL");
+      let targetUrl = input.src;
+      if (hasAssetUuid || hasCssVar) {
+        const res = await this.editor("readImageAssetSources", {
+          ...(hasAssetUuid ? { assetUuids: [input.assetUuid] } : {}),
+          ...(hasCssVar ? { cssVars: [input.cssVar] } : {}),
+        });
+        const asset = res?.assets?.[0];
+        if (!asset?.dataUri) {
+          throw new Error("Requested image asset was not found in the active project");
         }
-        data = Buffer.from(match[1], "base64");
+        targetUrl = asset.dataUri;
       } else {
-        const response = await win.webContents.session.fetch(input.src);
-        if (!response.ok) {
-          throw new Error("Image request failed: HTTP " + response.status);
+        const frames = await canvasFrames(win, undefined, undefined, { imagesOnly: true });
+        const images = frames.flatMap(({ layout }) => layout.images);
+        if (!images.some((image) => image.src === input.src)) {
+          throw new Error(
+            "Image source is not present in the current design; call snapshot_layout first or pass assetUuid/cssVar",
+          );
         }
-        data = Buffer.from(await response.arrayBuffer());
       }
+      const { fetchAssetBytes } = require("./export-assets.cjs");
+      const { bytes: data } = await fetchAssetBytes(
+        targetUrl,
+        (url) => win.webContents.session.fetch(url),
+        this.config.studioOrigin,
+      );
       if (data.length > 10 * 1024 * 1024) {
         throw new Error("Image exceeds 10 MiB");
       }
@@ -1290,6 +1299,29 @@ class DesktopController {
         throw new Error("Image format cannot be decoded");
       }
       return encodeImagePreview(image.toPNG());
+    }
+    if (method === "export_assets") {
+      const hasIds =
+        (Array.isArray(input.assetUuids) && input.assetUuids.length > 0) ||
+        (Array.isArray(input.cssVars) && input.cssVars.length > 0);
+      if (!hasIds && !input.componentUuid && !input.all) {
+        throw new Error("Provide assetUuids, cssVars, componentUuid, or all:true");
+      }
+      const res = await this.editor("readImageAssetSources", {
+        assetUuids: input.assetUuids,
+        cssVars: input.cssVars,
+        componentUuid: input.componentUuid,
+        type: input.type,
+        all: input.all,
+      });
+      const { exportAssets } = require("./export-assets.cjs");
+      return exportAssets({
+        assets: res?.assets || [],
+        input,
+        fetchFn: (url) => win.webContents.session.fetch(url),
+        allowedOrigin: this.config.studioOrigin,
+        signal: this.signalContext.getStore(),
+      });
     }
     if (method === "export_pages") {
       const path = require("node:path");

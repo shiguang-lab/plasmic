@@ -23,7 +23,7 @@ import { Bundler } from "@/wab/shared/bundler";
 import * as common from "@/wab/shared/common";
 import { toVarName } from "@/wab/shared/codegen/util";
 import { createSite } from "@/wab/shared/core/sites";
-import { isMixedArena } from "@/wab/shared/Arenas";
+import { FrameViewMode, getArenaFrames, isMixedArena } from "@/wab/shared/Arenas";
 import { isPageComponent } from "@/wab/shared/core/components";
 import { ensureKnownArenaFrame, ensureKnownTplTag, isKnownRawText, isKnownStyleMarker, isKnownTplTag } from "@/wab/shared/model/classes";
 vi.mock("@/wab/client/components/coding/FullCodeEditor.tsx", () => ({
@@ -393,8 +393,19 @@ describe("Figma module", function () {
         (comp) => isPageComponent(comp) && comp.name === "优化后总览",
       )!;
       const rootTag = ensureKnownTplTag(page.tplTree);
-      const screenTag = ensureKnownTplTag(rootTag.children[0]);
-      const footerTag = ensureKnownTplTag(rootTag.children[1]);
+      expect(rootTag.vsettings[0].rs.values).toMatchObject({
+        width: "stretch",
+        height: "stretch",
+        display: "block",
+      });
+      const boardTag = ensureKnownTplTag(rootTag.children[0]);
+      expect(boardTag.vsettings[0].rs.values).toMatchObject({
+        position: "relative",
+        width: "5425px",
+        height: "3099px",
+      });
+      const screenTag = ensureKnownTplTag(boardTag.children[0]);
+      const footerTag = ensureKnownTplTag(boardTag.children[1]);
       expect(screenTag.vsettings[0].rs.values).toMatchObject({
         top: "236px",
         height: "1482px",
@@ -404,6 +415,10 @@ describe("Figma module", function () {
         height: "100px",
       });
       expect(footerTag.vsettings[0].rs.values.bottom).toBeUndefined();
+      const mixedFrame = getArenaFrames(
+        studioCtx.site.arenas.find((a) => a.name === "REQ195")!,
+      )[0];
+      expect(mixedFrame.viewMode).toBe(FrameViewMode.Stretch);
     });
 
     it("converts rich-text styleRuns to StyleMarkers and keeps rotated ABSOLUTE auto-layout children unboxed", () => {

@@ -6027,5 +6027,8 @@
   "Cover upload failed. Please try again.": "封面上傳失敗，請重試。",
   "Replace cover": "替換封面",
   "Upload cover": "上傳封面",
-  "PNG, JPG or WebP · Up to 5 MB · Recommended 4:3": "PNG、JPG 或 WebP · 最大 5 MB · 建議比例 4:3"
+  "PNG, JPG or WebP · Up to 5 MB · Recommended 4:3": "PNG、JPG 或 WebP · 最大 5 MB · 建議比例 4:3",
+  "Follow page": "隨頁面（預設）",
+  "Responsive window": "自適應視窗",
+  "View scale": "縮放"
 }

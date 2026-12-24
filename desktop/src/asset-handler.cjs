@@ -1,5 +1,6 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const { getExportHtml, parseExportHtmlToken } = require("./export-html-store.cjs");
 
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
@@ -83,6 +84,26 @@ function createAssetHandler({
       );
     }
     const canvas = url.origin === canvasOrigin;
+    if (studio || canvas) {
+      const exportToken = parseExportHtmlToken(url.pathname);
+      if (exportToken) {
+        if (!["GET", "HEAD"].includes(request.method)) {
+          return new Response("Method not allowed", { status: 405 });
+        }
+        const html = getExportHtml(exportToken);
+        if (html === undefined) {
+          return new Response("Export snapshot not found", { status: 404 });
+        }
+        return new Response(request.method === "HEAD" ? null : html, {
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Content-Length": String(Buffer.byteLength(html)),
+            "Cache-Control": "no-store",
+            "X-Plasmic-Desktop-Asset": "local",
+          },
+        });
+      }
+    }
     // Preserve the original HTTPS origin, cookies and API request body. WebSockets
     // use Chromium's network stack directly and retain the NAS URL as well.
     if (

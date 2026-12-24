@@ -16,6 +16,7 @@ import {
   InputNumber,
   MenuProps,
   Popover,
+  Segmented,
   Tooltip,
 } from "antd";
 import React, { useState } from "react";
@@ -23,6 +24,9 @@ import { useStore } from "zustand";
 import { BrandLink } from "@/wab/client/components/BrandLink";
 import {
   isViewportDimension,
+  MAX_VIEWPORT_DIMENSION,
+  MIN_VIEWPORT_DIMENSION,
+  PreviewScaleMode,
   PreviewViewportMode,
 } from "@/wab/client/components/live/preview-viewport";
 import { usePreviewCtx, usePreviewSelector } from "@/wab/client/components/live/PreviewCtx";
@@ -40,8 +44,10 @@ import { naturalSort } from "@/wab/shared/sort";
 
 export function PreviewTopBar({
   dimensions,
+  scaleMetrics,
 }: {
   dimensions?: { width: number; height: number };
+  scaleMetrics?: { scale: number; fitScale: number };
 }) {
 
   const { t } = useI18n();
@@ -100,15 +106,26 @@ export function PreviewTopBar({
       spawn(topFrameApi.setDesktopTitleBarDragRegions(regions));
     };
     const resizeObserver = new ResizeObserver(update);
-    [root, ...sections].forEach((element) => resizeObserver.observe(element));
-    update();
+    const observe = () => {
+      resizeObserver.disconnect();
+      [root, ...sections].forEach((element) => resizeObserver.observe(element));
+      update();
+    };
+    const mutationObserver = new MutationObserver(observe);
+    mutationObserver.observe(root, { childList: true, subtree: true });
+    window.addEventListener("resize", update);
+    observe();
     return () => {
       resizeObserver.disconnect();
+      mutationObserver.disconnect();
+      window.removeEventListener("resize", update);
       spawn(topFrameApi.setDesktopTitleBarDragRegions([]));
     };
   }, [hasWindowOverlay, isMacDesktop, topFrameApi]);
   const previewCtx = usePreviewCtx();
   const viewportMode = usePreviewSelector(previewCtx, (state) => state.previewData?.viewport ?? "desktop");
+  const viewportPinned = usePreviewSelector(previewCtx, (state) => state.viewportPinned);
+  const scaleMode = usePreviewSelector(previewCtx, (state) => state.scaleMode);
   const previewWidth = usePreviewSelector(previewCtx, (state) => state.previewData?.width ?? 320);
   const previewHeight = usePreviewSelector(previewCtx, (state) => state.previewData?.height ?? 480);
   const componentUuid = usePreviewSelector(previewCtx, (state) => state.componentUuid);
@@ -220,6 +237,16 @@ export function PreviewTopBar({
     }
   };
 
+  const currentScale = scaleMetrics?.scale ?? 1;
+  const fitScale = scaleMetrics?.fitScale ?? 1;
+  const canToggleScale = viewportMode === "custom" && fitScale < 0.999;
+  const triggerLabel =
+    viewportMode === "desktop"
+      ? t("Responsive")
+      : currentScale < 0.999
+        ? `${previewWidth} × ${previewHeight} · ${Math.round(currentScale * 100)}%`
+        : `${previewWidth} × ${previewHeight}`;
+
   return (
     <div
       ref={topBarRef}
@@ -318,26 +345,52 @@ export function PreviewTopBar({
               <Button
                 type="text"
                 block
-                className={`${styles.sizeOption} ${viewportMode === "desktop" ? styles.selectedSize : ""}`}
+                className={`${styles.sizeOption} ${!viewportPinned ? styles.selectedSize : ""}`}
+                onClick={() => {
+                  spawn(previewCtx.followPageViewport());
+                  setSizeMenuOpen(false);
+                }}
+              >
+                <span className={styles.check} aria-hidden="true">
+                  {!viewportPinned && <CheckOutlined />}
+                </span>
+                <span className={styles.sizeOptionLabel}>
+                  <span>{t("Follow page")}</span>
+                </span>
+              </Button>
+              <Button
+                type="text"
+                block
+                className={`${styles.sizeOption} ${viewportPinned && viewportMode === "desktop" ? styles.selectedSize : ""}`}
                 onClick={() => {
                   handleViewportChange("desktop");
                   setSizeMenuOpen(false);
                 }}
               >
-                <span className={styles.check}>
-                  {viewportMode === "desktop" && <CheckOutlined />}
+                <span className={styles.check} aria-hidden="true">
+                  {viewportPinned && viewportMode === "desktop" && (
+                    <CheckOutlined />
+                  )}
                 </span>
-                {t("Auto (Fit to window)")}
+                <span className={styles.sizeOptionLabel}>
+                  <span>{t("Responsive window")}</span>
+                  {viewportMode === "desktop" && dimensions && (
+                    <span className={styles.sizeOptionMeta}>
+                      {dimensions.width} × {dimensions.height}
+                    </span>
+                  )}
+                </span>
               </Button>
               <div className={styles.divider} />
               {[
-                [1440, 1024],
+                [1440, 900],
                 [1280, 720],
                 [768, 1024],
                 [390, 844],
                 [375, 812],
               ].map(([width, height]) => {
                 const selected =
+                  viewportPinned &&
                   viewportMode === "custom" &&
                   previewWidth === width &&
                   previewHeight === height;
@@ -358,13 +411,35 @@ export function PreviewTopBar({
                       setSizeMenuOpen(false);
                     }}
                   >
-                    <span className={styles.check}>
+                    <span className={styles.check} aria-hidden="true">
                       {selected && <CheckOutlined />}
                     </span>
                     {width} × {height}
                   </Button>
                 );
               })}
+              {canToggleScale && (
+                <>
+                  <div className={styles.divider} />
+                  <div className={styles.scaleRow}>
+                    <span className={styles.customLabel}>{t("View scale")}</span>
+                    <Segmented<PreviewScaleMode>
+                      size="small"
+                      value={scaleMode}
+                      options={[
+                        {
+                          value: "fit",
+                          label: `${t("Fit to window")} (${Math.round(fitScale * 100)}%)`,
+                        },
+                        { value: "actual", label: "100%" },
+                      ]}
+                      onChange={(value) => {
+                        previewCtx.setScaleMode(value);
+                      }}
+                    />
+                  </div>
+                </>
+              )}
               <div className={styles.divider} />
               <div className={styles.customLabel}>{t("Custom")}</div>
               <form
@@ -380,8 +455,8 @@ export function PreviewTopBar({
                     aria-label={t("Preview width")}
                     value={customWidth}
                     onChange={(v) => setCustomWidth(v ?? 0)}
-                    min={240}
-                    max={7680}
+                    min={MIN_VIEWPORT_DIMENSION}
+                    max={MAX_VIEWPORT_DIMENSION}
                     step={1}
                   />
                 </label>
@@ -391,8 +466,8 @@ export function PreviewTopBar({
                     aria-label={t("Preview height")}
                     value={customHeight}
                     onChange={(v) => setCustomHeight(v ?? 0)}
-                    min={240}
-                    max={7680}
+                    min={MIN_VIEWPORT_DIMENSION}
+                    max={MAX_VIEWPORT_DIMENSION}
                     step={1}
                   />
                 </label>
@@ -412,9 +487,7 @@ export function PreviewTopBar({
             aria-label={t("Preview viewport")}
             aria-expanded={sizeMenuOpen}
           >
-            {viewportMode === "desktop"
-              ? t("Auto")
-              : `${previewWidth} × ${previewHeight}`}
+            {triggerLabel}
             <DownOutlined />
           </Button>
         </Popover>

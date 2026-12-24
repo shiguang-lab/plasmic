@@ -2457,6 +2457,7 @@ export function ViewEditor_(props: ViewEditorProps) {
               <StudioErrorBoundary
                 studioCtx={studioCtx}
                 resetKeys={[arenaInputs.current?.uid, viewCtx && !viewCtx.isDisposed ? viewCtx.arenaFrame().uid : undefined]}
+                fallbackWrapperClassName="canvas-editor__right-pane-viewport"
                 fallbackClassName="canvas-editor__right-pane flex flex-col items-center justify-center p-md gap-sm"
               >
                 <RightPane studioCtx={studioCtx} canvasLoading={canvasLoading} />

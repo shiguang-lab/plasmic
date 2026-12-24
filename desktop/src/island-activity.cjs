@@ -31,7 +31,7 @@ function operationKind(method, input = {}) {
     : ["snapshot", "screenshot"].includes(input.action) ? "read" : "preview";
   if (method === "execute") return passive.has(input.name) ? null
     : reads.has(input.name) ? "read" : view.has(input.name) ? "view" : input.name === "save" ? "save" : "write";
-  if (["snapshot_layout", "get_screenshot", "export_design", "export_pages", "read_image"].includes(method)) return "read";
+  if (["snapshot_layout", "get_screenshot", "export_design", "export_pages", "export_assets", "read_image"].includes(method)) return "read";
   if (["make_vector", "vectorize_image"].includes(method)) return input.componentUuid ? "write" : "resource";
   if (["execute_batch", "import_image", "import_svg", "import_reference"].includes(method)) return "write";
   return quiet.has(method) ? null : "resource";

@@ -3,6 +3,12 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { abortable } = require("./abortable.cjs");
 const { expandFullContent } = require("./canvas-full-content.cjs");
+const {
+  isExportHtmlProtocolEnabled,
+  registerExportHtml,
+  deleteExportHtml,
+  exportHtmlPath,
+} = require("./export-html-store.cjs");
 
 // Read rendered DOM, never Studio's private model or user-supplied JavaScript.
 async function inspectCanvas({ frameUuid, summaryOnly, imagesOnly } = {}) {
@@ -33,6 +39,103 @@ async function inspectCanvas({ frameUuid, summaryOnly, imagesOnly } = {}) {
     return rect.width > 0 && rect.height > 0;
   };
   const isContent = (el) => !["SCRIPT", "STYLE", "LINK"].includes(el.tagName);
+  const extractCssUrls = (value) => {
+    if (!value || value === "none") return [];
+    const urls = [];
+    const re = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]+))\s*\)/gi;
+    let match;
+    while ((match = re.exec(value)) !== null) {
+      const raw = (match[1] ?? match[2] ?? match[3] ?? "").trim();
+      if (!raw || /^(?:javascript|vbscript):/i.test(raw)) continue;
+      urls.push(raw);
+    }
+    return urls;
+  };
+  const buildAssetVarMap = () => {
+    const varToUrl = new Map();
+    const urlToVar = new Map();
+    const resolveCssUrl = (raw) => {
+      if (raw.startsWith("data:") || raw.startsWith("blob:")) return raw;
+      try { return new URL(raw, location.href).href; } catch { return raw; }
+    };
+    for (const sheet of document.styleSheets) {
+      let rules;
+      try { rules = sheet.cssRules; } catch { continue; }
+      for (const rule of rules) {
+        const style = rule.style;
+        if (!style) continue;
+        for (let i = 0; i < style.length; i++) {
+          const prop = style[i];
+          if (!prop.startsWith("--image-")) continue;
+          const urls = extractCssUrls(style.getPropertyValue(prop));
+          if (urls.length) {
+            const resolved = resolveCssUrl(urls[0]);
+            varToUrl.set(prop, resolved);
+            urlToVar.set(resolved, prop);
+          }
+        }
+      }
+    }
+    return { varToUrl, urlToVar, resolveCssUrl };
+  };
+  const collectImages = (container) => {
+    const items = [];
+    const { urlToVar, resolveCssUrl } = buildAssetVarMap();
+    const seen = new Set();
+    const push = (entry) => {
+      const key = `${entry.elementUuid || ""}|${entry.sourceKind}|${entry.src}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      items.push(entry);
+    };
+    for (const el of container.querySelectorAll("img")) {
+      if (!isVisible(el)) continue;
+      const src = el.currentSrc || el.src;
+      const cssVar = urlToVar.get(resolveCssUrl(src));
+      const elementUuid = el.getAttribute("data-plasmic-valkey")?.split(".").at(-1) || null;
+      push({
+        elementUuid,
+        sourceKind: "img",
+        src,
+        alt: el.alt,
+        loaded: el.complete && el.naturalWidth > 0,
+        width: el.naturalWidth,
+        height: el.naturalHeight,
+        ...(cssVar ? { cssVar, assetUuid: cssVar.slice("--image-".length) } : {}),
+      });
+    }
+    const candidates = container.querySelectorAll("*");
+    for (const el of candidates) {
+      if (el.tagName === "IMG" || !isContent(el) || !isVisible(el)) continue;
+      const computed = getComputedStyle(el);
+      const elementUuid = el.getAttribute("data-plasmic-valkey")?.split(".").at(-1) || null;
+      const inlineBg = el.style?.backgroundImage || "";
+      const inlineMask = el.style?.webkitMaskImage || el.style?.maskImage || "";
+      for (const [sourceKind, value, inlineValue] of [
+        ["background", computed.backgroundImage, inlineBg],
+        ["mask", computed.webkitMaskImage || computed.maskImage, inlineMask],
+      ]) {
+        const urls = extractCssUrls(value);
+        if (!urls.length) continue;
+        const inlineVarMatch = inlineValue.match(/var\((--image-[A-Za-z0-9_-]+)\)/);
+        for (const rawUrl of urls) {
+          const src = resolveCssUrl(rawUrl);
+          const cssVar = urlToVar.get(src) || (inlineVarMatch ? inlineVarMatch[1] : undefined);
+          push({
+            elementUuid,
+            sourceKind,
+            src,
+            alt: "",
+            loaded: src.startsWith("data:") ? true : null,
+            width: null,
+            height: null,
+            ...(cssVar ? { cssVar, assetUuid: cssVar.slice("--image-".length) } : {}),
+          });
+        }
+      }
+    }
+    return items;
+  };
   const frameInfo = {
     frameUuid: document.documentElement.getAttribute("data-plasmic-frame-uuid"),
     width: innerWidth,
@@ -45,9 +148,7 @@ async function inspectCanvas({ frameUuid, summaryOnly, imagesOnly } = {}) {
     (new URLSearchParams(location.hash.slice(1)).get("live") === "true" && hasVisibleContent());
   if (summaryOnly || imagesOnly) {
     const ready = isReady(() => [...root.querySelectorAll("*")].some(el => isContent(el) && isVisible(el)));
-    const images = imagesOnly ? [...root.querySelectorAll("img")]
-      .filter(isVisible)
-      .map(el => ({ src: el.currentSrc || el.src })) : [];
+    const images = imagesOnly ? collectImages(root) : [];
     return { ...frameInfo, ready, elements: [], images };
   }
   const elements = [...root.querySelectorAll("*")].filter(isContent);
@@ -173,14 +274,7 @@ async function inspectCanvas({ frameUuid, summaryOnly, imagesOnly } = {}) {
         ...(cellContent ? { cellContent } : {}),
       };
     }),
-    images: [...root.querySelectorAll("img")].filter(isVisible).map((el) => ({
-      elementUuid: el.getAttribute("data-plasmic-valkey")?.split(".").at(-1) || null,
-      src: el.currentSrc || el.src,
-      alt: el.alt,
-      loaded: el.complete && el.naturalWidth > 0,
-      width: el.naturalWidth,
-      height: el.naturalHeight,
-    })),
+    images: collectImages(root),
   };
 }
 function snapshotDocument(input) {
@@ -329,6 +423,37 @@ async function readyDocument() {
           }),
     ),
   );
+  const cssImageUrls = new Set();
+  const cssUrlRe = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]+))\s*\)/gi;
+  for (const el of root.querySelectorAll("*")) {
+    const computed = getComputedStyle(el);
+    for (const value of [computed.backgroundImage, computed.webkitMaskImage, computed.maskImage]) {
+      if (!value || value === "none") continue;
+      let match;
+      cssUrlRe.lastIndex = 0;
+      while ((match = cssUrlRe.exec(value)) !== null) {
+        const raw = (match[1] ?? match[2] ?? match[3] ?? "").trim();
+        if (raw && !raw.startsWith("data:") && !/^(?:javascript|vbscript):/i.test(raw)) {
+          cssImageUrls.add(raw);
+        }
+      }
+    }
+  }
+  if (cssImageUrls.size) {
+    await Promise.all(
+      [...cssImageUrls].map(
+        (url) =>
+          new Promise((resolve) => {
+            const loader = new Image();
+            const done = () => resolve();
+            loader.addEventListener("load", done, { once: true });
+            loader.addEventListener("error", done, { once: true });
+            loader.src = url;
+            setTimeout(done, 10000);
+          }),
+      ),
+    );
+  }
   await Promise.race([
     new Promise((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(resolve)),
@@ -454,10 +579,14 @@ async function renderCanvas(win, input = {}, signal) {
   if (input.format === "html" && !input.elementUuid && !input.fullContent) {
     return { html, width, height, frameUuid: selected.layout.frameUuid, sourceViewport, resized };
   }
+  const scale = input.scale ?? 1;
+  const scales = Array.isArray(input.scales) && input.scales.length ? input.scales : [scale];
+  const transparent = Boolean(input.transparent && (input.format === "png" || input.format === "webp"));
   const preview = new BrowserWindow({
     show: false,
     width,
     height,
+    enableLargerThanScreen: true,
     useContentSize: true,
     webPreferences: {
       devTools: !app.isPackaged,
@@ -471,9 +600,30 @@ async function renderCanvas(win, input = {}, signal) {
   });
   preview.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   preview.webContents.on("will-navigate", (event) => event.preventDefault());
+  let exportToken;
   try {
+    let targetUrl;
+    if (isExportHtmlProtocolEnabled()) {
+      let origin;
+      try {
+        origin = new URL(selected.frame.url).origin;
+      } catch {
+        origin = undefined;
+      }
+      if (!origin || !/^https:$/i.test(new URL(origin).protocol)) {
+        try {
+          origin = new URL(win.webContents.getURL()).origin;
+        } catch {
+          origin = undefined;
+        }
+      }
+      if (origin && /^https:$/i.test(new URL(origin).protocol)) {
+        exportToken = registerExportHtml(html);
+        targetUrl = `${origin}${exportHtmlPath(exportToken)}`;
+      }
+    }
     await preview.loadURL(
-      "data:text/html;charset=utf-8," + encodeURIComponent(html),
+      targetUrl || "data:text/html;charset=utf-8," + encodeURIComponent(html),
     );
     await preview.webContents.executeJavaScript(js(readyDocument));
     const fullContent = input.fullContent
@@ -500,49 +650,64 @@ async function renderCanvas(win, input = {}, signal) {
           "Element extends beyond the captured artboard; increase width/height",
         );
     }
+    const clip = rect ?? { x: 0, y: 0, width: captureWidth, height: captureHeight };
+    const maxPixels = fullContent ? 20_000_000 : 40_000_000;
+    const captures = [];
     let image;
-    if (fullContent) {
-      const clip = rect ?? { x: 0, y: 0, width: captureWidth, height: captureHeight };
-      if (clip.width > 16383 || clip.height > 16383 || clip.width * clip.height > 20000000) {
-        throw new Error("Full-content screenshot exceeds 16383 pixels per side or 20 megapixels; select a smaller elementUuid region");
+    let webp;
+    if (raster) {
+      for (const s of scales) {
+        const outW = Math.ceil(clip.width * s);
+        const outH = Math.ceil(clip.height * s);
+        if (outW > 16383 || outH > 16383 || outW * outH > maxPixels) {
+          throw new Error(
+            `Capture at ${s}x (${outW}×${outH}) exceeds 16383 pixels per side or ${maxPixels / 1_000_000} megapixels; use a lower scale or smaller elementUuid region`,
+          );
+        }
       }
-      if (raster) {
+      if (preview.webContents.debugger) {
         const debuggerClient = preview.webContents.debugger;
         debuggerClient.attach("1.3");
         try {
-          const captured = await debuggerClient.sendCommand("Page.captureScreenshot", {
-            format: "png",
-            captureBeyondViewport: true,
-            clip: { ...clip, scale: 1 },
-          });
-          image = nativeImage.createFromBuffer(Buffer.from(captured.data, "base64"));
+          if (transparent) {
+            await debuggerClient.sendCommand("Emulation.setDefaultBackgroundColorOverride", {
+              color: { r: 0, g: 0, b: 0, a: 0 },
+            });
+          }
+          for (const s of scales) {
+            const captured = await debuggerClient.sendCommand("Page.captureScreenshot", {
+              format: "png",
+              captureBeyondViewport: true,
+              fromSurface: true,
+              clip: { ...clip, scale: s },
+            });
+            const pngBuffer = Buffer.from(captured.data, "base64");
+            const outW = Math.round(clip.width * s);
+            const outH = Math.round(clip.height * s);
+            captures.push({ scale: s, pngBuffer, width: outW, height: outH });
+          }
         } finally {
+          if (transparent) {
+            await debuggerClient.sendCommand("Emulation.setDefaultBackgroundColorOverride", {}).catch(() => {});
+          }
           debuggerClient.detach();
         }
+        image = nativeImage.createFromBuffer(captures[0].pngBuffer);
+      } else if (fullContent) {
+        throw new Error("CDP screenshot API is unavailable for full-content capture");
+      } else {
+        // Fallback for mock/legacy BrowserWindow instances without debugger.
+        const bitmap = await paintWindow(preview, width, height);
+        image = rect ? bitmap.crop(rect) : bitmap;
+        const pngBuffer = image.toPNG();
+        captures.push({ scale: 1, pngBuffer, width: clip.width, height: clip.height });
       }
-    } else if (raster) {
-      // Offscreen windows expose their rendered bitmap through paint events.
-      // capturePage can fail with UnknownVizError on hidden offscreen surfaces.
-      const bitmap = await paintWindow(preview, width, height);
-      image = rect ? bitmap.crop(rect) : bitmap;
     }
-    let webp;
-    if (input.format === "webp") {
-      const dataUrl = image.toDataURL();
-      const encoded = await preview.webContents
-        .executeJavaScript(`(async () => {
-        const image = new Image();
-        image.src = ${JSON.stringify(dataUrl)};
-        await image.decode();
-        const canvas = document.createElement("canvas");
-        canvas.width = image.naturalWidth;
-        canvas.height = image.naturalHeight;
-        canvas.getContext("2d").drawImage(image, 0, 0);
-        return canvas.toDataURL("image/webp", ${(input.quality || 90) / 100});
-      })()`);
-      if (!encoded.startsWith("data:image/webp;base64,"))
-        throw new Error("WebP encoding is unavailable");
-      webp = Buffer.from(encoded.split(",")[1], "base64");
+    if (input.format === "webp" && captures.length) {
+      const sharp = require("sharp");
+      webp = await sharp(captures[0].pngBuffer)
+        .webp({ quality: input.quality || 90, alphaQuality: 100 })
+        .toBuffer();
     }
     if (input.format === "pdf") {
       // Print one bounded artboard, including when authored content is taller.
@@ -561,10 +726,12 @@ async function renderCanvas(win, input = {}, signal) {
     }
     return {
       image,
+      captures,
       html,
       webp,
-      width: rect?.width || captureWidth,
-      height: rect?.height || captureHeight,
+      width: clip.width,
+      height: clip.height,
+      transparent,
       ...(fullContent ? { fullContent } : {}),
       frameUuid: selected.layout.frameUuid,
       sourceViewport,
@@ -580,15 +747,91 @@ async function renderCanvas(win, input = {}, signal) {
           : undefined,
     };
   } finally {
+    if (exportToken) deleteExportHtml(exportToken);
     preview.destroy();
   }
+}
+function scaleOutputPath(outputPath, scale, multiScale) {
+  if (!multiScale || scale === 1) return outputPath;
+  const parsed = path.parse(outputPath);
+  const label = Number.isInteger(scale) ? String(scale) : String(scale).replace(/\.?0+$/, "");
+  return path.join(parsed.dir, `${parsed.name}@${label}x${parsed.ext}`);
+}
+async function encodeExportBuffer(pngBuffer, format, quality = 90, transparent = false) {
+  if (format === "png") {
+    try {
+      const sharp = require("sharp");
+      return await sharp(pngBuffer).png().toBuffer();
+    } catch {
+      return pngBuffer;
+    }
+  }
+  const sharp = require("sharp");
+  let pipeline = sharp(pngBuffer);
+  if (format === "jpeg") {
+    pipeline = pipeline.flatten({ background: { r: 255, g: 255, b: 255 } }).jpeg({ quality });
+  } else if (format === "webp") {
+    pipeline = pipeline.webp({ quality, alphaQuality: transparent ? 100 : 90 });
+  }
+  return pipeline.toBuffer();
 }
 async function exportCanvas(win, input, signal) {
   if (!path.isAbsolute(input.outputPath))
     throw new Error("outputPath must be absolute");
   if (path.extname(input.outputPath).toLowerCase() !== "." + input.format)
     throw new Error("File extension must match export format");
+  if (input.scale !== undefined && input.scales !== undefined)
+    throw new Error("Specify either scale or scales, not both");
+  const isMultiScale = Array.isArray(input.scales) && input.scales.length > 0;
+  if (isMultiScale && ["html", "pdf"].includes(input.format))
+    throw new Error("scales is only supported for raster formats (png, jpeg, webp)");
+  if (input.transparent && !["png", "webp"].includes(input.format))
+    throw new Error("transparent is only supported for png and webp formats");
   const result = await renderCanvas(win, input, signal);
+  if (isMultiScale || (result.captures?.length && ["png", "jpeg", "webp"].includes(input.format))) {
+    const exports = [];
+    for (const capture of result.captures) {
+      const targetPath = scaleOutputPath(input.outputPath, capture.scale, isMultiScale);
+      const data =
+        input.format === "png" && !input.transparent && capture.pngBuffer
+          ? capture.pngBuffer
+          : await encodeExportBuffer(
+              capture.pngBuffer,
+              input.format,
+              input.quality || 90,
+              result.transparent,
+            );
+      signal?.throwIfAborted();
+      await fs.writeFile(targetPath, data, { flag: "wx" });
+      exports.push({
+        path: targetPath,
+        format: input.format,
+        scale: capture.scale,
+        width: capture.width,
+        height: capture.height,
+        bytes: Buffer.byteLength(data),
+        transparent: result.transparent,
+      });
+    }
+    if (isMultiScale) {
+      return {
+        exports,
+        format: input.format,
+        interactive: false,
+        rendering: "static",
+        sourceViewport: result.sourceViewport,
+        resized: result.resized,
+      };
+    }
+    const single = exports[0];
+    return {
+      ...single,
+      interactive: false,
+      rendering: "static",
+      sourceViewport: result.sourceViewport,
+      resized: result.resized,
+    };
+  }
   const data =
     input.format === "html"
       ? result.html
@@ -604,9 +847,11 @@ async function exportCanvas(win, input, signal) {
   return {
     path: input.outputPath,
     format: input.format,
+    scale: 1,
     width: result.width,
     height: result.height,
     bytes: Buffer.byteLength(data),
+    transparent: false,
     interactive: false,
     rendering: "static",
     sourceViewport: result.sourceViewport,

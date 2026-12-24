@@ -440,14 +440,18 @@ export async function insertFigmaPages(
               frameHeight = Math.round(heightParsed.num);
             }
           }
-          if (frameWidth === undefined && item.width && item.width > 0) {
-            frameWidth = Math.round(item.width);
+          if (item.width && item.width > 0) {
+            frameWidth =
+              frameWidth === undefined
+                ? Math.round(item.width)
+                : Math.max(frameWidth, Math.round(item.width));
           }
-          if (frameHeight === undefined && item.height && item.height > 0) {
-            frameHeight = Math.round(item.height);
+          if (item.height && item.height > 0) {
+            frameHeight =
+              frameHeight === undefined
+                ? Math.round(item.height)
+                : Math.max(frameHeight, Math.round(item.height));
           }
-          setPageSizeType(page, "stretch");
-
           const derived = deriveInitFrameSettings(
             studioCtx.site,
             targetArena,
@@ -455,6 +459,43 @@ export async function insertFigmaPages(
           );
           const width = frameWidth ?? derived.width ?? 1440;
           const height = frameHeight ?? derived.height ?? 900;
+          // Plasmic requires Page roots to stay `stretch` with Stretch frame
+          // viewMode (see fixupFrameViewModeByRootSize). For static Figma
+          // boards whose direct children are all `position: absolute`, wrap
+          // the board in an outer `stretch` root so the board keeps its fixed
+          // pixel box, background, border radius, and overflow intact at every
+          // viewport size without triggering Centered frame padding.
+          const variantableChildren = isTplTag(page.tplTree)
+            ? page.tplTree.children.filter(isTplVariantable)
+            : [];
+          const hasOnlyAbsoluteChildren =
+            variantableChildren.length > 0 &&
+            variantableChildren.every(
+              (child) =>
+                RSH(vtm.ensureBaseVariantSetting(child).rs, child).get(
+                  "position",
+                ) === "absolute",
+            );
+          if (hasOnlyAbsoluteChildren && isTplVariantable(page.tplTree)) {
+            const boardNode = page.tplTree;
+            const boardRsh = RSH(
+              vtm.ensureBaseVariantSetting(boardNode).rs,
+              boardNode,
+            );
+            boardRsh.set("position", "relative");
+            boardRsh.clear("top");
+            boardRsh.clear("left");
+            boardRsh.set("width", `${width}px`);
+            boardRsh.set("height", `${height}px`);
+            const wrapper = mkTplTagX("div", { name: safeName }, [boardNode]);
+            RSH(vtm.ensureBaseVariantSetting(wrapper).rs, wrapper).set(
+              "display",
+              "block",
+            );
+            page.tplTree = wrapper;
+            trackComponentRoot(page);
+          }
+          setPageSizeType(page, "stretch");
           if (!hasSitePages) {
             hasSitePages = true;
             if (pageArena) {

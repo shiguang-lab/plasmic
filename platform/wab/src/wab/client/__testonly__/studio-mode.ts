@@ -7,6 +7,7 @@ export function createStudioModeFixture(isLive = false) {
   Object.defineProperty(preview, "store", { value: createStore<PreviewState>(() => ({
     previewData: undefined, isLive, navigationEntries: [], navigationIndex: -1,
     navigating: false, refreshKey: 0, targets: [], hasVariants: false,
+    viewportPinned: false, scaleMode: "fit",
   })) });
   return { previewOwnerStore: createStore<PreviewCtx | undefined>(() => preview) };
 }

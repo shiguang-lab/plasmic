@@ -56,6 +56,9 @@ import {
   makeGlobalVariantGroupContextProviderName,
 } from "@/wab/shared/codegen/variants";
 import { ensure } from "@/wab/shared/common";
+import { RSH } from "@/wab/shared/RuleSetHelpers";
+import { tryGetBaseVariantSetting } from "@/wab/shared/Variants";
+import { parseCssNumericNew } from "@/wab/shared/css";
 import {
   CodeComponent,
   getCodeComponentHelperImportName,
@@ -74,7 +77,7 @@ import {
   allImageAssets,
 } from "@/wab/shared/core/sites";
 import { CssVarResolver } from "@/wab/shared/core/styles";
-import { getOwnerSite } from "@/wab/shared/core/tpls";
+import { getOwnerSite, isTplTag, isTplVariantable } from "@/wab/shared/core/tpls";
 import { DEVFLAGS } from "@/wab/shared/devflags";
 import { LocalizationConfig } from "@/wab/shared/localization";
 import {
@@ -627,6 +630,7 @@ function createPreviewRender(
       root: `./${rootOutput.skeletonModuleFileName}`,
       componentUuid: component.uuid,
       isPage: rootOutput.isPage,
+      ...(isFixedBoardPage(component) ? { centerBoard: true } : {}),
       // The referenced dependencies' project CSS, including ones with no
       // rendered component (e.g. one contributing just a token or animation).
       depCss: depProjectConfigs.map((dep) => `./${dep.cssFileName}`),
@@ -650,6 +654,33 @@ function createPreviewRender(
       appUser: route.appUser,
     },
   };
+}
+
+function isFixedBoardPage(component: Component): boolean {
+  if (!isPageComponent(component) || !isTplTag(component.tplTree)) {
+    return false;
+  }
+  const directChildren = component.tplTree.children.filter(isTplVariantable);
+  if (directChildren.length !== 1) {
+    return false;
+  }
+  const board = directChildren[0];
+  if (!isTplTag(board)) {
+    return false;
+  }
+  const boardVs = tryGetBaseVariantSetting(board);
+  if (!boardVs) {
+    return false;
+  }
+  const boardRsh = RSH(boardVs.rs, board);
+  const width = parseCssNumericNew(boardRsh.get("width"));
+  const height = parseCssNumericNew(boardRsh.get("height"));
+  return (
+    width?.units === "px" &&
+    width.num > 0 &&
+    height?.units === "px" &&
+    height.num > 0
+  );
 }
 
 function getComponentProjectConfig(

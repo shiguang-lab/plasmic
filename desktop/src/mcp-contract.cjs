@@ -541,11 +541,40 @@ tools.push(
   {
     name: "read_image",
     description:
-      "Read a raster image already used in the active design and return a lossy WebP preview (quality 85, maximum long edge 2048, no upscaling); sourceImageSize reports original pixel dimensions. Obtain exact src values from snapshot_layout with view images. Supports authenticated NAS uploads; arbitrary URLs are rejected.",
-    inputSchema: {
-      ...object({ src: { type: "string", minLength: 1 } }),
-      required: ["src"],
-    },
+      "Read a raster image already used in the active design and return a lossy WebP preview (quality 85, maximum long edge 2048, no upscaling); sourceImageSize reports original pixel dimensions. Accepts src (from snapshot_layout view images, including <img>, background-image, and mask-image), assetUuid, or cssVar (--image-...). Use export_assets to save lossless original files to disk. Supports authenticated NAS uploads; arbitrary URLs are rejected.",
+    inputSchema: object({
+      src: { type: "string", minLength: 1 },
+      assetUuid: { type: "string", minLength: 1 },
+      cssVar: { type: "string", minLength: 1 },
+    }),
+  },
+  {
+    name: "export_assets",
+    description:
+      "Export original image or SVG assets from the active project directly to disk. Preserves exact original bytes, transparency, animation, and SVG XML when format is 'original' (default). Optional transcoding (png/jpeg/webp), maxEdge downscaling, and SVG-to-raster scale factors (1x-4x) are supported via sharp; raster assets are never upscaled unless allowUpscale is true. Select assets by assetUuids, cssVars (--image-...), componentUuid (all assets referenced by that page/component), or all:true. Discover asset IDs and references with execute read {collection:'imageAssets'}. Does not overwrite existing files unless overwrite is true.",
+    inputSchema: object({
+      assetUuids: { type: "array", items: { type: "string", minLength: 1 }, minItems: 1 },
+      cssVars: { type: "array", items: { type: "string", minLength: 1 }, minItems: 1 },
+      componentUuid: { type: "string", minLength: 1 },
+      type: { type: "string", enum: ["picture", "icon"] },
+      all: { type: "boolean" },
+      outputDir: { type: "string", minLength: 1 },
+      outputPath: { type: "string", minLength: 1 },
+      format: { type: "string", enum: ["original", "png", "jpeg", "webp", "svg"] },
+      scale: { type: "number", minimum: 0.5, maximum: 4 },
+      scales: {
+        type: "array",
+        minItems: 1,
+        maxItems: 4,
+        uniqueItems: true,
+        items: { type: "number", minimum: 0.5, maximum: 4 },
+      },
+      maxEdge: { type: "integer", minimum: 1, maximum: 16383 },
+      allowUpscale: { type: "boolean" },
+      quality: { type: "integer", minimum: 1, maximum: 100 },
+      naming: { type: "string", enum: ["semantic", "uuid", "hash"] },
+      overwrite: { type: "boolean" },
+    }),
   },
   {
     name: "snapshot_layout",
@@ -557,7 +586,7 @@ tools.push(
       liveCanvas: { type: "boolean", description: "Wait for the exact frameUuid in the live editor canvas. Omit componentUuid. Available in editing and interactive canvas modes." },
       elementUuid: { type: "string", minLength: 1 },
       view: { type: "string", enum: ["summary", "elements", "images", "problems", "full"] },
-      fields: { type: "array", minItems: 1, uniqueItems: true, items: { type: "string", enum: ["index", "elementUuid", "tag", "text", "classes", "x", "y", "width", "height", "horizontalOverflow", "src", "alt", "loaded", "type", "bounds", "viewportWidth", "cellContent"] } },
+      fields: { type: "array", minItems: 1, uniqueItems: true, items: { type: "string", enum: ["index", "elementUuid", "tag", "text", "classes", "x", "y", "width", "height", "horizontalOverflow", "src", "alt", "loaded", "sourceKind", "cssVar", "assetUuid", "type", "bounds", "viewportWidth", "cellContent"] } },
       offset: { type: "integer", minimum: 0 },
       limit: { type: "integer", minimum: 1, maximum: 100 },
     }),
@@ -565,12 +594,13 @@ tools.push(
   {
     name: "export_design",
     description:
-      "Export a clean static artboard as PNG, JPEG, WebP, PDF or HTML to an absolute local outputPath. Does not overwrite files. HTML is a rendered snapshot, not editable React code or live interactions. Save the editable project with execute save.",
+      "Export a clean static artboard or element slice as PNG, JPEG, WebP, PDF or HTML to an absolute local outputPath. Does not overwrite files. Supports scale (0.5-4), multi-scale batch exports via scales (e.g. [1,2,3] writing name.ext, name@2x.ext, name@3x.ext), and transparent backgrounds for PNG/WebP. HTML is a rendered snapshot, not editable React code or live interactions. Save the editable project with execute save.",
     inputSchema: {
       ...object({
         componentUuid: { type: "string", minLength: 1 },
         frameUuid: { type: "string", minLength: 1 },
         artboardElementUuid: { type: "string", minLength: 1 },
+        elementUuid: { type: "string", minLength: 1 },
         format: {
           type: "string",
           enum: ["png", "jpeg", "webp", "pdf", "html"],
@@ -578,6 +608,15 @@ tools.push(
         outputPath: { type: "string", minLength: 1 },
         width: { type: "integer", minimum: 320, maximum: 4096 },
         height: { type: "integer", minimum: 1, maximum: 16384 },
+        scale: { type: "number", minimum: 0.5, maximum: 4 },
+        scales: {
+          type: "array",
+          minItems: 1,
+          maxItems: 4,
+          uniqueItems: true,
+          items: { type: "number", minimum: 0.5, maximum: 4 },
+        },
+        transparent: { type: "boolean" },
         quality: { type: "integer", minimum: 1, maximum: 100 },
       }),
       required: ["format", "outputPath"],

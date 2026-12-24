@@ -129,6 +129,7 @@ export class InspectorSelection {
     this.componentPart = viewCtx.focusedComponentPart;
   }
 
+  get isDisposed() { return this.disposed; }
   pause() { this.paused = true; }
   resume() { this.paused = false; this.syncCanvas(); }
 

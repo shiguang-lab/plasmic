@@ -372,3 +372,42 @@ it.each(["live-first", "docs-first"] as const)("keeps named-node APIs in Docs an
   expect(buildDocs().modules).toEqual(docs.modules);
   expect(live.modules.filter((mod) => mod.lang === "css")).toEqual(docs.modules.filter((mod) => mod.lang === "css"));
 });
+
+it("marks single fixed-px page boards for preview centering regardless of child layout or origin", () => {
+  const ctx = loadFixture("counters-test");
+  const existingPage = ensure(
+    ctx.site.components.find((c) => !!c.pageMeta),
+    "fixture page",
+  );
+  const existingRoot = existingPage.tplTree as any;
+  const board = ensure(
+    existingRoot.children.find((child: any) => child.vsettings?.length),
+    "fixture board child",
+  );
+  existingRoot.children = [board];
+  const rs = board.vsettings[0].rs;
+  const buildWith = (styles: Record<string, string>) => {
+    for (const key of Object.keys(rs.values)) {
+      delete rs.values[key];
+    }
+    Object.assign(rs.values, styles);
+    return buildPreviewUpdate(ctx, {
+      component: existingPage,
+      pageParams: {},
+      pageQuery: {},
+      variants: {},
+      global: {},
+      globals: {},
+      appUser: null,
+    }).render;
+  };
+  expect(
+    buildWith({ width: "802px", height: "490px", display: "flex" }),
+  ).toMatchObject({ centerBoard: true });
+  expect(
+    buildWith({ width: "stretch", height: "490px", display: "block" }),
+  ).not.toHaveProperty("centerBoard");
+  expect(
+    buildWith({ width: "1200px", height: "wrap", display: "block" }),
+  ).not.toHaveProperty("centerBoard");
+});

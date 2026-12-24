@@ -316,7 +316,13 @@ export class ViewCtx extends WithDbCtx {
   private standaloneInspectorReads?: InspectorSelection;
   getInspectorReadOwner() {
     const selection = this.studioCtx.inspectorSelection;
-    return selection?.viewCtx === this ? selection : (this.standaloneInspectorReads ??= new InspectorSelection(this, 0));
+    if (selection?.viewCtx === this && !selection.isDisposed) {
+      return selection;
+    }
+    if (this.standaloneInspectorReads?.isDisposed) {
+      this.standaloneInspectorReads = undefined;
+    }
+    return (this.standaloneInspectorReads ??= new InspectorSelection(this, 0));
   }
   syncInspectorModel(changes: readonly ModelChange[]) {
     this.standaloneInspectorReads?.syncModel(changes);
@@ -845,6 +851,7 @@ export class ViewCtx extends WithDbCtx {
     this.selection.dispose();
     this.contextDataSetters.clear();
     this.standaloneInspectorReads?.dispose();
+    this.standaloneInspectorReads = undefined;
     this.variants.dispose();
     this.canvasRenderOwner.dispose();
     this.canvasSessionState.dispose();
