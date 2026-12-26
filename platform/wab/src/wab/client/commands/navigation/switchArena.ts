@@ -24,9 +24,7 @@ export const switchArenaCommand: Command<{
     return [{}];
   },
   execute: async (studioCtx, { arena }) => {
-    return await studioCtx.change(() => {
-      studioCtx.switchToArena(arena);
-      return ok();
-    });
+    studioCtx.switchToArena(arena);
+    return ok();
   },
 };

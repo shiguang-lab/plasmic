@@ -4,6 +4,7 @@ import {
   getFrameWidth,
   updateAutoDerivedFrameHeight,
 } from "@/wab/shared/Arenas";
+import { syncPageArenaFrameSize } from "@/wab/shared/page-arenas";
 import { TplMgr } from "@/wab/shared/TplMgr";
 import { Bundler } from "@/wab/shared/bundler";
 import { ComponentType } from "@/wab/shared/core/components";
@@ -118,4 +119,32 @@ it("links business groups and overview to distinct PageArena viewport frames and
   expect(overviewFrame.sourceFrame).toBeNull();
   expect([groupDesktop.width, groupDesktop.height, groupDesktop.heightMode]).toEqual([1600, 900, "hug"]);
   expect([overviewFrame.width, overviewFrame.height, overviewFrame.heightMode]).toEqual([1600, 900, "hug"]);
+});
+
+it("keeps fixed and hug page sizes isolated across pages and lays out overview using real page sizes", () => {
+  const site = createSite();
+  const tplMgr = new TplMgr({ site });
+  const cover = tplMgr.addComponent({ name: "Cover", type: ComponentType.Page });
+  const board = tplMgr.addComponent({ name: "Board", type: ComponentType.Page });
+  const coverArena = site.pageArenas.find((arena) => arena.component === cover)!;
+  const boardArena = site.pageArenas.find((arena) => arena.component === board)!;
+  const coverFrame = coverArena.matrix.rows[0].cols[0].frame;
+  const boardFrame = boardArena.matrix.rows[0].cols[0].frame;
+  coverFrame.width = 802;
+  coverFrame.height = 490;
+  coverFrame.widthMode = null;
+  coverFrame.heightMode = null;
+  boardFrame.width = 11565;
+  boardFrame.height = 6480;
+  boardFrame.widthMode = "hug";
+  boardFrame.heightMode = "hug";
+
+  syncPageArenaFrameSize(site, boardArena, boardFrame);
+  expect([coverFrame.width, coverFrame.height]).toEqual([802, 490]);
+
+  const overview = ensurePageOverviewArena(tplMgr);
+  expect(overview.children.map((frame) => [frame.left, frame.top, getFrameWidth(frame), getFrameHeight(frame)])).toEqual([
+    [0, 0, 802, 490],
+    [1042, 0, 11565, 6480],
+  ]);
 });

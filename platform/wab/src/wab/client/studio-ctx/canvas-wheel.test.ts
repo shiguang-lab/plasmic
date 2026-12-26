@@ -3,6 +3,9 @@ import { TplMgr } from "@/wab/shared/TplMgr";
 import { ComponentType } from "@/wab/shared/core/components";
 import { createSite } from "@/wab/shared/core/sites";
 import { fakeRegistryViewCtx, fakeStudioCtx } from "@/wab/client/__testonly__/fake-init-ctx";
+import { createViewportFixture } from "@/wab/client/__testonly__/viewport";
+import { ensure } from "@/wab/shared/common";
+import { Arena } from "@/wab/shared/model/classes";
 
 function setup() {
   const site = createSite();
@@ -121,5 +124,64 @@ describe("content wheel routing through Studio overlays", () => {
       vc.canvasCtx.getActualTargetUnderCanvasOverlay,
     ).not.toHaveBeenCalled();
     expect(panel.scrollTo).not.toHaveBeenCalled();
+  });
+
+  it("coalesces wheel scroll deltas into a single scrollBy per animation frame and flushes before panning", () => {
+    const { studioCtx, vc } = setup();
+    const viewport = ensure(createViewportFixture().viewportCtx, "Viewport");
+    studioCtx.viewportCtx = viewport;
+    const arena = new Arena({ name: "Wheel", children: [vc.arenaFrame()], metadata: null });
+    studioCtx.site.arenas.push(arena);
+    vi.spyOn(studioCtx, "currentArena", "get").mockReturnValue(arena);
+    const scrollBy = vi.spyOn(viewport, "scrollBy").mockImplementation(() => undefined);
+    vi.spyOn(studioCtx, "showPanningCursor").mockImplementation(() => undefined);
+    vi.spyOn(studioCtx, "hidePanningCursor").mockImplementation(() => undefined);
+    const rafCallbacks: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+
+    const e1 = new WheelEvent("wheel", { deltaX: 12, deltaY: 24, cancelable: true });
+    const e2 = new WheelEvent("wheel", { deltaX: 8, deltaY: 16, cancelable: true });
+    studioCtx.handleWheel(e1, 300, 175);
+    studioCtx.handleWheel(e2, 300, 175);
+
+    expect(e1.defaultPrevented).toBe(true);
+    expect(e2.defaultPrevented).toBe(true);
+    expect(scrollBy).not.toHaveBeenCalled();
+    expect(rafCallbacks).toHaveLength(1);
+
+    rafCallbacks.shift()!(16);
+    expect(scrollBy).toHaveBeenCalledTimes(1);
+    expect(scrollBy).toHaveBeenCalledWith(expect.objectContaining({ x: 20, y: 40 }));
+
+    scrollBy.mockClear();
+    studioCtx.handleWheel(new WheelEvent("wheel", { deltaX: 5, deltaY: -10, cancelable: true }), 300, 175);
+    expect(scrollBy).not.toHaveBeenCalled();
+    studioCtx.startPanning(new MouseEvent("pointerdown", { screenX: 100, screenY: 100 }));
+    expect(scrollBy).toHaveBeenCalledTimes(1);
+    expect(scrollBy).toHaveBeenCalledWith(expect.objectContaining({ x: 5, y: -10 }));
+    studioCtx.endPanning();
+
+    // Restoring a viewport snapshot cancels stale pending wheel deltas so they
+    // cannot shift the newly restored arena/position one frame later.
+    scrollBy.mockClear();
+    const cancelRaf = vi.mocked(window.cancelAnimationFrame);
+    cancelRaf.mockClear();
+    const enqueueTransform = vi.spyOn(viewport, "enqueueTransform").mockImplementation(() => undefined);
+    studioCtx.handleWheel(new WheelEvent("wheel", { deltaX: 30, deltaY: 60, cancelable: true }), 300, 175);
+    expect(scrollBy).not.toHaveBeenCalled();
+    studioCtx.restoreStudioViewportSnapshot(
+      { scale: 1, scroll: viewport.scroll(), canvasPadding: viewport.canvasPadding() },
+      false,
+    );
+    expect(cancelRaf).toHaveBeenCalledTimes(1);
+    expect(enqueueTransform).toHaveBeenCalledTimes(1);
+    for (const cb of rafCallbacks.splice(0)) {
+      cb(32);
+    }
+    expect(scrollBy).not.toHaveBeenCalled();
   });
 });

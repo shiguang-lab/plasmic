@@ -89,9 +89,13 @@ it("opens another page's settings without invoking row navigation or changing th
       store: createStore(() => ({ commentStatsByComponent: new Map() })),
     },
     changeUnsafe: (fn: () => void) => fn(),
+    openPageSettings: (page: typeof targetPage) => {
+      fixture.studioCtx.pageSettingsPage = page;
+      fixture.studioCtx.pageSettingsOpen = true;
+    },
   };
   const { container } = render(
-    <NavigationDropdownContext.Provider value={{ onClose: vi.fn() }}>
+    <NavigationDropdownContext.Provider value={{ onClose: vi.fn(), pendingTarget: null }}>
       <NavigationArenaRow
         arena={targetArena}
         name={targetPage.name}

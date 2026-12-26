@@ -96,12 +96,36 @@ function measureSource(view: ViewCtx, link: PageNavigation, frame: Rect): Rect |
 export const CanvasNavigationLinks = React.memo(function CanvasNavigationLinks({ studioCtx }: { studioCtx: StudioCtx }) {
   const world = useCurrentModelWorld(studioCtx);
   const currentArena = useStudioArena(studioCtx, (state) => state.current);
-  const resolvedArena = currentArena ? world.models.resolve(currentArena) : null;
   const kind = useStudioArena(studioCtx, (state) => state.kind);
-  const refs = useStudioArena(studioCtx, (state) => state.frames);
-  const entries = useViewRegistry(studioCtx, (state) => state);
   const hidden = useStudioOverlayState(studioCtx, (state) => state.screenshotting);
   const contentEditor = useActiveContentEditor(studioCtx);
+  if (kind !== "mixed" || hidden || contentEditor || !currentArena || !world.isCurrent()) {
+    return null;
+  }
+  return (
+    <MixedCanvasNavigationLinks
+      studioCtx={studioCtx}
+      currentArena={currentArena}
+      world={world}
+    />
+  );
+});
+
+const MixedCanvasNavigationLinks = React.memo(function MixedCanvasNavigationLinks({
+  studioCtx,
+  currentArena,
+  world,
+}: {
+  studioCtx: StudioCtx;
+  currentArena: NonNullable<ReturnType<typeof useStudioArena<import("@/wab/client/studio-ctx/model-snapshots").ModelRef<import("@/wab/shared/Arenas").AnyArena> | null>>>;
+  world: ReturnType<typeof useCurrentModelWorld>;
+}) {
+  const resolvedArena = world.models.resolve(currentArena);
+  const refs = useStudioArena(studioCtx, (state) => state.frames);
+  const entries = useViewRegistry(
+    studioCtx,
+    useShallow((state) => state.filter((entry) => refs.includes(entry.frame))),
+  );
   const [selected, setSelected] = React.useState<string>();
   const frames = React.useMemo(() => refs.map((ref) => ({ frame: world.models.resolve(ref), view: entries.find((entry) => entry.frame === ref)?.view })), [refs, entries, world]);
   React.useEffect(() => {
@@ -117,12 +141,11 @@ export const CanvasNavigationLinks = React.memo(function CanvasNavigationLinks({
     docs.forEach((doc) => { doc.addEventListener("pointerdown", dismiss); doc.addEventListener("keydown", escape); });
     return () => docs.forEach((doc) => { doc.removeEventListener("pointerdown", dismiss); doc.removeEventListener("keydown", escape); });
   }, [selected, frames]);
-  if (kind !== "mixed" || hidden || contentEditor || !world.isCurrent()) { return null; }
   return <>
     {isKnownArena(resolvedArena) && (
       <ArenaConnectorsLayer studioCtx={studioCtx} arena={resolvedArena} frames={frames} selected={selected} onSelect={setSelected} />
     )}
-    {entries.filter((entry) => refs.includes(entry.frame)).map((entry) => <ReadyNavigationFrame key={entry.frame.uid} entry={entry} frames={frames} selected={selected} onSelect={setSelected} />)}
+    {entries.map((entry) => <ReadyNavigationFrame key={entry.frame.uid} entry={entry} frames={frames} selected={selected} onSelect={setSelected} />)}
   </>;
 });
 

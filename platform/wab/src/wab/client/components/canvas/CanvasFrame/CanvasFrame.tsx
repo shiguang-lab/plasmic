@@ -64,12 +64,16 @@ interface CanvasFrameProps {
   arena: AnyArena;
   arenaFrame: ArenaFrame;
   isFree: boolean;
+  left?: number;
+  top?: number;
 }
 
 export const CanvasFrame = React.memo(function CanvasFrame({
   arena,
   arenaFrame,
   isFree,
+  left,
+  top,
   onFrameLoad,
   studioCtx,
 }: CanvasFrameProps) {
@@ -595,11 +599,11 @@ export const CanvasFrame = React.memo(function CanvasFrame({
             ? {
                 position: "absolute",
                 left: ensure(
-                  arenaFrame.left,
+                  left ?? arenaFrame.left,
                   () => "Expected arenaFrame.left to exist",
                 ),
                 top: ensure(
-                  arenaFrame.top,
+                  top ?? arenaFrame.top,
                   () => "Expected arenaFrame.top to exist",
                 ),
                 width: contentSize?.width ?? frameWidth,

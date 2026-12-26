@@ -1,3 +1,4 @@
+import { COMMANDS } from "@/wab/client/commands/command";
 import { fakeStudioCtx } from "@/wab/client/__testonly__/fake-init-ctx";
 import { StyleMgr } from "@/wab/client/style-mgr";
 import { DomActions, ViewportCtx } from "@/wab/client/studio-ctx/ViewportCtx";
@@ -191,12 +192,107 @@ it("fits a mixed arena synchronously on first switch from an empty arena using l
 
     sc.switchToArena(wide);
 
-    const expectedScale = Math.min((1440 - 40 - 268) / 11565, (900 - 40 - 80) / 6480, 1);
+    const expectedScale = Math.min((1440 - 40 - 40) / 11565, (900 - 40 - 80) / 6480, 1);
     expect(sc.currentArena).toBe(wide);
+    expect(sc.focusedFrame()).toBeUndefined();
+    expect(sc.focusedViewCtx()).toBeUndefined();
     expect(viewport.scale()).toBeCloseTo(expectedScale, 5);
     expect(dom.scaleTo).toHaveBeenCalledWith(expect.closeTo(expectedScale, 5), false);
   } finally {
     closedRightPane.remove();
+    viewport.dispose();
+    sc.dispose();
+  }
+});
+
+it("does not select a frame when switching back to a mixed arena with a saved viewport", async () => {
+  vi.spyOn(ViewCtx.prototype, "isVisible").mockReturnValue(false);
+  const site = createSite();
+  const component = new TplMgr({ site }).addComponent({ name: "BoardPage", type: ComponentType.Plain });
+  const frameA = mkArenaFrame({ site, component, name: "BoardPageA", width: 800, height: 600, left: 0, top: 0 });
+  const frameB = mkArenaFrame({ site, component, name: "BoardPageB", width: 800, height: 600, left: 0, top: 0 });
+  const groupA = mkMixedArena("GroupA", [frameA]);
+  const groupB = mkMixedArena("GroupB", [frameB]);
+  site.arenas.push(groupA, groupB);
+  const { studioCtx: sc } = fakeStudioCtx({ site, initialUrl: "/projects/test?arena_type=custom&arena=GroupA" });
+  const viewport = new ViewportCtx({
+    dom: mock<DomActions>(), initialArena: groupA,
+    initialClipperBox: new Box(0, 0, 1440, 900),
+    initialClipperScroll: Pt.zero(),
+  });
+  sc.viewportCtx = viewport;
+  try {
+    await waitFor(() => expect(sc.initialRouteReady).toBe(true));
+    expect(sc.focusedFrame()).toBeUndefined();
+    sc.setStudioFocusOnFrame({ frame: frameA, autoZoom: false });
+    expect(sc.focusedFrame()).toBe(frameA);
+
+    sc.switchToArena(groupB);
+    expect(sc.currentArena).toBe(groupB);
+    expect(sc.focusedFrame()).toBeUndefined();
+    expect(sc.focusedViewCtx()).toBeUndefined();
+
+    sc.switchToArena(groupA);
+    expect(sc.currentArena).toBe(groupA);
+    expect(sc.focusedFrame()).toBeUndefined();
+    expect(sc.focusedViewCtx()).toBeUndefined();
+  } finally {
+    viewport.dispose();
+    sc.dispose();
+  }
+});
+
+it("ignores a closing right pane rect and preserves saved overview viewport on revisit", async () => {
+  vi.spyOn(ViewCtx.prototype, "isVisible").mockReturnValue(false);
+  const site = createSite();
+  const tplMgr = new TplMgr({ site });
+  const page = tplMgr.addComponent({ name: "Home", type: ComponentType.Page });
+  const group = mkMixedArena("Group");
+  const groupFrame = mkArenaFrame({ site, component: page, name: "Home", width: 800, height: 600, left: 0, top: 0 });
+  group.children.push(groupFrame);
+  site.arenas.push(group);
+
+  const { studioCtx: sc } = fakeStudioCtx({ site, initialUrl: "/projects/test?arena_type=custom&arena=Group" });
+  const dom = mock<DomActions>();
+  const viewport = new ViewportCtx({
+    dom, initialArena: group,
+    initialClipperBox: new Box(0, 0, 1440, 900),
+    initialClipperScroll: Pt.zero(),
+  });
+  sc.viewportCtx = viewport;
+  const openRightPane = document.createElement("div");
+  openRightPane.className = "canvas-editor__right-pane";
+  openRightPane.setAttribute("data-open", "true");
+  openRightPane.getBoundingClientRect = () => ({ left: 1192, right: 1432, top: 58, bottom: 848, width: 240, height: 790, x: 1192, y: 58, toJSON: () => ({}) });
+  document.body.appendChild(openRightPane);
+  try {
+    await waitFor(() => expect(sc.initialRouteReady).toBe(true));
+    sc.setStudioFocusOnFrame({ frame: groupFrame, autoZoom: false });
+    expect(sc.canvasZoomPadding().right).toBe(268);
+
+    await sc.openPageOverview();
+    expect(sc.focusedFrame()).toBeUndefined();
+    expect(sc.canvasZoomPadding().right).toBe(40);
+
+    const zoomSpy = vi.spyOn(sc, "tryZoomToFitArena");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(zoomSpy).not.toHaveBeenCalled();
+
+    sc.switchToArena(group);
+    await sc.openPageOverview();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(zoomSpy).not.toHaveBeenCalled();
+
+    const changeSpy = vi.spyOn(sc, "change");
+    const changeUnsafeSpy = vi.spyOn(sc, "changeUnsafe");
+    await COMMANDS.navigation.switchArena.execute(sc, { arena: group }, {});
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await sc.openPageOverview();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(changeSpy.mock.calls.filter(([, opts]) => !opts?.noUndoRecord)).toEqual([]);
+    expect(changeUnsafeSpy).not.toHaveBeenCalled();
+  } finally {
+    openRightPane.remove();
     viewport.dispose();
     sc.dispose();
   }

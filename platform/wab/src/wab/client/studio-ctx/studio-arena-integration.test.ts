@@ -57,8 +57,8 @@ it("installs actual Studio arena/focus/variant/policy/viewport/session inputs be
     expect(new URLSearchParams(studio.appCtx.history.location.search).get("arena")).toBe("Committed target");
     expect(studio.arenaState.store.getState().current).toBe(studio.modelSnapshots.ref(target));
     expect(studio.arenaState.store.getState().frames).toEqual([studio.modelSnapshots.ref(frame)]);
-    expect(studio.selectionStore.getState().view).toBe(view);
-    expect(studio.selectionStore.getState().frames).toEqual([studio.modelSnapshots.ref(frame)]);
+    expect(studio.selectionStore.getState().view).toBeUndefined();
+    expect(studio.selectionStore.getState().frames).toEqual([]);
     expect(ensure(view.variantStore.getState().frames[0], "Root variant inputs").targets).toEqual([studio.modelSnapshots.ref(variant)]);
     expect(studio.uiEnvironment.store.getState().currentArenaEmpty).toBe(false);
     expect(viewport.store.getState().hasFrames).toBe(true);
@@ -70,7 +70,7 @@ it("installs actual Studio arena/focus/variant/policy/viewport/session inputs be
     await studio.changeUnsafe(() => { target.name = "Committed target"; frame.targetVariants = [variant]; studio.switchToArena(target); });
     expect(read).toHaveBeenCalledOnce();
     expect(order[0]).toBe(6);
-    expect(notifications[0]).toHaveBeenCalledOnce(); expect(notifications[1]).toHaveBeenCalledOnce(); expect(notifications[3]).toHaveBeenCalledOnce(); expect(notifications[4]).toHaveBeenCalledOnce(); expect(notifications[5]).toHaveBeenCalledOnce(); expect(notifications[6]).toHaveBeenCalledOnce();
+    expect(notifications[0]).toHaveBeenCalledOnce(); expect(notifications[1]).not.toHaveBeenCalled(); expect(notifications[3]).toHaveBeenCalledOnce(); expect(notifications[4]).toHaveBeenCalledOnce(); expect(notifications[5]).toHaveBeenCalledOnce(); expect(notifications[6]).toHaveBeenCalledOnce();
   } finally { stopField(); stops.forEach((stop) => stop()); f.dispose(); }
 });
 

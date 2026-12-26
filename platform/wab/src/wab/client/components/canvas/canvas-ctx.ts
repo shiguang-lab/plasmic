@@ -23,7 +23,7 @@ import {
 import * as domMod from "@/wab/client/dom";
 import { NodeAndOffset } from "@/wab/client/dom";
 import { upsertJQSelector } from "@/wab/client/dom-utils";
-import { scriptExec } from "@/wab/client/script-exec";
+import { scriptExecAsync, yieldToMain } from "@/wab/client/script-exec";
 import { ENV } from "@/wab/client/env";
 import { PlasmicWindowInternals } from "@/wab/client/frame-ctx/windows";
 import { isBuiltinStudioDocument } from "@/wab/client/frame-ctx/host-window";
@@ -150,8 +150,12 @@ export class CanvasCtx {
             }
           }
           for (const [pkg, pkgModule] of pkgsData) {
+            if (this._isDisposed) { return; }
             if (!this.installedHostLessPkgs.has(pkg)) {
-              scriptExec(this._win, pkgModule);
+              await yieldToMain();
+              if (this._isDisposed) { return; }
+              await scriptExecAsync(this._win, pkgModule);
+              if (this._isDisposed) { return; }
               this.installedHostLessPkgs.add(pkg);
             }
           }
@@ -348,7 +352,10 @@ export class CanvasCtx {
       CANVAS_CTX_TIMEOUT_PERIOD,
     );
     if (this._isDisposed) { return; }
-    scriptExec(this._win, reactWebBundle);
+    await yieldToMain();
+    if (this._isDisposed) { return; }
+    await scriptExecAsync(this._win, reactWebBundle);
+    if (this._isDisposed) { return; }
 
     scriptsDone();
     (this._win as any).__PLASMIC__ = {
@@ -1229,10 +1236,10 @@ function syncAbsoluteScrollContainerMinHeights(
     if (!style || style.position !== "absolute") {
       continue;
     }
-    if (hasHiddenOrFixedAncestor(el, authoredRoot, view)) {
+    if (!SCROLLABLE_OVERFLOW_RE.test(getOverflowY(style))) {
       continue;
     }
-    if (!SCROLLABLE_OVERFLOW_RE.test(getOverflowY(style))) {
+    if (hasHiddenOrFixedAncestor(el, authoredRoot, view)) {
       continue;
     }
     if (el.scrollHeight <= el.clientHeight + 2) {

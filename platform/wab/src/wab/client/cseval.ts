@@ -69,7 +69,11 @@ export abstract class BaseCliSvrEvaluator {
         }
       });
       this.deferPostCommit(() => {
-        if (!viewCtx.isDisposed && !viewCtx.focusedSelectable()) {
+        if (
+          !viewCtx.isDisposed &&
+          !viewCtx.focusedSelectable() &&
+          viewCtx.focusedTpl()
+        ) {
           spawn(
             viewCtx.studioCtx.change(
               () => {

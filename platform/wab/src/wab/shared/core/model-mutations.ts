@@ -51,7 +51,8 @@ function prepare(value: any, prepared = new WeakMap<object, any>()): any {
   const existing = prepared.get(value);
   if (existing) { return existing; }
   if (!Array.isArray(value) && !isLiteralObject(value)) { return value; }
-  const target: any = Array.isArray(value) ? [] : Object.create(Object.getPrototypeOf(value));
+  const isArray = Array.isArray(value);
+  const target: any = isArray ? [] : Object.create(Object.getPrototypeOf(value));
   const splice = (start: number, count: number, items: any[]) => {
     const length = target.length;
     const integer = (number: number) => Number.isNaN(number) ? 0 : Math.trunc(number);
@@ -63,19 +64,29 @@ function prepare(value: any, prepared = new WeakMap<object, any>()): any {
     if (added.length || removed.length) { publish(proxy, { type: "splice", object: proxy, index, added, removed }); }
     return removed;
   };
-  const methods: Record<string, (...args: any[]) => any> = Array.isArray(value) ? {
-    splice: (...args) => splice(args[0] ?? 0, args.length < 2 ? args.length ? target.length : 0 : args[1], args.slice(2)),
-    push: (...items) => { splice(target.length, 0, items); return target.length; },
-    pop: () => splice(target.length - 1, 1, [])[0],
-    shift: () => splice(0, 1, [])[0],
-    unshift: (...items) => { splice(0, 0, items); return target.length; },
-    reverse: () => { const next = target.slice().reverse(); splice(0, target.length, next); return proxy; },
-    sort: (compare) => { const next = target.slice().sort(compare); splice(0, target.length, next); return proxy; },
-    copyWithin: (...args) => { const next = target.slice(); Array.prototype.copyWithin.apply(next, args); splice(0, target.length, next); return proxy; },
-    fill: (...args) => { const next = target.slice(); Array.prototype.fill.apply(next, args); splice(0, target.length, next); return proxy; },
-  } : {};
+  const methods: Record<string, (...args: any[]) => any> | undefined = isArray
+    ? Object.assign(Object.create(null), {
+        splice: (...args: any[]) => splice(args[0] ?? 0, args.length < 2 ? args.length ? target.length : 0 : args[1], args.slice(2)),
+        push: (...items: any[]) => { splice(target.length, 0, items); return target.length; },
+        pop: () => splice(target.length - 1, 1, [])[0],
+        shift: () => splice(0, 1, [])[0],
+        unshift: (...items: any[]) => { splice(0, 0, items); return target.length; },
+        reverse: () => { const next = target.slice().reverse(); splice(0, target.length, next); return proxy; },
+        sort: (compare?: (a: any, b: any) => number) => { const next = target.slice().sort(compare); splice(0, target.length, next); return proxy; },
+        copyWithin: (...args: any[]) => { const next = target.slice(); Array.prototype.copyWithin.apply(next, args); splice(0, target.length, next); return proxy; },
+        fill: (...args: any[]) => { const next = target.slice(); Array.prototype.fill.apply(next, args); splice(0, target.length, next); return proxy; },
+      })
+    : undefined;
   const proxy: any = new Proxy(target, {
-    get: (object, key, receiver) => typeof key === "string" && Object.prototype.hasOwnProperty.call(methods, key) ? methods[key] : Reflect.get(object, key, receiver),
+    get: methods
+      ? (object, key, receiver) => {
+          if (typeof key === "string") {
+            const method = methods[key];
+            if (method !== undefined) { return method; }
+          }
+          return Reflect.get(object, key, receiver);
+        }
+      : (object, key, receiver) => Reflect.get(object, key, receiver),
     set(object, key, next) {
       if (Array.isArray(object) && key === "length") {
         const length = Number(next);

@@ -19,7 +19,14 @@ vi.mock("@/wab/shared/core/project-deps", () => ({
 import { scriptExec } from "@/wab/client/script-exec";
 import type * as StudioBundles from "@/wab/client/components/studio/studio-bundles";
 
-vi.mock("@/wab/client/script-exec", () => ({ scriptExec: vi.fn() }));
+vi.mock("@/wab/client/script-exec", () => {
+  const exec = vi.fn();
+  return {
+    scriptExec: exec,
+    scriptExecAsync: async (win: Window, code: string) => exec(win, code),
+    yieldToMain: () => Promise.resolve(),
+  };
+});
 const api = {
   getHostlessLibraryRelease: async (pkg: string) => (await fetch(`/api/v1/hostless-libraries/${pkg}/release`)).json(),
   getHostlessLibraryCanvas: async (pkg: string, release: {version:string;pkgId:string}) => {

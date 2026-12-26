@@ -562,3 +562,31 @@ it("skips redundant arena size and scale DOM writes during pure panTo gestures",
     ctx.dispose();
   }
 });
+
+it("grows extra scroll padding in multi-viewport chunks to avoid repeated padding repaints while panning", () => {
+  const dom = mock<DomActions>();
+  const ctx = new ViewportCtx({
+    dom,
+    initialArena: pageArena,
+    initialClipperBox: new Box(0, 0, 1000, 500),
+    initialClipperScroll: Pt.zero(),
+  });
+  try {
+    ctx.setArenaScalerSize(new Pt(1440, 1024));
+    const initPadding = ctx.canvasPadding();
+    dom.updateCanvasPadding.mockClear();
+
+    ctx.panTo(new Pt(-100, 0));
+    expect(dom.updateCanvasPadding).toHaveBeenCalledTimes(1);
+
+    // Continued panning in the same gesture shifts target by canvasPadding delta
+    // and stays within the pre-allocated 4x viewport runway without repainting padding.
+    const padDelta = ctx.canvasPadding().sub(initPadding);
+    ctx.panTo(new Pt(-1200, 0).plus(padDelta));
+    ctx.panTo(new Pt(-2400, 0).plus(padDelta));
+    expect(dom.updateCanvasPadding).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.runAllTimers();
+    ctx.dispose();
+  }
+});

@@ -20,6 +20,20 @@ export function findPageOverviewArena(site: Site) {
   return site.arenas.find((arena) => arena.name === PAGE_OVERVIEW_ARENA_NAME);
 }
 
+/** Returns true when the overview arena does not exist yet or is missing a page. */
+export function needsPageOverviewUpdate(site: Site): boolean {
+  const existing = findPageOverviewArena(site);
+  if (!existing) {
+    return true;
+  }
+  const presentPages = new Set(
+    existing.children.map((frame) => frame.container.component),
+  );
+  return site.components.some(
+    (component) => isPageComponent(component) && !presentPages.has(component),
+  );
+}
+
 function getPreferredSourceFrame(site: Site, page: Component): ArenaFrame | undefined {
   const groupFrames = site.arenas
     .filter((arena) => arena.name !== PAGE_OVERVIEW_ARENA_NAME)
@@ -57,18 +71,14 @@ export function ensurePageOverviewArena(tplMgr: TplMgr) {
   const arena = existing ?? tplMgr.addArena(PAGE_OVERVIEW_ARENA_NAME);
   const pages = site.components.filter(isPageComponent);
   const sources = pages.map((page) => getPreferredSourceFrame(site, page));
-  const columnWidth =
-    Math.max(1440, ...sources.map((frame) => (frame ? getFrameWidth(frame) : 1440))) +
-    DEFAULT_MARGIN_FOR_NEW_FRAMES;
-  const rowHeight =
-    Math.max(900, ...sources.map((frame) => (frame ? getFrameHeight(frame) : 900))) +
-    DEFAULT_MARGIN_FOR_NEW_FRAMES;
   const hasExistingFrames = !!existing && existing.children.length > 0;
-  const startX = hasExistingFrames
+  let nextX = hasExistingFrames
     ? Math.max(
         ...existing.children.map((frame) => (frame.left ?? 0) + getFrameWidth(frame)),
       ) + DEFAULT_MARGIN_FOR_NEW_FRAMES
     : 0;
+  let nextY = 0;
+  let rowMaxHeight = 0;
   let added = 0;
   for (const [index, page] of pages.entries()) {
     const current = arena.children.find((frame) => frame.container.component === page);
@@ -76,12 +86,12 @@ export function ensurePageOverviewArena(tplMgr: TplMgr) {
       continue;
     }
     const source = sources[index];
-    const insertPt = hasExistingFrames
-      ? new Pt(startX + added * columnWidth, 0)
-      : new Pt((added % 2) * columnWidth, Math.floor(added / 2) * rowHeight);
+    const width = source ? getFrameWidth(source) : 1440;
+    const height = source ? getFrameHeight(source) : 900;
+    const insertPt = new Pt(nextX, nextY);
     const frame = tplMgr.addNewMixedArenaFrame(arena, page.name, page, {
-      width: source ? getFrameWidth(source) : 1440,
-      height: source ? getFrameHeight(source) : 900,
+      width,
+      height,
       viewMode:
         source?.viewMode === "centered"
           ? FrameViewMode.Centered
@@ -92,6 +102,16 @@ export function ensurePageOverviewArena(tplMgr: TplMgr) {
     frame.left = insertPt.x;
     frame.top = insertPt.y;
     added++;
+    if (hasExistingFrames) {
+      nextX += width + DEFAULT_MARGIN_FOR_NEW_FRAMES;
+    } else if (added % 2 === 0) {
+      nextX = 0;
+      nextY += Math.max(rowMaxHeight, height) + DEFAULT_MARGIN_FOR_NEW_FRAMES;
+      rowMaxHeight = 0;
+    } else {
+      nextX += width + DEFAULT_MARGIN_FOR_NEW_FRAMES;
+      rowMaxHeight = Math.max(rowMaxHeight, height);
+    }
   }
   return arena;
 }

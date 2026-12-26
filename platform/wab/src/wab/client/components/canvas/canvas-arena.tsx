@@ -17,7 +17,7 @@ import { cx, unexpected } from "@/wab/shared/common";
 import { ArenaFrame } from "@/wab/shared/model/classes";
 import React from "react";
 
-export function CanvasArenaShell(props: {
+export const CanvasArenaShell = React.memo(function CanvasArenaShell(props: {
   studioCtx: StudioCtx;
   arena: AnyArena;
   onFrameLoad: (frame: ArenaFrame, canvasCtx: CanvasCtx) => void;
@@ -27,12 +27,17 @@ export function CanvasArenaShell(props: {
   const status = useArenaStatus(studioCtx, arena);
   const fullHeight = useStudioRenderPolicy(studioCtx, (policy) => policy.fullPageHeight && !policy.interactive);
 
-  // Overlays can measure during render, before React moves the iframe or
-  // reveals a cached arena. Publish committed geometry even if no node resized.
-  React.useLayoutEffect(() => {
-    if (status === "visible") {
-      studioCtx.framesChanged.dispatch();
+  // Defer overlay geometry notifications until after the first painted frame
+  // so toggling a cached arena visible does not force a synchronous reflow
+  // before the browser can paint the switch and sidebar selection state.
+  React.useEffect(() => {
+    if (status !== "visible") {
+      return;
     }
+    const frameId = requestAnimationFrame(() => {
+      studioCtx.framesChanged.dispatch();
+    });
+    return () => cancelAnimationFrame(frameId);
   }, [studioCtx, status, fullHeight]);
 
   return (
@@ -43,7 +48,9 @@ export function CanvasArenaShell(props: {
           ? "canvas-editor__frames"
           : status === "background"
             ? "canvas-editor__frames canvas-editor__frames--background"
-            : "display-none",
+            : status === "cached"
+              ? "canvas-editor__frames canvas-editor__frames--cached"
+              : "display-none",
         docs && "invisible",
       )}
     >
@@ -56,9 +63,9 @@ export function CanvasArenaShell(props: {
       )}
     </div>
   );
-}
+});
 
-export function CanvasArena(props: {
+export const CanvasArena = React.memo(function CanvasArena(props: {
   studioCtx: StudioCtx;
   arena: AnyArena;
   onFrameLoad: (frame: ArenaFrame, canvasCtx: CanvasCtx) => void;
@@ -100,4 +107,4 @@ export function CanvasArena(props: {
   } else {
     unexpected();
   }
-}
+});

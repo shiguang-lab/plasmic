@@ -213,7 +213,23 @@ export function useTagPlacement(
     mutations.observe(container, { childList: true, subtree: true });
     resize.observe(tag);
     resize.observe(overlay);
+    const clipper = overlay.querySelector(".canvas-editor__canvas-clipper");
+    let scrollRafId: number | undefined;
+    const handleScroll = () => {
+      if (scrollRafId !== undefined) {
+        return;
+      }
+      scrollRafId = requestAnimationFrame(() => {
+        scrollRafId = undefined;
+        measureRef.current();
+      });
+    };
+    clipper?.addEventListener("scroll", handleScroll, { passive: true });
     return () => {
+      if (scrollRafId !== undefined) {
+        cancelAnimationFrame(scrollRafId);
+      }
+      clipper?.removeEventListener("scroll", handleScroll);
       observersRef.current = null;
       mutations.disconnect();
       resize.disconnect();

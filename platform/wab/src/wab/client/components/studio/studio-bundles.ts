@@ -1,6 +1,6 @@
 import type { Api } from "@/wab/client/api";
 import { ENV } from "@/wab/client/env";
-import { scriptExec } from "@/wab/client/script-exec";
+import { scriptExecAsync, yieldToMain } from "@/wab/client/script-exec";
 import { assert, sortAs, withTimeout } from "@/wab/shared/common";
 import { fstPartyHostLessComponents } from "@/wab/shared/core/hostless-components";
 import { getStaticBaseUrl } from "@/wab/shared/urls";
@@ -112,11 +112,15 @@ export function ensureCanvasRuntime(win: Window): Promise<void> {
     try {
       if (!target.__CanvasPkgs) {
         assert(source, "Missing canvas runtime source");
-        scriptExec(win, source);
+        await scriptExecAsync(win, source);
+        assert(win.document === doc, "Canvas runtime target navigated while loading");
       }
       assert(target.__CanvasPkgs, "Canvas runtime did not initialize");
       if (!target.__CanvasPkgs.Antd6 && nativeSource) {
-        scriptExec(win, nativeSource);
+        await yieldToMain();
+        assert(win.document === doc, "Canvas runtime target navigated while loading");
+        await scriptExecAsync(win, nativeSource);
+        assert(win.document === doc, "Canvas runtime target navigated while loading");
       }
       assert(target.__CanvasPkgs.Antd6, "Native component runtime did not initialize");
     } catch (error) {

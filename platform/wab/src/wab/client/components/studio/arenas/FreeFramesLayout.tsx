@@ -47,7 +47,7 @@ function FreeFramesLayoutContent(props: FreeFramesLayoutProps & { frames: NonNul
         height: `${Math.max(arenaScalerSize.y, contentSize && contentPosition ? contentPosition.top + contentSize.height : 0)}px`,
       }}
     >
-      {L.sortBy(props.frames, (input) => input.uid).map(({ frame, uid }) => {
+      {L.sortBy(props.frames, (input) => input.uid).map(({ frame, uid, left, top }) => {
         return (
           <CanvasFrame
             studioCtx={studioCtx}
@@ -56,6 +56,8 @@ function FreeFramesLayoutContent(props: FreeFramesLayoutProps & { frames: NonNul
             onFrameLoad={onFrameLoad}
             arenaFrame={frame}
             isFree={true}
+            left={left}
+            top={top}
           />
         );
       })}

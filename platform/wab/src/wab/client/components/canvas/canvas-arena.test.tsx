@@ -38,7 +38,7 @@ it("updates only the affected arena shell and retains its DOM across background 
     studioCtx.currentArena = second;
   }));
   expect(container.querySelector(`[data-arena-uid="${first.uid}"]`)).toBe(firstShell);
-  expect(firstShell?.classList.contains("display-none")).toBe(true);
+  expect(firstShell?.classList.contains("canvas-editor__frames--cached")).toBe(true);
   expect(secondShell?.classList.contains("canvas-editor__frames--background")).toBe(false);
   expect(secondShell?.classList.contains("canvas-editor__frames")).toBe(true);
   unmount();

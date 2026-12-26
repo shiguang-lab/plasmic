@@ -1,5 +1,5 @@
 import { $$$ } from "@/wab/shared/TplQuery";
-import { findPageOverviewArena } from "@/wab/shared/page-overview";
+import { findPageOverviewArena, needsPageOverviewUpdate } from "@/wab/shared/page-overview";
 import panelStyles from "@/wab/client/components/studio/StructurePanel.module.less";
 import { useNavigationCatalogInputs, type NavigationArenaInput } from "@/wab/client/components/sidebar-tabs/ProjectPanel/navigation-catalog-inputs";
 import { useShallow } from "zustand/react/shallow";
@@ -252,8 +252,14 @@ const rankedFieldsForDisplayName = [
   "id",
 ];
 
+export type PendingNavigationTarget =
+  | { readonly type: "arena"; readonly arena: AnyArena }
+  | { readonly type: "overview" }
+  | null;
+
 interface NavigationDropdownContextValue {
   onClose: () => void;
+  pendingTarget: PendingNavigationTarget;
 }
 export const NavigationDropdownContext = React.createContext<
   NavigationDropdownContextValue | undefined
@@ -312,13 +318,73 @@ function NavigationDropdown_(
     [setDebouncedQuery],
   );
 
-  const navigateToArena = React.useCallback(
-    async (arena: AnyArena) => {
-      onClose();
-      await COMMANDS.navigation.switchArena.execute(studioCtx, { arena }, {});
+  const [pendingTarget, setPendingTarget] = React.useState<PendingNavigationTarget>(null);
+  const pendingNavRef = React.useRef<{ raf1?: number; raf2?: number; token: number }>({ token: 0 });
+  const cancelPendingNav = React.useCallback(() => {
+    const pending = pendingNavRef.current;
+    if (pending.raf1 !== undefined) {
+      cancelAnimationFrame(pending.raf1);
+      pending.raf1 = undefined;
+    }
+    if (pending.raf2 !== undefined) {
+      cancelAnimationFrame(pending.raf2);
+      pending.raf2 = undefined;
+    }
+  }, []);
+  React.useEffect(() => cancelPendingNav, [cancelPendingNav]);
+
+  const scheduleNavigation = React.useCallback(
+    (target: NonNullable<PendingNavigationTarget>, run: () => Promise<unknown>) => {
+      cancelPendingNav();
+      const token = ++pendingNavRef.current.token;
+      setPendingTarget(target);
+      // Double rAF guarantees the browser commits and paints the optimistic
+      // sidebar selection highlight before starting the heavy canvas switch.
+      pendingNavRef.current.raf1 = requestAnimationFrame(() => {
+        pendingNavRef.current.raf1 = undefined;
+        pendingNavRef.current.raf2 = requestAnimationFrame(() => {
+          pendingNavRef.current.raf2 = undefined;
+          spawn(
+            run().finally(() => {
+              if (pendingNavRef.current.token === token) {
+                setPendingTarget(null);
+              }
+            }),
+          );
+        });
+      });
     },
-    [onClose, studioCtx],
+    [cancelPendingNav],
   );
+
+  const navigateToArena = React.useCallback(
+    (arena: AnyArena) => {
+      onClose();
+      if (currentArena === arena) {
+        cancelPendingNav();
+        setPendingTarget(null);
+        return;
+      }
+      scheduleNavigation({ type: "arena", arena }, async () => {
+        await COMMANDS.navigation.switchArena.execute(studioCtx, { arena }, {});
+      });
+    },
+    [onClose, studioCtx, currentArena, cancelPendingNav, scheduleNavigation],
+  );
+
+  const navigateToOverview = React.useCallback(() => {
+    const overviewArena = findPageOverviewArena(studioCtx.site);
+    if (
+      overviewArena &&
+      currentArena === overviewArena &&
+      !needsPageOverviewUpdate(studioCtx.site)
+    ) {
+      cancelPendingNav();
+      setPendingTarget(null);
+      return;
+    }
+    scheduleNavigation({ type: "overview" }, () => studioCtx.openPageOverview());
+  }, [studioCtx, currentArena, cancelPendingNav, scheduleNavigation]);
 
   const [expansion] = React.useState(() => new TreeExpansion(["$custom-folder", "$page-folder"]));
   const { renameGroup } = expansion;
@@ -328,7 +394,7 @@ function NavigationDropdown_(
   }, []);
   const rowAction = React.useCallback(async (row: ArenaPanelRow) => {
     if (isArenaRow(row)) {
-      await navigateToArena(row.arena);
+      navigateToArena(row.arena);
     }
   }, [navigateToArena]);
   const getRowChildren = React.useCallback((row: ArenaPanelRow) => {
@@ -359,8 +425,8 @@ function NavigationDropdown_(
     return ROW_HEIGHT;
   }, []);
   const contextValue = React.useMemo((): NavigationDropdownContextValue => {
-    return { onClose };
-  }, [onClose]);
+    return { onClose, pendingTarget };
+  }, [onClose, pendingTarget]);
 
   const onAddArena = async (arenaType: ArenaType, folderName?: string) => {
     onExpandedChange(true);
@@ -885,7 +951,7 @@ function NavigationDropdown_(
                 const row = nodeData.treeData.nodes[sel];
                 if (isArenaType(row.value?.type)) {
                   e.preventDefault();
-                  await navigateToArena(row.value.arena);
+                  navigateToArena(row.value.arena);
                 }
               }
             }
@@ -896,9 +962,13 @@ function NavigationDropdown_(
         <button
           type="button"
           className={panelStyles.overviewRow}
-          aria-pressed={!!currentArena && currentArena === findPageOverviewArena(studioCtx.site)}
+          aria-pressed={
+            pendingTarget
+              ? pendingTarget.type === "overview"
+              : !!currentArena && currentArena === findPageOverviewArena(studioCtx.site)
+          }
           disabled={!studioCtx.canOpenPageOverview}
-          onClick={() => spawn(studioCtx.openPageOverview())}
+          onClick={navigateToOverview}
         >
           <FiGrid size={15} />
           <span>{uiT("Pages overview")}</span>

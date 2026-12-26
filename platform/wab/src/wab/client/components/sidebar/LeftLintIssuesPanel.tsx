@@ -93,10 +93,10 @@ const SiteIssuesList = React.memo(function SiteIssuesList() {
   const lifetime = studio.arenaState.lifetime();
   const inputs = React.useMemo(() => new LintDocumentInputs(studio), [studio, studio.modelSnapshots, studio.site, lifetime]);
   const version = React.useSyncExternalStore(inputs.subscribe, inputs.getSnapshot, inputs.getSnapshot);
-  return ready && version >= 0 ? <SiteIssuesContent key={inputs.key} inputs={inputs} /> : null;
+  return ready && version >= 0 ? <SiteIssuesContent key={inputs.key} inputs={inputs} version={version} /> : null;
 });
 
-function SiteIssuesContent({inputs}: {inputs: LintDocumentInputs}) {
+function SiteIssuesContent({inputs, version}: {inputs: LintDocumentInputs; version: number}) {
   const { t: uiT } = useI18n();
   const studioCtx = useStudioCtx();
   useStudioSelection(studioCtx, (state) => state.view);
@@ -107,7 +107,7 @@ function SiteIssuesContent({inputs}: {inputs: LintDocumentInputs}) {
   useCanvasRenderCount(view);
   useViewSelection(view, (state) => state.context);
   useViewRegistry(studioCtx, (entries) => entries);
-  const [, refreshRegistration] = React.useReducer((value: number) => value + 1, 0);
+  const [registrationVersion, refreshRegistration] = React.useReducer((value: number) => value + 1, 0);
   React.useEffect(() => {
     if (!view || view.disposeSignal.aborted || !inputs.isCurrent()) {return;}
     let connected = true;
@@ -122,11 +122,14 @@ function SiteIssuesContent({inputs}: {inputs: LintDocumentInputs}) {
     studioCtx.siteInfo.id,
   );
 
-  const siteIssues = lintSite(site, studioCtx);
+  const siteIssues = React.useMemo(
+    () => lintSite(site, studioCtx),
+    [site, studioCtx, version, registrationVersion],
+  );
   const [domIssues, setDomIssues] = React.useState<LintIssue[]>([]);
-  const unprotectedDataQueriesIssues = lintUnprotectedDataQueries(
-    site,
-    appRoles,
+  const unprotectedDataQueriesIssues = React.useMemo(
+    () => lintUnprotectedDataQueries(site, appRoles),
+    [site, appRoles, version],
   );
 
   const [filter, setFilter] = React.useState<string>("");

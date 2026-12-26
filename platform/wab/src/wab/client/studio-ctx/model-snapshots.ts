@@ -4,7 +4,6 @@ import { instUtil } from "@/wab/shared/model/InstUtil";
 import type { ObjInst } from "@/wab/shared/model/classes";
 import { isPlainObject } from "lodash";
 import type { StoreApi } from "zustand/vanilla";
-import { createStore } from "zustand/vanilla";
 
 declare const modelType: unique symbol;
 
@@ -62,7 +61,7 @@ export class ModelSnapshots {
   private readonly fields = new WeakMap<ObjInst, Map<string, FieldResource>>();
   private readonly refs = new WeakMap<ObjInst, ModelRef>();
   private readonly models = new WeakMap<ModelRef, ObjInst>();
-  private readonly subscriptions = new Set<() => void>();
+  private readonly activeFieldSets = new Set<{ clear(): void }>();
   private readonly pendingPublications = new Set<FieldResource>();
   private readonly preparedFields = new WeakMap<ModelFieldStore<unknown>, Set<() => void>>();
   private publicationDepth = 0;
@@ -75,13 +74,16 @@ export class ModelSnapshots {
       return () => undefined;
     }
     const listeners = ensure(this.preparedFields.get(field), "Prepared model field belongs to another owner");
+    if (!listeners.size) {
+      this.activeFieldSets.add(listeners);
+    }
     listeners.add(invalidate);
-    const stop = () => {
+    return () => {
       listeners.delete(invalidate);
-      this.subscriptions.delete(stop);
+      if (!listeners.size) {
+        this.activeFieldSets.delete(listeners);
+      }
     };
-    this.subscriptions.add(stop);
-    return stop;
   }
 
   /** Hold notifications within a synchronous completed command, never across I/O. */
@@ -198,35 +200,58 @@ export class ModelSnapshots {
   dispose() {
     this.disposed = true;
     this.pendingPublications.clear();
-    for (const stop of this.subscriptions) {
-      stop();
+    for (const listeners of this.activeFieldSets) {
+      listeners.clear();
     }
-    this.subscriptions.clear();
+    this.activeFieldSets.clear();
   }
 
   private createField(initial: unknown): FieldResource {
-    const state = createStore<unknown>(() => initial);
+    let subscribers: Set<(state: unknown, prevState: unknown) => void> | undefined;
+    let published = initial;
     const prepared = new Set<() => void>();
     const resource: FieldResource = {
       current: initial,
       store: {
         getState: () => resource.current,
-        getInitialState: state.getInitialState,
+        getInitialState: () => initial,
         subscribe: (listener) => {
           if (this.disposed) {
             return () => undefined;
           }
-          const unsubscribe = state.subscribe(listener);
-          const stop = () => {
-            unsubscribe();
-            this.subscriptions.delete(stop);
+          if (!subscribers) {
+            subscribers = new Set();
+          }
+          if (!subscribers.size) {
+            this.activeFieldSets.add(subscribers);
+          }
+          subscribers.add(listener);
+          return () => {
+            if (!subscribers) {
+              return;
+            }
+            subscribers.delete(listener);
+            if (!subscribers.size) {
+              this.activeFieldSets.delete(subscribers);
+            }
           };
-          this.subscriptions.add(stop);
-          return stop;
         },
       },
-      prepare: () => prepared.forEach((invalidate) => invalidate()),
-      publish: () => state.setState(() => resource.current, true),
+      prepare: () => {
+        if (prepared.size) {
+          prepared.forEach((invalidate) => invalidate());
+        }
+      },
+      publish: () => {
+        const previous = published;
+        published = resource.current;
+        if (subscribers?.size && !Object.is(published, previous)) {
+          const pending = [...subscribers];
+          for (const listener of pending) {
+            listener(published, previous);
+          }
+        }
+      },
     };
     this.preparedFields.set(resource.store, prepared);
     return resource;

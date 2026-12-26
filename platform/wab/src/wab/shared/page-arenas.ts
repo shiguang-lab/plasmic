@@ -193,13 +193,21 @@ export function syncPageArenaFrameSize(
         if (!frame) {
           continue;
         }
-        frame.width = owner.width;
-        frame.height = owner.height;
-        const cachedHeight = peekAutoDerivedFrameHeight(owner);
-        if (isHeightAutoDerived(owner) && cachedHeight !== undefined) {
-          updateAutoDerivedFrameHeight(frame, cachedHeight);
+        const ownerWidthHug = owner.widthMode === "hug";
+        const frameWidthHug = frame.widthMode === "hug";
+        if (!ownerWidthHug && !frameWidthHug) {
+          frame.width = owner.width;
+          ensureActivatedScreenVariantsForFrameByWidth(site, frame);
         }
-        ensureActivatedScreenVariantsForFrameByWidth(site, frame);
+        const ownerHeightHug = owner.heightMode === "hug";
+        const frameHeightHug = frame.heightMode === "hug";
+        if (ownerHeightHug === frameHeightHug) {
+          frame.height = owner.height;
+          const cachedHeight = peekAutoDerivedFrameHeight(owner);
+          if (frameHeightHug && isHeightAutoDerived(owner) && cachedHeight !== undefined) {
+            updateAutoDerivedFrameHeight(frame, cachedHeight);
+          }
+        }
       }
     }
   }

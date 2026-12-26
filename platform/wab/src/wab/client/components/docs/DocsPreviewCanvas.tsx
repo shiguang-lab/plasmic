@@ -12,7 +12,7 @@ import {
   getVersionForCanvasPackages,
 } from "@/wab/client/components/studio/studio-bundles";
 import { UiText } from "@/wab/client/i18n/UiText";
-import { scriptExec } from "@/wab/client/script-exec";
+import { scriptExecAsync, yieldToMain } from "@/wab/client/script-exec";
 import { maybeToggleTrailingSlash } from "@/wab/client/utils/app-hosting-utils";
 import { nodeJsName } from "@/wab/shared/codegen/react-p";
 import { getExportedComponentName } from "@/wab/shared/codegen/react-p/serialize-utils";
@@ -87,7 +87,10 @@ export async function loadComponentPreviewRuntime(
     getVersionForCanvasPackages(frameWindow),
     studioCtx.site,
   );
-  for (const [_pkg, pkgModule] of modules) { scriptExec(frameWindow, pkgModule); }
+  for (const [_pkg, pkgModule] of modules) {
+    await yieldToMain();
+    await scriptExecAsync(frameWindow, pkgModule);
+  }
   return { frameWindow, identities: modules.map(([identity]) => identity) };
 }
 
@@ -156,7 +159,11 @@ export function DocsPreviewCanvas(props: {
       const modules = await getSortedHostLessPkgs(win, studioCtx.appCtx.api, packages.packages.slice(), getVersionForCanvasPackages(win), studioCtx.site);
       for (const [identity, source] of modules) {
         if (!active) { return; }
-        if (!installedPackages.includes(identity)) { scriptExec(win, source); }
+        if (!installedPackages.includes(identity)) {
+          await yieldToMain();
+          if (!active) { return; }
+          await scriptExecAsync(win, source);
+        }
       }
       if (active) { setInstalledPackages(modules.map(([identity]) => identity)); }
     })().catch((failure) => { if (active) { setError(failure); } }));

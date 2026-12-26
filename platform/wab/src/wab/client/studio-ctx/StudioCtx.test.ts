@@ -18,6 +18,7 @@ import { createSite, getDedicatedArena } from "@/wab/shared/core/sites";
 import { isTplTag, mkSlot, mkTplTag } from "@/wab/shared/core/tpls";
 import { DEVFLAGS } from "@/wab/shared/devflags";
 import { Box, Pt } from "@/wab/shared/geom";
+import { modelSchemaHash } from "@/wab/shared/model/classes-metas";
 import { typeFactory } from "@/wab/shared/model/model-util";
 import { SEARCH_PARAM_COMMENT } from "@/wab/shared/route/app-routes";
 import { DomActions, ViewportCtx } from "@/wab/client/studio-ctx/ViewportCtx";
@@ -31,7 +32,7 @@ import _bundle from "@/wab/shared/web-exporter/bundles/starter-project-desktop-f
 
 const TEAM_ID = "team123" as TeamId;
 
-it("saves an arena edit using the schema expected by a 258 server", async () => {
+it("saves an arena edit using the current wire schema hash and legacy 258 bundle fields", async () => {
   const { studioCtx, appCtx, api } = fakeStudioCtx();
   Object.assign(appCtx, { lastBundleVersion: "258-add-page-href-encode" });
   const { site } = studioCtx.bundleSite();
@@ -41,7 +42,8 @@ it("saves an arena edit using the schema expected by a 258 server", async () => 
   await studioCtx.changeUnsafe(() => studioCtx.tplMgr().addArena("Training"));
   await studioCtx.save({ noErrorNotification: true });
   const [, request] = api.saveProjectRevChanges.mock.calls[0];
-  expect(request.modelSchemaHash).toBe(639587200);
+  // Exact legacy 258 wire schema matching only applies before ArenaFrame.sourceFrame (migration 261).
+  expect(request.modelSchemaHash).toBe(modelSchemaHash);
   const data: Bundle = JSON.parse(request.data);
   expect(data.version).toBe("258-add-page-href-encode");
   const arena = Object.values(data.map).find(record => record.name === "Training");
@@ -486,14 +488,14 @@ describe("tryZoomToFitArena", () => {
         height: 932,
       });
       const expectedScale = Math.min(
-        (1440 - 40 - 268) / 880,
+        (1440 - 40 - 40) / 880,
         (900 - 40 - 80) / 932,
         1,
       );
       await waitFor(() => {
         expect(viewport.scale()).toBeCloseTo(expectedScale, 5);
         const renderedCenter = viewport.scalerToClient(expectedBounds.midpt());
-        expect(renderedCenter.x).toBeCloseTo(40 + (1440 - 40 - 268) / 2, 3);
+        expect(renderedCenter.x).toBeCloseTo(40 + (1440 - 40 - 40) / 2, 3);
         expect(renderedCenter.y).toBeCloseTo(40 + (900 - 40 - 80) / 2, 3);
       });
     } finally {

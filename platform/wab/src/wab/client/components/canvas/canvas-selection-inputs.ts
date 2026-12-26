@@ -77,7 +77,7 @@ export class CanvasSelectionInputs {
 
   node(node: TplNode, valKey: string): ModelFieldStore<CanvasSelectionInfo> {
     assert(!this.disposed, "Cannot read a disposed canvas selection");
-    const key = JSON.stringify([node.uid, valKey]);
+    const key = `${node.uid}\0${valKey}`;
     let input = this.nodes.get(key);
     if (!input) {
       const initial = this.captureNode(node, valKey);

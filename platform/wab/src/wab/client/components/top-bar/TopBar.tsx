@@ -701,7 +701,7 @@ function TopBarContent({ preview }: TopBarProps) {
           render: preview ? undefined : () => null,
           "aria-label": t("Preview"),
           onClick: () => {
-            void studioCtx.changeUnsafe(() => studioCtx.toggleDevControls());
+            studioCtx.toggleDevControls();
           },
           tooltip: (
             <TextAndShortcut variant="tooltip"
@@ -716,7 +716,7 @@ function TopBarContent({ preview }: TopBarProps) {
         stop={{
           "aria-label": t("Back to editor"),
           onClick: () => {
-            void studioCtx.changeUnsafe(() => studioCtx.toggleDevControls());
+            studioCtx.toggleDevControls();
           },
           tooltip: (
             <TextAndShortcut variant="tooltip" shortcut={"esc"}>

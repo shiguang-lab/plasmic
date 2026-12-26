@@ -23,7 +23,14 @@ vi.mock("@/wab/client/components/studio/studio-bundles", () => ({
   getCanvasPkgs: vi.fn(),
   getLiveFrameClientJs: vi.fn(),
 }));
-vi.mock("@/wab/client/script-exec", () => ({ scriptExec: vi.fn() }));
+vi.mock("@/wab/client/script-exec", () => {
+  const exec = vi.fn();
+  return {
+    scriptExec: exec,
+    scriptExecAsync: async (win: Window, code: string) => exec(win, code),
+    yieldToMain: () => Promise.resolve(),
+  };
+});
 
 beforeEach(() => {
   libs.load.mockReset();

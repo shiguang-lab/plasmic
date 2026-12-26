@@ -73,6 +73,8 @@ import {
 } from "@/wab/shared/common";
 import { getAnimationSequenceIdentifier } from "@/wab/shared/core/animation-sequences";
 import { BackgroundLayer, bgClipTextTag } from "@/wab/shared/core/bg-styles";
+import { fromFilterStringToObj } from "@/wab/shared/core/filter-effect-utils";
+import { Chroma } from "@/wab/shared/utils/color-utils";
 import {
   isCodeComponent,
   isFrameComponent,
@@ -822,7 +824,132 @@ function postProcessStyles(
         m.set(prop, getViewportAwareHeight(resolvedVal));
       }
     });
+    promoteOpaqueDropShadowToBoxShadow(m, opts.tokenRefResolver);
   }
+}
+
+/**
+ * Replace a single CSS `filter: drop-shadow(...)` with an equivalent
+ * `box-shadow` when rendering in Studio on an opaque, clipped rectangle.
+ * This preserves exact pixels while avoiding expensive per-element offscreen
+ * filter passes in Skia Graphite/Dawn during canvas panning.
+ */
+export function promoteOpaqueDropShadowToBoxShadow(
+  m: Map<string, string>,
+  tokenRefResolver?: TokenRefResolver,
+) {
+  const filter = m.get("filter");
+  if (!filter || !filter.includes("drop-shadow(")) {
+    return;
+  }
+  const existingShadow = m.get("box-shadow");
+  if (existingShadow && existingShadow !== "none") {
+    return;
+  }
+  if (
+    (m.has("mask") && m.get("mask") !== "none") ||
+    (m.has("mask-image") && m.get("mask-image") !== "none") ||
+    (m.has("-webkit-mask-image") && m.get("-webkit-mask-image") !== "none") ||
+    (m.has("clip-path") && m.get("clip-path") !== "none") ||
+    (m.has("background-image") && m.get("background-image") !== "none") ||
+    (m.has("background-clip") && m.get("background-clip") !== "border-box") ||
+    (m.has("border-image") && m.get("border-image") !== "none") ||
+    (m.has("border-image-source") && m.get("border-image-source") !== "none") ||
+    (m.has("outline") && m.get("outline") !== "none") ||
+    (m.has("outline-style") && m.get("outline-style") !== "none")
+  ) {
+    return;
+  }
+  const overflow = m.get("overflow");
+  const overflowX = m.get("overflow-x");
+  const overflowY = m.get("overflow-y");
+  const clipsChildren =
+    overflow === "hidden" ||
+    overflow === "clip" ||
+    ((overflowX === "hidden" || overflowX === "clip") &&
+      (overflowY === "hidden" || overflowY === "clip"));
+  if (!clipsChildren) {
+    return;
+  }
+  const rawBgColor = m.get("background-color");
+  const rawBgShorthand = m.get("background");
+  if (
+    rawBgColor &&
+    rawBgShorthand &&
+    rawBgShorthand !== rawBgColor
+  ) {
+    const resolvedShorthand = tokenRefResolver
+      ? (tokenRefResolver(rawBgShorthand) ?? rawBgShorthand)
+      : rawBgShorthand;
+    if (
+      Chroma.isLiteralTransparent(resolvedShorthand) ||
+      !Chroma.valid(resolvedShorthand) ||
+      Chroma(resolvedShorthand).alpha() < 1
+    ) {
+      return;
+    }
+  }
+  const rawBg = rawBgColor ?? rawBgShorthand;
+  if (!rawBg) {
+    return;
+  }
+  const bg = tokenRefResolver ? (tokenRefResolver(rawBg) ?? rawBg) : rawBg;
+  if (
+    Chroma.isLiteralTransparent(bg) ||
+    !Chroma.valid(bg) ||
+    Chroma(bg).alpha() < 1
+  ) {
+    return;
+  }
+  const parts = splitCssValue("filter", filter);
+  if (parts.length !== 1) {
+    return;
+  }
+  const effect = fromFilterStringToObj(parts[0]);
+  if (
+    effect.type !== "drop-shadow" ||
+    !effect.visible ||
+    effect.args.length < 3 ||
+    effect.args.length > 4
+  ) {
+    return;
+  }
+  const isLength = (s: string) => /^-?[\d.]+(?:[a-z%]+)?$/i.test(s);
+  const first = effect.args[0];
+  const last = effect.args[effect.args.length - 1];
+  const color = !isLength(first)
+    ? first
+    : !isLength(last)
+      ? last
+      : undefined;
+  const lengths = !isLength(first)
+    ? effect.args.slice(1)
+    : !isLength(last)
+      ? effect.args.slice(0, -1)
+      : undefined;
+  if (!color || !lengths || lengths.length < 2 || lengths.length > 3 || !lengths.every(isLength)) {
+    return;
+  }
+  const [offsetX, offsetY, blur = "0px"] = lengths;
+  // In CSS/Blink, drop-shadow's blur parameter is the Gaussian stdDeviation (σ),
+  // whereas box-shadow's blur radius is 2σ. Double it so shadow softness matches.
+  const blurMatch = /^(\d*\.?\d+)([a-z]*)$/i.exec(blur);
+  if (!blurMatch) {
+    return;
+  }
+  const blurNum = Number(blurMatch[1]);
+  const blurUnit = blurMatch[2];
+  if (!Number.isFinite(blurNum) || (blurNum > 0 && !blurUnit)) {
+    return;
+  }
+  const doubledBlur =
+    blurNum === 0
+      ? blurUnit
+        ? `0${blurUnit}`
+        : "0px"
+      : `${Number((blurNum * 2).toFixed(4))}${blurUnit}`;
+  m.delete("filter");
+  m.set("box-shadow", `${offsetX} ${offsetY} ${doubledBlur} ${color}`);
 }
 
 function appendContentLayoutStyles(

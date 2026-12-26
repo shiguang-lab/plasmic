@@ -51,7 +51,11 @@ vi.mock("@/wab/client/components/studio/studio-bundles", () => ({
   getSortedHostLessPkgs: mocks.sortedPackages,
   getVersionForCanvasPackages: () => "test",
 }));
-vi.mock("@/wab/client/script-exec", () => ({ scriptExec: mocks.exec }));
+vi.mock("@/wab/client/script-exec", () => ({
+  scriptExec: mocks.exec,
+  scriptExecAsync: async (win: Window, code: string) => mocks.exec(win, code),
+  yieldToMain: () => Promise.resolve(),
+}));
 
 function mockPreview(options: Partial<PreviewCtx>): PreviewCtx {
   const store = createStore<PreviewState>(() => ({

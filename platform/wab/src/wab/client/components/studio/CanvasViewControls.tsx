@@ -57,13 +57,7 @@ export const CanvasViewControls = React.memo(function CanvasViewControls({
             </svg>
           }
           onClick={() => {
-            if (!studioCtx) {
-              return;
-            }
-            void studioCtx.change(() => {
-              studioCtx.toggleInteractiveMode();
-              return ok();
-            });
+            studioCtx?.toggleInteractiveMode();
           }}
         />
       </Tooltip>

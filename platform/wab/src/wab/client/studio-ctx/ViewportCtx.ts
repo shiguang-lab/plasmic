@@ -332,19 +332,23 @@ export class ViewportCtx {
       return Pt.zero();
     }
     const clipper = state.clipperBox.size();
+    // Grow by several viewports at once so panning across empty canvas does not
+    // repeatedly mutate canvas.style.padding (which triggers Paint + Layerize).
+    const chunkX = clipper.x * 4;
+    const chunkY = clipper.y * 4;
     const limit = state.arenaSize
       .plus(state.canvasPadding.scale(2))
       .sub(clipper);
     return new Pt(
       target.x < 0
-        ? Math.max(clipper.x, -target.x)
+        ? Math.max(chunkX, -target.x)
         : target.x > limit.x
-          ? Math.max(clipper.x, target.x - limit.x)
+          ? Math.max(chunkX, target.x - limit.x)
           : 0,
       target.y < 0
-        ? Math.max(clipper.y, -target.y)
+        ? Math.max(chunkY, -target.y)
         : target.y > limit.y
-          ? Math.max(clipper.y, target.y - limit.y)
+          ? Math.max(chunkY, target.y - limit.y)
           : 0,
     );
   }

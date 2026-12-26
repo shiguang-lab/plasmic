@@ -1104,14 +1104,18 @@ describe("template render context ownership", () => {
     try {
       const before = run();
       const subscriptions = owner["modelSubscriptions"];
+      const slotBucket = owner["slotInstances"].get(f.ctx.renderSlotInstance)!;
       const iterator = vi.spyOn(subscriptions, Symbol.iterator);
+      const slotIterator = vi.spyOn(slotBucket, Symbol.iterator);
       owner.invalidateInstance(_testOnlyUtils.computeCanvasSessionKey(f.ctx), false);
       const next = run();
       expect(next.output).not.toBe(before.output);
       expect(f.environments).toHaveBeenCalledTimes(count + 2);
       expect(next.pass.instances).toEqual(before.pass.instances);
-      expect(iterator).toHaveBeenCalledTimes(1);
+      expect(iterator).not.toHaveBeenCalled();
+      expect(slotIterator).toHaveBeenCalledTimes(1);
       iterator.mockRestore();
+      slotIterator.mockRestore();
     } finally {
       f.dispose();
     }

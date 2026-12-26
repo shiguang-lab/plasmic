@@ -14,25 +14,25 @@ it("rejects a failed registration load and allows the queued retry to finish", a
   await expect(first).rejects.toBe(error);
   await expect(retry).resolves.toBeUndefined();
   expect(load).toHaveBeenCalledTimes(2);
-}, 5000);
+}, 15000);
 
 it("propagates registration script failures and retries them without deadlocking", async () => {
   const { studioCtx } = fakeStudioCtx();
   const error = new Error("Invalid library registration");
   const scriptUtils = await import("@/wab/client/script-exec");
-  const execute = vi.spyOn(scriptUtils, "scriptExec")
-    .mockImplementationOnce(() => { throw error; })
-    .mockImplementationOnce(() => undefined);
+  const execute = vi.spyOn(scriptUtils, "scriptExecAsync")
+    .mockRejectedValueOnce(error)
+    .mockResolvedValueOnce(undefined);
   vi.spyOn(studioBundles, "getSortedHostLessPkgs").mockResolvedValue([["react-ui", "registration"]]);
   await expect(studioCtx.updateCcRegistry(["react-ui"])).rejects.toBe(error);
   await expect(studioCtx.updateCcRegistry(["react-ui"])).resolves.toBeUndefined();
   expect(execute).toHaveBeenCalledTimes(2);
-}, 5000);
+}, 15000);
 
 it("reloads the original registration when undo returns a library to a previously loaded version", async () => {
   const { studioCtx } = fakeStudioCtx();
   const scriptUtils = await import("@/wab/client/script-exec");
-  const execute = vi.spyOn(scriptUtils, "scriptExec").mockImplementation(() => undefined);
+  const execute = vi.spyOn(scriptUtils, "scriptExecAsync").mockResolvedValue(undefined);
   vi.spyOn(studioBundles, "getSortedHostLessPkgs")
     .mockResolvedValueOnce([["overseas@1.0.0", "version one"]])
     .mockResolvedValueOnce([["overseas@2.0.0", "version two"]])

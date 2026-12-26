@@ -95,7 +95,7 @@ it("toggles canvas interaction and reflects changes from other entry points", as
   expect(toggle.getAttribute("aria-pressed")).toBe("true");
   await act(async () => fireEvent.click(toggle));
   expect(ctx.isInteractiveMode).toBe(false);
-  expect(ctx.change).toHaveBeenCalledTimes(2);
+  expect(ctx.change).not.toHaveBeenCalled();
 
   await act(() => { ctx.isInteractiveMode = true; });
   expect(toggle.getAttribute("aria-pressed")).toBe("true");

@@ -223,17 +223,20 @@ export function NavigationArenaRow({
   const [renaming, setRenaming] = React.useState(false);
   const studioCtx = useStudioCtx();
   const canEditProject = useStore(studioCtx.uiEnvironment.store, (state) => state.canEditProject);
-  const isCurrentArena = useStudioArena(
+  const storeIsCurrentArena = useStudioArena(
     studioCtx,
     (state) => state.current?.uid === arena.uid,
   );
   const commentsStats = useStore(studioCtx.commentsCtx.store, (state) =>
     componentId ? state.commentStatsByComponent.get(componentId) : undefined,
   );
-  const { onClose } = ensure(
+  const { onClose, pendingTarget } = ensure(
     React.useContext(NavigationDropdownContext),
     "Expected NavigationDropdownContext",
   );
+  const isCurrentArena = pendingTarget
+    ? pendingTarget.type === "arena" && pendingTarget.arena.uid === arena.uid
+    : storeIsCurrentArena;
   const displayName = getFolderDisplayName(fullArenaName);
 
   const isPage = isPageArena(arena);
@@ -247,10 +250,7 @@ export function NavigationArenaRow({
             tooltip={uiT("Page settings")}
             onClick={(event) => {
               event.stopPropagation();
-              return studioCtx.changeUnsafe(() => {
-                studioCtx.pageSettingsPage = arena.component as PageComponent;
-                studioCtx.pageSettingsOpen = true;
-              });
+              studioCtx.openPageSettings(arena.component as PageComponent);
             }}
           >
             <Icon icon={GearIcon} />

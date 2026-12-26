@@ -3382,13 +3382,38 @@ export interface CanvasFrameInfo {
 }
 
 
+const repUuidKeyCache = new Map<string, string>();
+function cachedRepetitionUuidKey(uuid: string): string {
+  let key = repUuidKeyCache.get(uuid);
+  if (key === undefined) {
+    key = getRepetitionUuidInternalName(uuid);
+    repUuidKeyCache.set(uuid, key);
+  }
+  return key;
+}
+
 export function computeFullKey(ctx: RenderingCtx) {
-  const parts = ctx.valKey.split(".");
-  return parts
-    .map((uuid) => {
-      return `${uuid}[${ctx.env[getRepetitionUuidInternalName(uuid)] ?? 0}]`;
-    })
-    .join(".");
+  const valKey = ctx.valKey;
+  const env = ctx.env;
+  if (!valKey.includes(".")) {
+    return `${valKey}[${env[cachedRepetitionUuidKey(valKey)] ?? 0}]`;
+  }
+  let result = "";
+  let start = 0;
+  while (start <= valKey.length) {
+    const dot = valKey.indexOf(".", start);
+    const end = dot === -1 ? valKey.length : dot;
+    const uuid = valKey.slice(start, end);
+    if (start > 0) {
+      result += ".";
+    }
+    result += `${uuid}[${env[cachedRepetitionUuidKey(uuid)] ?? 0}]`;
+    if (dot === -1) {
+      break;
+    }
+    start = dot + 1;
+  }
+  return result;
 }
 
 export function computeCanvasSessionKey(ctx: RenderingCtx) {

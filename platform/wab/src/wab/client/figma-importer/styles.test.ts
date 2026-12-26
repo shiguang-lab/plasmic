@@ -345,4 +345,106 @@ describe("figma-importer styles", () => {
       maxHeight: "80px",
     });
   });
+
+  it("uses box-shadow for opaque clipped frames with text/vector children, and keeps drop-shadow otherwise", () => {
+    const shadowEffect = {
+      type: "DROP_SHADOW",
+      visible: true,
+      radius: 15,
+      spread: 0,
+      offset: { x: 0, y: 5 },
+      color: { r: 0.15, g: 0.29, b: 0.52, a: 0.12 },
+    };
+    const opaqueFill = {
+      type: "SOLID",
+      visible: true,
+      opacity: 1,
+      blendMode: "NORMAL",
+      color: { r: 1, g: 1, b: 1, a: 1 },
+    };
+    const baseFrame = {
+      type: "FRAME",
+      opacity: 1,
+      blendMode: "PASS_THROUGH",
+      isMask: false,
+      clipsContent: true,
+      overflowDirection: "NONE",
+      fills: [opaqueFill],
+      effects: [shadowEffect],
+      children: [{ type: "TEXT" }],
+    };
+
+    expect(styleForBlendMixin(baseFrame as any)).toEqual(
+      expect.arrayContaining([
+        { boxShadow: "0px 5px 15px 0px rgba(38, 74, 133, 0.12)" },
+      ]),
+    );
+
+    // Semi-transparent fill must keep drop-shadow so child alpha shapes are shadowed properly.
+    expect(
+      styleForBlendMixin({
+        ...baseFrame,
+        fills: [{ ...opaqueFill, opacity: 0.9 }],
+      } as any),
+    ).toEqual(
+      expect.arrayContaining([
+        { filter: "drop-shadow(0px 5px 7.5px rgba(38, 74, 133, 0.12))" },
+      ]),
+    );
+
+    // Unclipped frame with TEXT child must keep drop-shadow so overflowing content keeps its shadow.
+    expect(
+      styleForBlendMixin({
+        ...baseFrame,
+        clipsContent: false,
+      } as any),
+    ).toEqual(
+      expect.arrayContaining([
+        { filter: "drop-shadow(0px 5px 7.5px rgba(38, 74, 133, 0.12))" },
+      ]),
+    );
+
+    // Frame with visible LAYER_BLUR must keep drop-shadow.
+    expect(
+      styleForBlendMixin({
+        ...baseFrame,
+        effects: [
+          shadowEffect,
+          { type: "LAYER_BLUR", visible: true, radius: 4 },
+        ],
+      } as any),
+    ).toEqual(
+      expect.arrayContaining([
+        { filter: "drop-shadow(0px 5px 7.5px rgba(38, 74, 133, 0.12))" },
+      ]),
+    );
+
+    // Frame with visible OUTSIDE or CENTER stroke must keep drop-shadow.
+    for (const strokeAlign of ["OUTSIDE", "CENTER"]) {
+      expect(
+        styleForBlendMixin({
+          ...baseFrame,
+          strokeAlign,
+          strokes: [{ type: "SOLID", visible: true, color: { r: 0, g: 0, b: 0, a: 1 } }],
+        } as any),
+      ).toEqual(
+        expect.arrayContaining([
+          { filter: "drop-shadow(0px 5px 7.5px rgba(38, 74, 133, 0.12))" },
+        ]),
+      );
+    }
+
+    // INSIDE stroke stays inside the border-box, so box-shadow remains exact.
+    expect(
+      styleForBlendMixin({
+        ...baseFrame,
+        strokeAlign: "INSIDE",
+        strokes: [{ type: "SOLID", visible: true, color: { r: 0, g: 0, b: 0, a: 1 } }],
+      } as any),
+    ).toEqual(
+      expect.arrayContaining([
+        { boxShadow: "0px 5px 15px 0px rgba(38, 74, 133, 0.12)" },
+      ]),
+    );
+  });
 });

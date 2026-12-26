@@ -301,16 +301,18 @@ body
 
 .panning-grabbable
   cursor: $grab
-  .canvas-editor__viewport
-    pointer-events: none
+  .canvas-editor__viewport-click-guard
+    display: block
+    cursor: $grab
   .CanvasFrame__Label,
   .CanvasFrame__Config
     cursor: $grab
 
 .panning-grabbing
   cursor: $grabbing
-  .canvas-editor__viewport
-    pointer-events: none
+  .canvas-editor__viewport-click-guard
+    display: block
+    cursor: $grabbing
   .CanvasFrame__Label,
   .CanvasFrame__Config
     cursor: $grabbing
@@ -3966,6 +3968,17 @@ $color-stops-width: 100%
   position: absolute
   top: 0
   left: 0
+
+// Cached visited arenas keep their layout tree warm via content-visibility
+// so switching back avoids a synchronous full style/layout rebuild.
+.canvas-editor__frames--cached
+  content-visibility: hidden
+  contain-intrinsic-size: 0 0
+  visibility: hidden
+  pointer-events: none
+  position: absolute
+  top: 0
+  left: 0
 .canvas-editor__outer-main-area
   flex: 1
   display: flex
@@ -4132,8 +4145,10 @@ $color-stops-width: 100%
   --inverseZoom: 1
   transform: scale(1)
   transform-origin: 0 0
-  // Keep the scaled artboard layer promoted so panning translates on the GPU
-  will-change: transform
+  // Avoid will-change: transform here: on large scaled artboards (e.g. 11565×6480
+  // at 2× DPR), forcing a persistent GPU layer triggers Skia Graphite/Dawn tile
+  // corruption and blurry stale textures during zoom/pan. With opaque drop-shadows
+  // promoted to box-shadow, auto layer management stays fast (DawnWait ~5ms) and crisp.
 .canvas-editor__scaler__popup_live
   width: 100%
   height: 100%

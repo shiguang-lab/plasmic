@@ -23,7 +23,7 @@ import {
 import { useHostFrameCtx } from "@/wab/client/frame-ctx/host-frame-ctx";
 import { installPreviewAgentCursor } from "@/wab/client/copilot/agent-cursor";
 import { isComposingKeyEvent } from "@/wab/commons/components/ReactUtil";
-import { scriptExec } from "@/wab/client/script-exec";
+import { scriptExecAsync, yieldToMain } from "@/wab/client/script-exec";
 import { useI18n } from "@/wab/client/i18n";
 import { maybeToggleTrailingSlash } from "@/wab/client/utils/app-hosting-utils";
 import { isComponentArena } from "@/wab/shared/Arenas";
@@ -339,10 +339,14 @@ export function useLivePreview(previewCtx: PreviewCtx): LivePreview {
           );
           for (const [pkg, pkgModule] of modules) {
             if (!installedPkgsSet.has(pkg)) {
+              await yieldToMain();
               if (!isCurrentFrame()) {
                 return;
               }
-              scriptExec(win, pkgModule);
+              await scriptExecAsync(win, pkgModule);
+              if (!isCurrentFrame()) {
+                return;
+              }
               newInstalledPkgs.push(pkg);
             }
           }

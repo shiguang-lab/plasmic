@@ -44,6 +44,7 @@ it("renders every artboard as a plain rectangular frame without device chrome", 
   const component = mkComponent({ name: "Mobile", type: ComponentType.Page, tplTree: mkTplTag("div") });
   site.components.push(component);
   const frame = mkArenaFrame({ site, component, name: "Mobile", width: 393, height: 852, left: 0, top: 0 });
+  frame.heightMode = "hug";
   const arena = mkMixedArena("Mobile", [frame]); site.arenas.push(arena);
   const { studioCtx, app } = fakeStudioCtx({ site, initialUrl: "/projects/test?arena_type=custom&arena=Mobile" });
   await waitFor(() => expect(studioCtx.initialRouteReady).toBe(true));
@@ -268,6 +269,7 @@ it("renders transient page measurements without changing the authored viewport h
   const component = mkComponent({ name: "Measured page", type: ComponentType.Page, tplTree: mkTplTag("div") });
   site.components.push(component);
   const frame = mkArenaFrame({ site, component, name: "Measured", width: 800, height: 600, left: 0, top: 0 });
+  frame.heightMode = "hug";
   const arena = mkMixedArena("Measured", [frame]); site.arenas.push(arena);
   const { studioCtx, app } = fakeStudioCtx({ site, initialUrl: "/projects/test?arena_type=custom&arena=Measured" });
   await waitFor(() => expect(studioCtx.initialRouteReady).toBe(true));
@@ -282,6 +284,6 @@ it("renders transient page measurements without changing the authored viewport h
     act(() => updateAutoDerivedFrameHeight(frame, 1800));
     expect(container?.style.height).toBe("1800px"); expect(frame.height).toBe(600);
     act(() => updateAutoDerivedFrameHeight(frame, 500));
-    expect(container?.style.height).toBe("600px"); expect(frame.height).toBe(600);
+    expect(container?.style.height).toBe("500px"); expect(frame.height).toBe(600);
   } finally { mounted.unmount(); studioCtx.dispose(); }
 });

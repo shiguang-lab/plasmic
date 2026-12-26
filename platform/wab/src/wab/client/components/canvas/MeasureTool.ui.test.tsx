@@ -49,6 +49,7 @@ it("updates existing measurement lines on nested content scroll and cleans up wh
   const component = mkComponent({ name: "Measured page", type: ComponentType.Page, tplTree: mkTplTagX("div") });
   site.components.push(component);
   const frame = mkArenaFrame({ site, component, name: "Measured page", width: 400, height: 400 });
+  frame.heightMode = "hug";
   site.arenas.push(mkMixedArena("Measured", [frame]));
   const arenaState = new StudioArenaState({ site, modelSnapshots: models });
   const studioCtx = mockDeepAuto<StudioCtx>();

@@ -121,7 +121,6 @@ import { parentStackStyleProvider } from "@/wab/client/components/canvas/HoverBo
 import { useCanvasViewInputs, noCanvasModelFields, type CanvasViewFieldRecipe } from "@/wab/client/components/canvas/canvas-view-inputs";
 import { useStyleCells } from "@/wab/client/studio-ctx/style-inputs-react";
 import type { NativeStyleProvider } from "@/wab/client/studio-ctx/style-inputs";
-import { useCanvasGeometry } from "@/wab/client/studio-ctx/viewport-state";
 import { $$$ } from "@/wab/shared/TplQuery";
 import { isTplVariantable } from "@/wab/shared/core/tpls";
 import { ok, Result } from "neverthrow";
@@ -993,7 +992,7 @@ function HoverBoxGeometry({
   useContentEditorScope(viewCtx.studioCtx);
   useStudioRenderPolicy(viewCtx.studioCtx, (policy) => policy.fullPageHeight);
   const forceUpdate = useFrameForceUpdate(viewCtx.disposeSignal);
-  useCanvasGeometry(viewCtx.studioCtx);
+  useCanvasZoom(viewCtx.studioCtx);
 
   const focusedElt = !isKnownArenaFrame(target) ? target.node : undefined;
   const transformingObject = useStore(viewCtx.studioCtx.transformingObjectStore);
@@ -1063,9 +1062,13 @@ function HoverBoxes_(props: { studioCtx: StudioCtx }) {
   const transforming = useCanvasTransforming(studioCtx);
   const inserting = useStore(studioCtx.canvasInsertStore, (state) => !!(state.freestyle || state.dragInsert));
   // computeHoverBoxTargets resolves controlled frames through the registry
-  // command index; this subscription keeps that result reactive to a roster
-  // change without making every unrelated model commit clone the roster.
-  useViewRegistry(studioCtx, (entries) => entries);
+  // command index; scope this subscription to the current arena's frames so
+  // unrelated cached/background frame loads do not rerender HoverBoxes.
+  const arenaFrameRefs = useStudioArena(studioCtx, (state) => state.frames);
+  useViewRegistry(
+    studioCtx,
+    useShallow((entries) => entries.filter((entry) => arenaFrameRefs.includes(entry.frame))),
+  );
 
   const studioSelection = useStudioSelection(studioCtx, (state) => state);
   const viewCtx = studioSelection.view;

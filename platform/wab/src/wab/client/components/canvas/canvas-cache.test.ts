@@ -788,6 +788,8 @@ it("adopts reused subtree descendant subscriptions and ref-counts environments a
     } finally {
       f.owner.endRender(pass2);
     }
+    const modelSubIterator = vi.spyOn(f.owner["modelSubscriptions"], Symbol.iterator);
+    const envIterator = vi.spyOn(f.owner["environments"], Symbol.iterator);
     f.owner.commitRender(pass2);
 
     // Releasing firstListener must keep descendant subscription AND environment alive for secondListener.
@@ -803,6 +805,10 @@ it("adopts reused subtree descendant subscriptions and ref-counts environments a
     // Releasing secondListener now frees the environment cleanly.
     f.owner.releaseRenderListener(secondListener);
     expect(f.owner["environments"].has(envId)).toBe(false);
+    expect(modelSubIterator).not.toHaveBeenCalled();
+    expect(envIterator).not.toHaveBeenCalled();
+    modelSubIterator.mockRestore();
+    envIterator.mockRestore();
     expect(rootCtx2.onRenderInvalidated).toBe(secondListener);
   } finally {
     f.dispose();

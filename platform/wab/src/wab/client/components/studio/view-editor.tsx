@@ -1,6 +1,7 @@
 import { isComposingKeyEvent } from "@/wab/commons/components/ReactUtil";
 import type { Site } from "@/wab/shared/model/classes";
 import { createStore } from "zustand/vanilla";
+import { useShallow } from "zustand/react/shallow";
 import { useCurrentModelWorld } from "@/wab/client/components/variants/variant-model-world";
 import { useStudioRenderPolicy } from "@/wab/client/studio-ctx/studio-render-policy";
 import { useAutoOpenedUuid } from "@/wab/client/studio-ctx/auto-open-state";
@@ -2322,12 +2323,17 @@ export function ViewEditor_(props: ViewEditorProps) {
   React.useLayoutEffect(() => { controller.updateProps(props); }, [controller, props]);
   React.useLayoutEffect(() => { dbg.viewEditor = controller; return () => { if (dbg.viewEditor === controller) { delete dbg.viewEditor; } controller.dispose(); }; }, [controller]);
   const {marqueeBox, hasDrag} = useStore(controller.store);
-  const arenaInputs = useStore(studioCtx.arenaState.store);
+  const arenaInputs = useStore(
+    studioCtx.arenaState.store,
+    useShallow((state) => ({
+      current: state.current,
+      focusedMode: state.focusedMode,
+    })),
+  );
   const startup = useStore(studioCtx.startupStore);
   React.useLayoutEffect(() => {
     controller.applyInitialViewportLayout();
   }, [controller, startup.routeLoaded, startup.viewportLoaded, props.canvasLoading, arenaInputs.current]);
-  const registry = useStore(studioCtx.arenaState.viewRegistry.store);
   const insertion = useStore(studioCtx.canvasInsertStore);
   const draggingObject = useStore(studioCtx.draggingObjectStore);
   const isLive = useStudioLiveMode(studioCtx);
@@ -2456,15 +2462,9 @@ export function ViewEditor_(props: ViewEditorProps) {
                           type="file"
                           accept={".gif,.jpg,.jpeg,.png,.avif,.tif,.svg"}
                         />
-                        <>
-                          {!props.renderInteractive &&
-                            registry.map(({ view: vc, frame }) => (
-                              <DndMarkers
-                                key={frame.uid}
-                                viewCtx={vc}
-                              />
-                            ))}
-                        </>
+                        {!props.renderInteractive && (
+                          <DndMarkersLayer studioCtx={studioCtx} />
+                        )}
                         {!props.renderInteractive && viewCtx && (
                           <>
                             <DndAdoptee key="dnd-adoptee" />
@@ -2548,9 +2548,31 @@ export function ViewEditor_(props: ViewEditorProps) {
 
 }
 
+const DndMarkersLayer = React.memo(function DndMarkersLayer({
+  studioCtx,
+}: {
+  studioCtx: StudioCtx;
+}) {
+  const registry = useStore(studioCtx.arenaState.viewRegistry.store);
+  return (
+    <>
+      {registry.map(({ view: vc, frame }) => (
+        <DndMarkers key={frame.uid} viewCtx={vc} />
+      ))}
+    </>
+  );
+});
+
 function CanvasInsertionAlert({studioCtx}: {studioCtx: StudioCtx}) {
 
-    const arena = useStore(studioCtx.arenaState.store);
+    const arena = useStore(
+      studioCtx.arenaState.store,
+      useShallow((state) => ({
+        current: state.current,
+        kind: state.kind,
+        isEmpty: state.frames.length === 0,
+      })),
+    );
     const { freestyle: freestyleState, dragInsert: dragInsertState } = useStore(studioCtx.canvasInsertStore);
     if (freestyleState) {
       return (
@@ -2578,7 +2600,7 @@ function CanvasInsertionAlert({studioCtx}: {studioCtx: StudioCtx}) {
         </div>
       );
     }
-    if (!arena.current || arena.frames.length === 0) {
+    if (!arena.current || arena.isEmpty) {
       assert(
         arena.kind !== "component",
         `Component arenas cannot be empty`,

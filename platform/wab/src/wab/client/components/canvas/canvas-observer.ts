@@ -8,6 +8,45 @@ export interface CanvasObserverInput {
   subscribe(listener: () => void): () => void;
 }
 
+/** Share a single native abort listener per AbortSignal across all canvas
+ * observers so mounting thousands of nodes avoids O(N) EventTarget churn. */
+const abortHubs = new WeakMap<
+  AbortSignal,
+  { listeners: Set<() => void>; onAbort: () => void }
+>();
+
+function subscribeAbort(signal: AbortSignal, listener: () => void): () => void {
+  if (signal.aborted) {
+    listener();
+    return () => undefined;
+  }
+  let hub = abortHubs.get(signal);
+  if (!hub) {
+    const listeners = new Set<() => void>();
+    const onAbort = () => {
+      abortHubs.delete(signal);
+      const pending = [...listeners];
+      listeners.clear();
+      for (const cb of pending) {
+        cb();
+      }
+    };
+    hub = { listeners, onAbort };
+    abortHubs.set(signal, hub);
+    signal.addEventListener("abort", onAbort, { once: true });
+  }
+  hub.listeners.add(listener);
+  return () => {
+    const current = abortHubs.get(signal);
+    if (!current) { return; }
+    current.listeners.delete(listener);
+    if (!current.listeners.size) {
+      abortHubs.delete(signal);
+      signal.removeEventListener("abort", current.onAbort);
+    }
+  };
+}
+
 /** The projection holds a real ReactNode and the inputs/resources that produced
  * it. It can be evaluated during an external-store consistency check, so its
  * renderer must only return component elements and never call Hooks. */
@@ -16,6 +55,8 @@ export class CanvasObservedRenderSource {
   private dirty = true;
   private state: "pending" | "active" | "disposed";
   private stopInput?: () => void;
+  private stopViewAbort?: () => void;
+  private stopOwnerAbort?: () => void;
   private readonly listeners = new Set<() => void>();
 
   constructor(private readonly view: ViewCtx, private readonly render: (onRenderInvalidated: () => void) => React.ReactNode, private readonly input?: CanvasObserverInput, private readonly onUpdate?: () => void, lazy = false) {
@@ -33,8 +74,10 @@ export class CanvasObservedRenderSource {
     this.state = "active";
     this.dirty = true;
     this.view.trackCanvasObserver(this);
-    this.view.disposeSignal.addEventListener("abort", this.retire, { once: true });
-    this.view.canvasRenderOwner.lifetime.addEventListener("abort", this.retire, { once: true });
+    this.stopViewAbort = subscribeAbort(this.view.disposeSignal, this.retire);
+    if (this.state === "active") {
+      this.stopOwnerAbort = subscribeAbort(this.view.canvasRenderOwner.lifetime, this.retire);
+    }
   }
   private retire = () => {
     const listeners = [...this.listeners];
@@ -91,8 +134,8 @@ export class CanvasObservedRenderSource {
     this.state = "disposed";
     this.stopInput?.(); this.stopInput = undefined;
     this.listeners.clear();
-    this.view.disposeSignal.removeEventListener("abort", this.retire);
-    this.view.canvasRenderOwner.lifetime.removeEventListener("abort", this.retire);
+    this.stopViewAbort?.(); this.stopViewAbort = undefined;
+    this.stopOwnerAbort?.(); this.stopOwnerAbort = undefined;
     this.view.canvasRenderOwner.releaseRenderListener(this.invalidate);
     this.view.disposeCanvasObserver(this);
   }

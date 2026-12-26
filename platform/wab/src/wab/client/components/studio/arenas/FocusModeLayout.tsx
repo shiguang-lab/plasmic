@@ -8,7 +8,7 @@ import { ArenaFrame } from "@/wab/shared/model/classes";
 import React from "react";
 import { useStore } from "zustand";
 
-export const FocusModeLayout = function FocusModeLayout(props: {
+export const FocusModeLayout = React.memo(function FocusModeLayout(props: {
   studioCtx: StudioCtx;
   arena: FocusedDedicatedArena;
   onFrameLoad: (frame: ArenaFrame, canvasCtx: CanvasCtx) => void;
@@ -26,7 +26,7 @@ export const FocusModeLayout = function FocusModeLayout(props: {
       isFree={false}
     />
   );
-};
+});
 
 
 const noFocusedFrame: ModelFieldStore<ArenaFrame | undefined> = {

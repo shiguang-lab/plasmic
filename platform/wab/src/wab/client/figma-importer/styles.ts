@@ -457,11 +457,51 @@ export const styleForBlendMixin = (node: SceneNode): Array<Style> => {
   ];
 };
 
+function hasOpaqueSolidFill(node: SceneNode): boolean {
+  if (!("fills" in node) || !Array.isArray(node.fills)) {
+    return false;
+  }
+  return node.fills.some(
+    (paint) =>
+      paint.visible !== false &&
+      paint.type === "SOLID" &&
+      (paint.opacity ?? 1) >= 1 &&
+      (paint.color.a ?? 1) >= 1 &&
+      (!paint.blendMode ||
+        paint.blendMode === "NORMAL" ||
+        paint.blendMode === "PASS_THROUGH"),
+  );
+}
+
 function shouldUseBoxShadow(node: SceneNode) {
   if (!boxShadowNodeTypes.includes(node.type)) {
     return false;
   }
   if (!hasChildren(node) || !node.children) {
+    return true;
+  }
+  const clipsWithoutScroll =
+    "clipsContent" in node &&
+    node.clipsContent === true &&
+    (!("overflowDirection" in node) ||
+      !node.overflowDirection ||
+      node.overflowDirection === "NONE");
+  const hasLayerBlur = (node.effects || []).some(
+    (effect) => effect.visible && effect.type === "LAYER_BLUR",
+  );
+  const hasOuterStroke =
+    "strokeAlign" in node &&
+    (node.strokeAlign === "OUTSIDE" || node.strokeAlign === "CENTER") &&
+    "strokes" in node &&
+    Array.isArray(node.strokes) &&
+    node.strokes.some((paint) => paint.visible !== false);
+  if (
+    clipsWithoutScroll &&
+    !node.isMask &&
+    !hasLayerBlur &&
+    !hasOuterStroke &&
+    hasOpaqueSolidFill(node)
+  ) {
     return true;
   }
 

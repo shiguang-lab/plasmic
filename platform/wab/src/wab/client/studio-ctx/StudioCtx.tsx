@@ -121,7 +121,7 @@ import {
 import { PLATFORM } from "@/wab/client/platform";
 import { clearIdleCallback, requestIdleCallback } from "@/wab/client/requestidlecallback";
 import { plasmicExtensionAvailable } from "@/wab/client/screenshot-util";
-import { scriptExec } from "@/wab/client/script-exec";
+import { scriptExecAsync, yieldToMain } from "@/wab/client/script-exec";
 import { ViewportCtx } from "@/wab/client/studio-ctx/ViewportCtx";
 import { CommentsCtx } from "@/wab/client/studio-ctx/comments-ctx";
 import { ComponentCtx } from "@/wab/client/studio-ctx/component-ctx";
@@ -443,6 +443,7 @@ import { reorderPageArenaCols } from "@/wab/shared/page-arenas";
 import {
   ensurePageOverviewArena,
   findPageOverviewArena,
+  needsPageOverviewUpdate,
 } from "@/wab/shared/page-overview";
 import { getAccessLevelToResource, getUniqueUsersFromApiPermissions } from "@/wab/shared/perms";
 import {
@@ -967,7 +968,14 @@ export class StudioCtx extends WithDbCtx {
     }
 
     const handlePageHide = () => {
-      if (this.currentArena && this.viewportCtx && this.focusedViewCtx()) {
+      this.flushPendingWheelScroll();
+      if (
+        this.currentArena &&
+        this.viewportCtx &&
+        (this.focusedViewCtx() ||
+          (isMixedArena(this.currentArena) &&
+            this.currentArena.children.length > 0))
+      ) {
         this.persistArenaViewport(
           this.currentArena,
           this.getCurrentStudioViewportSnapshot(),
@@ -1216,27 +1224,27 @@ export class StudioCtx extends WithDbCtx {
           getVersionForCanvasPackages(this.hostLessPkgsFrame.contentWindow),
           this.site,
         );
-        (() => {
-          for (const pkg of installedHostlessPkgs(this)) {
-            if (!currentPackages.has(pkg)) {
-              removeInstalledHostlessPkg(this, pkg);
-            }
+        for (const pkg of installedHostlessPkgs(this)) {
+          if (!currentPackages.has(pkg)) {
+            removeInstalledHostlessPkg(this, pkg);
           }
-          // Install everything before clearing the registry so revision-keyed
-          // derivations recompute once, after the whole batch lands.
-          for (const [pkg, pkgModule] of pkgsData) {
-            if (!hasInstalledHostlessPkg(this, pkg)) {
-              const hostLessWindow = ensure(
-                this.hostLessPkgsFrame.contentWindow,
-                "hostless window must be non null",
-              );
-              scriptExec(hostLessWindow, pkgModule);
-              addInstalledHostlessPkg(this, pkg);
-            }
+        }
+        // Install everything before clearing the registry so revision-keyed
+        // derivations recompute once, after the whole batch lands.
+        for (const [pkg, pkgModule] of pkgsData) {
+          if (this.canvasLoadingDisposed) { return; }
+          if (!hasInstalledHostlessPkg(this, pkg)) {
+            const hostLessWindow = this.hostLessPkgsFrame.contentWindow;
+            if (!hostLessWindow) { return; }
+            await yieldToMain();
+            if (this.canvasLoadingDisposed) { return; }
+            await scriptExecAsync(hostLessWindow, pkgModule);
+            if (this.canvasLoadingDisposed) { return; }
+            addInstalledHostlessPkg(this, pkg);
           }
-          // Clear the memoized map
-          this.hostLessRegistry.clear();
-        })();
+        }
+        // Clear the memoized map
+        this.hostLessRegistry.clear();
       });
     await this.hostLessPkgsLock;
   }
@@ -2594,7 +2602,14 @@ export class StudioCtx extends WithDbCtx {
 
   dispose() {
     if (this.canvasLoadingDisposed) { return; }
-    if (this.currentArena && this.viewportCtx && this.focusedViewCtx()) {
+    this.flushPendingWheelScroll();
+    if (
+      this.currentArena &&
+      this.viewportCtx &&
+      (this.focusedViewCtx() ||
+        (isMixedArena(this.currentArena) &&
+          this.currentArena.children.length > 0))
+    ) {
       this.persistArenaViewport(
         this.currentArena,
         this.getCurrentStudioViewportSnapshot(),
@@ -2604,6 +2619,11 @@ export class StudioCtx extends WithDbCtx {
       cancelAnimationFrame(this.selectionPaintFrame);
     }
     clearTimeout(this.selectionPaintTask);
+    if (this.arenaGcIdleHandle !== undefined) {
+      clearIdleCallback(this.arenaGcIdleHandle);
+      this.arenaGcIdleHandle = undefined;
+    }
+    this.clearPendingWheelScroll();
     this.canvasLoadingDisposed = true;
     this.bindProjectSearchInput(null);
     this.exitNativeModelOwner();
@@ -2643,6 +2663,10 @@ export class StudioCtx extends WithDbCtx {
     this.modelCommitListeners.clear();
     this.fontManager.dispose();
     window.clearInterval(this.asyncSaverTimer);
+    if (this.arenaGcIdleHandle !== undefined) {
+      clearIdleCallback(this.arenaGcIdleHandle);
+      this.arenaGcIdleHandle = undefined;
+    }
     this.desktopDraft?.dispose();
     this.desktopDraft = undefined;
     spawn(this.stopListeningForSocketEvents());
@@ -2772,6 +2796,7 @@ export class StudioCtx extends WithDbCtx {
     snapshot: StudioViewportSnapshot,
     restoreFrameFocus: boolean,
   ) {
+    this.clearPendingWheelScroll();
     if (restoreFrameFocus) {
       this.setStudioFocusOnFrame({
         frame: snapshot.focusedArenaFrame,
@@ -3145,7 +3170,10 @@ export class StudioCtx extends WithDbCtx {
     } else if (saved) {
       this.initialEditorView = null;
       if (!this.focusedFrame() && !this.focusedViewCtx()) {
-        this.setStudioFocusOnFrame({ frame: this.initialCanvasFrames[0], autoZoom: false });
+        this.setStudioFocusOnFrame({
+          frame: isMixedArena(this.currentArena) ? undefined : this.initialCanvasFrames[0],
+          autoZoom: false,
+        });
       }
       this.tryZoomToFitArena();
     }
@@ -3197,7 +3225,12 @@ export class StudioCtx extends WithDbCtx {
       if (!this.siteInfo.publishedTemplateVersion) {
         await this.handleBranchChange(branchName, branchVersion, branchRevision);
       }
-      if (this.canvasLoadingDisposed) { return; }
+      if (
+        this.canvasLoadingDisposed ||
+        createPath(this.appCtx.history.location) !== createPath(location)
+      ) {
+        return;
+      }
       if (match.pageOverview) {
         void this.openPageOverview();
         return;
@@ -3307,6 +3340,17 @@ export class StudioCtx extends WithDbCtx {
     threadId: string | undefined,
     opts?: StudioChangeOpts,
   ) {
+    if (this.canvasLoadingDisposed) { return ok(); }
+    if (arenaName) {
+      const targetArena = getArenaByNameOrUuidOrPath(
+        this.site,
+        arenaName,
+        arenaType,
+      );
+      if (targetArena && this.currentArena === targetArena) {
+        return ok();
+      }
+    }
     return this.change(() => {
       if (this.canvasLoadingDisposed) { return ok(); }
       const currentArena = this.currentArena;
@@ -3408,11 +3452,17 @@ export class StudioCtx extends WithDbCtx {
     try {
       // Stop any active animation previews before switching arenas
       this.styleMgr.stopAllAnimationPreviews();
+      this.flushPendingWheelScroll();
 
       const prevFocusedViewCtx = this.focusedViewCtx();
       const prevArena = this.currentArena;
 
-      if (prevFocusedViewCtx && prevArena) {
+      if (
+        prevArena &&
+        this.viewportCtx &&
+        (prevFocusedViewCtx ||
+          (isMixedArena(prevArena) && prevArena.children.length > 0))
+      ) {
         const now = Date.now();
         const snapshot = this.getCurrentStudioViewportSnapshot();
         this.arenaState.rememberViewport(prevArena, snapshot, now);
@@ -3440,12 +3490,11 @@ export class StudioCtx extends WithDbCtx {
               )
             : undefined);
         if (savedViewport) {
-          this.restoreStudioViewportSnapshot(savedViewport, true);
-
-          // We dispatch a framesChanged event, as new frames are now rendered,
-          // so that hoverbox can position itself properly
-          const lifetime = this.arenaState.lifetime();
-          defer(() => { if (this.arenaState.isCurrentLifetime(lifetime) && this.currentArena === arena) { this.framesChanged.dispatch(); } });
+          const restoreFocus = !isMixedArena(arena);
+          if (!restoreFocus) {
+            this.setStudioFocusOnFrame({ frame: undefined, autoZoom: false });
+          }
+          this.restoreStudioViewportSnapshot(savedViewport, restoreFocus);
         } else {
           if (isDedicatedArena(arena) && !opts?.noFocusedModeChange) {
             // Dedicated/focused based on the following order of precedence
@@ -3468,7 +3517,10 @@ export class StudioCtx extends WithDbCtx {
           }
 
           if (this.initialRouteReady || !this.hasInitialEditorView) {
-            this.setStudioFocusOnFrame({ frame: getArenaFrames(arena)[0], autoZoom: false });
+            this.setStudioFocusOnFrame({
+              frame: isMixedArena(arena) ? undefined : getArenaFrames(arena)[0],
+              autoZoom: false,
+            });
             const lifetime = this.arenaState.lifetime();
             if (
               this.viewportCtx &&
@@ -3493,8 +3545,24 @@ export class StudioCtx extends WithDbCtx {
 
       return;
     } finally {
-      this.maybeGarbageCollectArenas();
+      this.scheduleGarbageCollectArenas();
     }
+  }
+
+  private arenaGcIdleHandle: ReturnType<typeof requestIdleCallback> | undefined;
+
+  private scheduleGarbageCollectArenas() {
+    if (this.arenaGcIdleHandle !== undefined || this.canvasLoadingDisposed) {
+      return;
+    }
+    const lifetime = this.arenaState.lifetime();
+    this.arenaGcIdleHandle = requestIdleCallback(() => {
+      this.arenaGcIdleHandle = undefined;
+      if (this.canvasLoadingDisposed || !this.arenaState.isCurrentLifetime(lifetime)) {
+        return;
+      }
+      this.maybeGarbageCollectArenas();
+    });
   }
 
   /**
@@ -4206,30 +4274,23 @@ export class StudioCtx extends WithDbCtx {
     if (this.contentEditorMode) {
       return false;
     }
-    const pages = this.site.components.filter(isPageComponent);
-    if (pages.length === 0) {
+    if (!this.site.components.some(isPageComponent)) {
       return false;
     }
-    const existing = findPageOverviewArena(this.site);
-    return (
-      this.canSave() ||
-      (!!existing &&
-        pages.every((page) =>
-          existing.children.some((frame) => frame.container.component === page),
-        ))
-    );
+    return this.canSave() || !needsPageOverviewUpdate(this.site);
   }
 
   openPageOverview = async () => {
     if (!this.canOpenPageOverview) {
       return;
     }
-    const arena = this.canSave()
-      ? await this.changeUnsafe(() => ensurePageOverviewArena(this.tplMgr()))
-      : findPageOverviewArena(this.site);
+    const existing = findPageOverviewArena(this.site);
+    const arena =
+      this.canSave() && needsPageOverviewUpdate(this.site)
+        ? await this.changeUnsafe(() => ensurePageOverviewArena(this.tplMgr()))
+        : existing;
     if (arena) {
       this.switchToArena(arena);
-      defer(() => this.tryZoomToFitArena());
     }
   };
 
@@ -5093,6 +5154,7 @@ export class StudioCtx extends WithDbCtx {
   };
 
   startPanning = (e: MouseEvent) => {
+    this.flushPendingWheelScroll();
     const initScroll = this.viewportCtx!.scroll();
     this.panningState = {
       initScreenX: e.screenX,
@@ -5262,6 +5324,27 @@ export class StudioCtx extends WithDbCtx {
 
   // Used when zoom by wheel
   private wheelZoomState?: WheelZoomState;
+  private wheelScrollRafId?: number;
+  private pendingWheelScrollDeltaX = 0;
+  private pendingWheelScrollDeltaY = 0;
+
+  private clearPendingWheelScroll = () => {
+    if (this.wheelScrollRafId !== undefined) {
+      cancelAnimationFrame(this.wheelScrollRafId);
+      this.wheelScrollRafId = undefined;
+    }
+    this.pendingWheelScrollDeltaX = 0;
+    this.pendingWheelScrollDeltaY = 0;
+  };
+
+  private flushPendingWheelScroll = () => {
+    const dx = this.pendingWheelScrollDeltaX;
+    const dy = this.pendingWheelScrollDeltaY;
+    this.clearPendingWheelScroll();
+    if (!this.canvasLoadingDisposed && (dx !== 0 || dy !== 0)) {
+      this.viewportCtx?.scrollBy(new Pt(dx, dy));
+    }
+  };
   handleCanvasWheel = (e: WheelEvent) => {
     // Called when e came from studio and not a canvas iframe
     if (this.canvasClipper().contains(e.target as HTMLElement)) {
@@ -5329,7 +5412,20 @@ export class StudioCtx extends WithDbCtx {
           // we swap deltas to scroll horizontally
           [e.deltaY * 0.5, e.deltaX * 0.5];
 
-    this.viewportCtx!.scrollBy(new Pt(deltaX, deltaY));
+    this.pendingWheelScrollDeltaX += deltaX;
+    this.pendingWheelScrollDeltaY += deltaY;
+    if (this.wheelScrollRafId === undefined) {
+      this.wheelScrollRafId = requestAnimationFrame(() => {
+        this.wheelScrollRafId = undefined;
+        const dx = this.pendingWheelScrollDeltaX;
+        const dy = this.pendingWheelScrollDeltaY;
+        this.pendingWheelScrollDeltaX = 0;
+        this.pendingWheelScrollDeltaY = 0;
+        if (!this.canvasLoadingDisposed && (dx !== 0 || dy !== 0)) {
+          this.viewportCtx?.scrollBy(new Pt(dx, dy));
+        }
+      });
+    }
 
     const shouldAbsorbMove = () => {
       // We normally do want to absorb the wheel event that we are handling as
@@ -5377,6 +5473,7 @@ export class StudioCtx extends WithDbCtx {
     topClientX: number,
     topClientY: number,
   ) => {
+    this.flushPendingWheelScroll();
     e.preventDefault();
     e.stopPropagation();
 
@@ -5524,23 +5621,27 @@ export class StudioCtx extends WithDbCtx {
     const topBar = document
       .querySelector<HTMLElement>(".canvas-editor__top-bar")
       ?.getBoundingClientRect();
-    const right = document
-      .querySelector<HTMLElement>(".canvas-editor__right-pane")
-      ?.getBoundingClientRect();
+    const rightEl = document.querySelector<HTMLElement>(
+      ".canvas-editor__right-pane",
+    );
+    const rightOpen = rightEl?.getAttribute("data-open");
+    const right =
+      rightOpen === "false" ? undefined : rightEl?.getBoundingClientRect();
     const controls = document
       .querySelector<HTMLElement>("[data-test-id=canvas-view-controls]")
       ?.getBoundingClientRect();
-    const rightVisible =
-      right?.width && right.left < clipper.right ? right : undefined;
-    const willShowRightPane =
-      !rightVisible &&
+    const showRightPane =
       this.isDevMode &&
       !this.panelsHidden &&
       !this.rightPanelStore.getState().collapsed &&
-      (this.showComments() ||
+      ((this.showComments() && this.showCommentsPanel) ||
         !!this.focusedFrame() ||
         !!this.focusedViewCtx() ||
         this.focusedFrames().length > 1);
+    const rightVisible =
+      showRightPane && right?.width && right.left < clipper.right
+        ? right
+        : undefined;
     return {
       left: Math.max(
         DEFAULT_ZOOM_PADDING,
@@ -5549,7 +5650,7 @@ export class StudioCtx extends WithDbCtx {
       ),
       right: rightVisible
         ? Math.max(DEFAULT_ZOOM_PADDING, clipper.right - rightVisible.left + 20)
-        : willShowRightPane
+        : showRightPane
           ? 240 + 8 + 20
           : DEFAULT_ZOOM_PADDING,
       top: topBar?.height
@@ -9050,6 +9151,21 @@ export class StudioCtx extends WithDbCtx {
   }
 
   private syncAfterChangesInternal(summary: ChangeSummary, complete?: () => void) {
+    if (summary.changes.length === 0) {
+      // No model fields changed (e.g. post-eval callbacks or pure UI commands);
+      // skip dependency/font/style/snapshot/inspector model scans.
+      this.arenaState.prepareModelCommit(summary.changes);
+      this.prepareNativeArenaInputs(summary.changes);
+      complete?.();
+      this.commitPendingArenaRoute();
+      this.syncHoveredViewCtx();
+      this.notifyInspectorFocusChanged();
+      this.viewCtxs.forEach((view) => view.variants.publishCommit());
+      this.viewCtxs.forEach((view) => view.styleInputs.publishCommit());
+      this.singleRsStyleInputs.publishCommit();
+      return undefined;
+    }
+
     // Sync dependency manager
     this.projectDependencyManager.syncDirectDeps();
 
@@ -9302,6 +9418,11 @@ export class StudioCtx extends WithDbCtx {
   }
   set pageSettingsOpen(open: boolean) {
     this.pageSettingsStore.setState((previous) => previous.open === open ? previous : { open });
+  }
+  openPageSettings(page: PageComponent) {
+    this.pageSettingsStore.setState((previous) =>
+      previous.page === page && previous.open ? previous : { page, open: true },
+    );
   }
 
   siteIsEmpty() {
@@ -9571,6 +9692,9 @@ export class StudioCtx extends WithDbCtx {
         } finally {
           finish();
           stopStatus();
+          // Yield a macrotask between frame loads so queued input events and
+          // StudioLoading dismissal can paint before starting the next frame.
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
         }
       } finally {
         this.wakeCanvasLoad = undefined;
