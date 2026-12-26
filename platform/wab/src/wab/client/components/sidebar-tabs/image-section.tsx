@@ -19,7 +19,6 @@ import {
   LabeledItemRow,
   LabeledStyleColorItemRow,
 } from "@/wab/client/components/sidebar/sidebar-helpers";
-import { DefinedIndicator } from "@/wab/client/components/style-controls/DefinedIndicator";
 import { ImageAssetPreviewAndPicker } from "@/wab/client/components/style-controls/ImageSelector";
 import {
   StylePanelSection,
@@ -235,7 +234,6 @@ function ImageSectionBody(props: { expsProvider: TplExpsProvider; ancestorSlot?:
           overlay={imageMenu}
           className="panel-row style-wrapper"
         >
-          <DefinedIndicator type={definedIndicator} label={uiT("Image")} />
           <DefaultVariableImagePicker
             studioCtx={studioCtx}
             ownerComponent={ownerComponent}
@@ -248,7 +246,6 @@ function ImageSectionBody(props: { expsProvider: TplExpsProvider; ancestorSlot?:
             overlay={imageMenu}
             className="panel-row style-wrapper"
           >
-            <DefinedIndicator type={definedIndicator} label={uiT("Image")} />
             <LabeledItemRow
               label={uiT("Image URL")}
               menu={imageMenu}
@@ -370,7 +367,6 @@ function ImageSectionBody(props: { expsProvider: TplExpsProvider; ancestorSlot?:
           overlay={imageMenu}
           className="panel-row style-wrapper"
         >
-          <DefinedIndicator type={definedIndicator} label={uiT("Image")} />
           <ContextMenuIndicator
             menu={imageMenu}
             showDynamicValueButton={!isIcon}

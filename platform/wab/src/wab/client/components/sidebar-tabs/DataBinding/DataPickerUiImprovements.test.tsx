@@ -57,6 +57,7 @@ describe("DataPicker UI Improvements", () => {
         preview.mockClear();
         scan.mockClear();
         fireEvent.change(input, { target: { value: "absent-field" } });
+        expect((input as HTMLInputElement).value).toBe("absent-field");
         await waitFor(() => expect(scan).toHaveBeenCalledWith("value-999"));
         expect(preview.mock.calls.filter(([path]) => path[0] === "records")).toHaveLength(0);
         fireEvent.change(input, { target: { value: "label" } });

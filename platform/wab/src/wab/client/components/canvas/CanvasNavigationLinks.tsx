@@ -142,7 +142,7 @@ function NavigationFrame({ view, frames, selected, onSelect }: { view: ViewCtx; 
     field(view.site, "components");
     const pages = view.site.components.filter(isPageComponent);
     pages.forEach((page) => { field(page, "name", "pageMeta"); if (page.pageMeta) { field(page.pageMeta, "path"); } });
-    frames.forEach(({ frame }) => { field(frame, "left", "top", "width", "height", "widthMode", "heightMode", "container"); field(frame.container, "component"); });
+    frames.forEach(({ frame }) => { field(frame, "left", "top", "width", "height", "widthMode", "heightMode", "sourceFrame", "container"); if (frame.sourceFrame) { field(frame.sourceFrame, "width", "height", "widthMode", "heightMode"); } field(frame.container, "component"); });
     collectPageNavigations(view.arenaFrame().container.component, pages, (tpl) => view.effectiveCurrentVariantSetting(tpl).variantSettings, field);
   }, [view, frames, variants, renderCount]);
   const selectLinks = React.useCallback(() => collectPageNavigations(view.arenaFrame().container.component, view.site.components.filter(isPageComponent), (tpl) => view.effectiveCurrentVariantSetting(tpl).variantSettings), [view]);
@@ -238,7 +238,11 @@ function NavigationFrame({ view, frames, selected, onSelect }: { view: ViewCtx; 
         }
       }
     }
-    const stopViewport = subscribeViewport(studio, (state) => state, schedule);
+    const stopViewport = subscribeViewport(
+      studio,
+      (state) => `${state.scale}:${state.isTransforming}`,
+      schedule,
+    );
     const stopDrag = studio.draggingObjectStore.subscribe(schedule);
     const stopTransform = studio.transformingObjectStore.subscribe(schedule);
     const viewStops = frames.flatMap((item) => {
@@ -423,7 +427,11 @@ function ArenaConnectorsLayer({
         pending = requestAnimationFrame(update);
       }
     };
-    const stopViewport = subscribeViewport(studioCtx, (s) => s, schedule);
+    const stopViewport = subscribeViewport(
+      studioCtx,
+      (state) => `${state.scale}:${state.isTransforming}`,
+      schedule,
+    );
     const stopDrag = studioCtx.draggingObjectStore.subscribe(schedule);
     const stopTransform = studioCtx.transformingObjectStore.subscribe(schedule);
     const framesChanged = studioCtx.framesChanged.add(schedule);

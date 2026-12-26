@@ -748,3 +748,103 @@ it("retains cached descendant inputs across a committed hit and releases descend
     expect(invalidate).not.toHaveBeenCalled();
   } finally { f.dispose(); }
 });
+
+it("adopts reused subtree descendant subscriptions and ref-counts environments across listeners", () => {
+  const f = fixture();
+  const child = mkTplTagX("span");
+  const root = mkTplTagX("div", {}, [child]);
+  const firstListener = vi.fn();
+  const secondListener = vi.fn();
+  const rootCtx1 = { ...f.context("adopt"), onRenderInvalidated: firstListener };
+  const childCtx1 = { ...f.context("adopt.child"), onRenderInvalidated: firstListener };
+  const rootCtx2 = { ...f.context("adopt"), onRenderInvalidated: secondListener };
+  const envId = "adopt-env";
+  try {
+    // Pass 1 renders root + child + environment under firstListener.
+    const pass1 = f.owner.beginRender(firstListener);
+    try {
+      f.owner.render(root, rootCtx1, () => {
+        const kid = f.owner.render(child, childCtx1, () => {
+          f.owner.retainEnvironment(childCtx1, envId, { env: childCtx1.env, wrappingEnv: childCtx1.wrappingEnv });
+          return React.createElement(child.tag);
+        });
+        return React.createElement("div", {}, kid);
+      });
+    } finally {
+      f.owner.endRender(pass1);
+    }
+    f.owner.commitRender(pass1);
+
+    // Simulate a pass2 hitting a cached root subtree whose descendants still carry firstListener.
+    const pass2 = f.owner.beginRender(secondListener);
+    try {
+      // Populate pass2.reused directly via root's hit entry.
+      const resource = f.owner["instances"].get(computeCanvasSessionKey(rootCtx1))!;
+      resource.listeners.add(secondListener);
+      pass2.instances.add(computeCanvasSessionKey(rootCtx1));
+      const reused = new Map<string, Set<() => void>>();
+      reused.set(resource.fullKey, new Set([firstListener]));
+      pass2.reused.set(rootCtx1.renderSlotInstance, reused);
+    } finally {
+      f.owner.endRender(pass2);
+    }
+    f.owner.commitRender(pass2);
+
+    // Releasing firstListener must keep descendant subscription AND environment alive for secondListener.
+    f.owner.releaseRenderListener(firstListener);
+    expect(f.owner["environments"].has(envId)).toBe(true);
+
+    child.tag = "strong";
+    f.snapshots.sync([{ type: "update", oldValue: "span", newValue: "strong", changeNode: { inst: child, field: "tag" } }]);
+    f.commits.forEach((notify) => notify({ type: "commit" }));
+    expect(firstListener).not.toHaveBeenCalled();
+    expect(secondListener).toHaveBeenCalledTimes(1);
+
+    // Releasing secondListener now frees the environment cleanly.
+    f.owner.releaseRenderListener(secondListener);
+    expect(f.owner["environments"].has(envId)).toBe(false);
+    expect(rootCtx2.onRenderInvalidated).toBe(secondListener);
+  } finally {
+    f.dispose();
+  }
+});
+
+it("stops invalidatePaths at a nested CanvasObserver boundary without notifying outer ancestors", () => {
+  const f = fixture();
+  const leaf = mkTplTagX("span");
+  const section = mkTplTagX("div", {}, [leaf]);
+  const root = mkTplTagX("div", {}, [section]);
+  const rootListener = vi.fn();
+  const sectionListener = vi.fn();
+  const rootCtx = { ...f.context("bound"), onRenderInvalidated: rootListener };
+  const sectionCtx = { ...f.context("bound.section"), onRenderInvalidated: sectionListener };
+  const leafCtx = { ...f.context("bound.section.leaf"), onRenderInvalidated: sectionListener };
+  try {
+    const passRoot = f.owner.beginRender(rootListener);
+    try {
+      f.owner.render(root, rootCtx, () => React.createElement("div"));
+    } finally {
+      f.owner.endRender(passRoot);
+    }
+    f.owner.commitRender(passRoot);
+
+    const passSection = f.owner.beginRender(sectionListener);
+    try {
+      f.owner.render(section, sectionCtx, () =>
+        f.owner.render(leaf, leafCtx, () => React.createElement(leaf.tag)),
+      );
+    } finally {
+      f.owner.endRender(passSection);
+    }
+    f.owner.commitRender(passSection);
+
+    f.owner.invalidateInstance(computeCanvasSessionKey(leafCtx), true);
+    expect(sectionListener).toHaveBeenCalledTimes(1);
+    expect(rootListener).not.toHaveBeenCalled();
+    expect(f.owner["instances"].has(computeCanvasSessionKey(rootCtx))).toBe(true);
+    expect(f.owner["instances"].has(computeCanvasSessionKey(sectionCtx))).toBe(false);
+    expect(f.owner["instances"].has(computeCanvasSessionKey(leafCtx))).toBe(false);
+  } finally {
+    f.dispose();
+  }
+});

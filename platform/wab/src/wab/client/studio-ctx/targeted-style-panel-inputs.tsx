@@ -205,7 +205,8 @@ export class TargetedStylePanelInputs {
       const vtm = input.view.variantTplMgr(), target = frame ? vtm.getRootVariantCombo() : vtm.getTargetVariantComboForNode(tpl), active = frame ? target : [...vtm.getActivatedVariantsForNode(tpl)];
       values.push(target.map((value) => value.uid).join("."), active.map((value) => value.uid).join("."));
       if (frame) {
-        expose(frame, "container", "viewMode", "bgColor", "width", "height"); expose(frame.container, "component"); expose(frame.container.component, "type");
+        expose(frame, "container", "viewMode", "bgColor", "width", "height", "sourceFrame"); expose(frame.container, "component"); expose(frame.container.component, "type");
+        if (frame.sourceFrame) { expose(frame.sourceFrame, "width", "height", "widthMode", "heightMode"); }
         field(this.site, "activeTheme");
         const theme = this.site.activeTheme;
         if (theme) { field(theme, "defaultStyle", "styles"); mixin(theme.defaultStyle); theme.styles.forEach((style) => { field(style, "selector", "style"); mixin(style.style); }); }

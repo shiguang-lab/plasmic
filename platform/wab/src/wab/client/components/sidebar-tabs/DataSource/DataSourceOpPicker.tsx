@@ -2756,7 +2756,6 @@ const JsonWithSchemaEditorContent = React.memo(function JsonWithSchemaEditor_({
   showInputToggle,
   showAsIndentedRow,
   hideLabel,
-  hideDefinedIndicator,
   exprCtx,
   "data-plasmic-prop": dataPlasmicProp,
 }: {
@@ -2774,7 +2773,6 @@ const JsonWithSchemaEditorContent = React.memo(function JsonWithSchemaEditor_({
   showInputToggle?: boolean;
   showAsIndentedRow?: boolean;
   hideLabel?: boolean;
-  hideDefinedIndicator?: boolean;
   exprCtx: ExprCtx;
   "data-plasmic-prop"?: string;
 }) {
@@ -2939,13 +2937,6 @@ const JsonWithSchemaEditorContent = React.memo(function JsonWithSchemaEditor_({
             return (
               <WithContextMenu overlay={menu}>
                 <div className="flex-row fill-width flex-vcenter">
-                  {!hideDefinedIndicator && (
-                    <div className={styles.blueIndicatorContainer}>
-                      {value && fieldName in value && (
-                        <div className={styles.blueIndicator} />
-                      )}
-                    </div>
-                  )}
                   <div className="flex-col fill-width">
                     <ListBoxItem
                       menu={menu}

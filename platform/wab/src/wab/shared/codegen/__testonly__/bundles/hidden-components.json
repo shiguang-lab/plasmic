@@ -592,7 +592,10 @@
           "name": "",
           "top": null,
           "left": null,
-          "__type": "ArenaFrame"
+          "__type": "ArenaFrame",
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "14363068": {
           "name": null,
@@ -976,7 +979,10 @@
           "name": "",
           "top": null,
           "left": null,
-          "__type": "ArenaFrame"
+          "__type": "ArenaFrame",
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "62885066": {
           "name": null,
@@ -1036,7 +1042,10 @@
           "name": "",
           "top": null,
           "left": null,
-          "__type": "ArenaFrame"
+          "__type": "ArenaFrame",
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "62885072": {
           "name": null,
@@ -1750,7 +1759,10 @@
           "name": "",
           "top": null,
           "left": null,
-          "__type": "ArenaFrame"
+          "__type": "ArenaFrame",
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "fqj4YTzb4xOz": {
           "uuid": "B5CbGpz17vnV",
@@ -1767,7 +1779,10 @@
           "name": "",
           "top": null,
           "left": null,
-          "__type": "ArenaFrame"
+          "__type": "ArenaFrame",
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "96kAysLKpI6n": {
           "values": {
@@ -2049,7 +2064,7 @@
         }
       },
       "deps": [],
-      "version": "258-add-page-href-encode"
+      "version": "261-add-arena-frame-source-frame"
     }
   ]
 ]

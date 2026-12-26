@@ -1119,7 +1119,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "9xNkryrhs3aM": {
             "name": null,
@@ -1187,7 +1190,7 @@
           }
         },
         "deps": [],
-        "version": "258-add-page-href-encode"
+        "version": "261-add-arena-frame-source-frame"
       },
       "projectId": "aEdkqeH2BR6MwHyjD3tm6K",
       "version": "0.0.1",
@@ -2324,7 +2327,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "9xNkryrhs3aM": {
             "name": null,
@@ -2383,7 +2389,7 @@
           }
         },
         "deps": [],
-        "version": "258-add-page-href-encode"
+        "version": "261-add-arena-frame-source-frame"
       }
     },
     {
@@ -3504,7 +3510,10 @@
             "bgColor": null,
             "name": "",
             "top": null,
-            "left": null
+            "left": null,
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "9xNkryrhs3aM": {
             "__type": "TplComponent",
@@ -3563,7 +3572,7 @@
           }
         },
         "deps": [],
-        "version": "258-add-page-href-encode"
+        "version": "261-add-arena-frame-source-frame"
       }
     }
   ]

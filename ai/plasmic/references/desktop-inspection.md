@@ -4,7 +4,7 @@ Read when observing geometry, screenshots or real Preview behavior. Use live too
 
 ## Locate a page artboard
 
-The **Pages overview** entry above artboard groups shows the project's visible Pages. Open it with `execute` → `openPageOverview`. Opening it, or opening a Page from it, does not create an artboard in a group.
+The **Pages overview** entry above artboard groups opens the shared **Pages overview** mixed canvas showing artboard references for the project's Pages (like an artboard group). Open it with `execute` → `openPageOverview`.
 
 - For group artboards use `read` with `collection:"canvases"`. For dedicated page frames use `collection:"pageFrames"`, which includes device dimensions, matrix positions and variant UUIDs.
 - Use `navigate` with `{componentUuid}` to locate a Page. It reuses an existing group artboard when possible and opens the dedicated canvas for ungrouped Pages. Use `navigateCanvas` with `{canvasName, frameUuid}` for a specific group artboard.

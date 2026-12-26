@@ -53,6 +53,7 @@ playwright-report/
 /deploy/secrets/
 /deploy/desktop-beta/
 /deploy/.rollout.lock
+/deploy/.oci-pull-cache/
 /deploy/.env.pending
 /deploy/edge/default.conf
 /deploy/edge/*.pending

@@ -785,7 +785,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "43666019": {
             "uuid": "mdBtRoxBzh",
@@ -802,7 +805,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "43666020": {
             "name": null,
@@ -1360,7 +1366,7 @@
           }
         },
         "deps": [],
-        "version": "258-add-page-href-encode"
+        "version": "261-add-arena-frame-source-frame"
       },
       "projectId": "cpkeUeeErCd6XAniAHq8xq",
       "version": "0.0.1",
@@ -1660,7 +1666,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "10673029": {
             "name": null,
@@ -2391,7 +2400,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "43666019": {
             "uuid": "mdBtRoxBzh",
@@ -2408,7 +2420,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "43666020": {
             "name": null,
@@ -2967,7 +2982,7 @@
           }
         },
         "deps": [],
-        "version": "258-add-page-href-encode"
+        "version": "261-add-arena-frame-source-frame"
       }
     },
     {
@@ -3749,7 +3764,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "43666019": {
             "uuid": "mdBtRoxBzh",
@@ -3766,7 +3784,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "43666020": {
             "name": null,
@@ -4437,7 +4458,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "55543018": {
             "name": null,
@@ -4558,7 +4582,7 @@
           "55543038": { "text": ["arg3"], "__type": "TemplatedString" }
         },
         "deps": [],
-        "version": "258-add-page-href-encode"
+        "version": "261-add-arena-frame-source-frame"
       }
     }
   ]

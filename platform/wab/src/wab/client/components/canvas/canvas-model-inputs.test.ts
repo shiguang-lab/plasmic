@@ -1,6 +1,7 @@
 import { CanvasModelInputs } from "@/wab/client/components/canvas/canvas-model-inputs";
 import { ModelSnapshots } from "@/wab/client/studio-ctx/model-snapshots";
 import { TplMgr } from "@/wab/shared/TplMgr";
+import { mkVariantSetting } from "@/wab/shared/Variants";
 import { ComponentType, mkComponent } from "@/wab/shared/core/components";
 import { mkParam } from "@/wab/shared/core/lang";
 import { createSite } from "@/wab/shared/core/sites";
@@ -142,4 +143,35 @@ it("installs parent and shared component changes atomically before notifying any
     expect(componentSnapshot).not.toBe(componentBefore);
   }
   inputs.dispose(); snapshots.dispose();
+});
+
+it("refreshes naming topology when a TplTag changes tag from div to input", () => {
+  const { inputs, publish, snapshots } = fixture();
+  try {
+    const tag = mkTplTagX("div");
+    const component = mkComponent({ name: "Form", type: ComponentType.Plain, tplTree: tag });
+    const vs = mkVariantSetting({ variants: [component.variants[0]] });
+    tag.vsettings.push(vs);
+    const compInput = inputs.componentNamer(component);
+    const spy = vi.spyOn(snapshots, "subscribePreparedField");
+
+    // Before changing tag to "input", div's vsettings aren't part of naming topology.
+    const subscribedBefore = spy.mock.calls.filter(
+      ([field]) => field === snapshots.declaredField(tag, "vsettings"),
+    );
+    expect(subscribedBefore).toHaveLength(0);
+
+    // Changing tag to "input" must trigger topology refresh and subscribe tag.vsettings.
+    tag.tag = "input";
+    publish(tag, "tag");
+    const subscribedAfter = spy.mock.calls.filter(
+      ([field]) => field === snapshots.declaredField(tag, "vsettings"),
+    );
+    expect(subscribedAfter.length).toBeGreaterThanOrEqual(1);
+    expect(compInput.getState()).toBeDefined();
+    spy.mockRestore();
+  } finally {
+    inputs.dispose();
+    snapshots.dispose();
+  }
 });

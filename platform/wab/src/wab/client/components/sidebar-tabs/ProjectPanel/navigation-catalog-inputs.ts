@@ -3,6 +3,7 @@ import type { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import type { AnyArena } from "@/wab/shared/Arenas";
 import { switchType } from "@/wab/shared/common";
 import { Arena, PageArena, ComponentArena, Site } from "@/wab/shared/model/classes";
+import { PAGE_OVERVIEW_ARENA_NAME } from "@/wab/shared/page-overview";
 import * as React from "react";
 
 interface NavigationArenaFields {
@@ -71,7 +72,11 @@ export class NavigationCatalogInputs {
         if (!arena.component.superComp && canEdit(arena.component)) { addComponentArena(arena); }
       });
       this.current = Object.freeze({
-        mixed: Object.freeze((this.contentEditorMode ? [] : this.site.arenas).map(captureArena)),
+        mixed: Object.freeze(
+          (this.contentEditorMode ? [] : this.site.arenas)
+            .filter((arena) => arena.name !== PAGE_OVERVIEW_ARENA_NAME)
+            .map(captureArena),
+        ),
         pages: Object.freeze(this.site.pageArenas.filter((arena) => canEdit(arena.component)).map(captureArena)),
         components: Object.freeze(this.site.componentArenas.filter((arena) => visibleComponents.has(arena)).map(captureArena)),
         fields: Object.freeze(values),

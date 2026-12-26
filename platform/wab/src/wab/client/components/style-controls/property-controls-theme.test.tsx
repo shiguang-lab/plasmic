@@ -1,4 +1,3 @@
-import { StudioArenaState } from "@/wab/client/studio-ctx/studio-arena-state";
 import { SingleRsStyleInputs } from "@/wab/client/studio-ctx/style-inputs";
 import { AntdConfigProvider, productTheme } from "@/wab/client/antd-theme";
 import { EnumPropEditor } from "@/wab/client/components/sidebar-tabs/ComponentProps/EnumPropEditor";
@@ -6,10 +5,7 @@ import {
   SidebarModal,
   SidebarModalProvider,
 } from "@/wab/client/components/sidebar/SidebarModal";
-import {
-  DefinedIndicator,
-  SourceRow,
-} from "@/wab/client/components/style-controls/DefinedIndicator";
+import { SourceRow } from "@/wab/client/components/style-controls/DefinedIndicator";
 import indicator from "@/wab/client/components/style-controls/DefinedIndicator.module.sass";
 import { ImagePreview } from "@/wab/client/components/style-controls/ImageSelector";
 import Indicator from "@/wab/client/components/style-controls/Indicator";
@@ -29,10 +25,8 @@ import {
   fireEvent,
   render,
   screen,
-  within,
 } from "@testing-library/react";
-import { ConfigProvider, theme as AntdTheme } from "antd";
-import { mock } from "vitest-mock-extended";
+import { theme as AntdTheme } from "antd";
 import * as React from "react";
 import {
   ExpsProvider,
@@ -46,10 +40,6 @@ import { StudioCtxContext } from "@/wab/client/contexts/StudioContexts";
 import { mkRuleSet } from "@/wab/shared/core/styles";
 import { mkTplTagX } from "@/wab/shared/core/tpls";
 import { RSH } from "@/wab/shared/RuleSetHelpers";
-import { mkBaseVariant } from "@/wab/shared/Variants";
-import { codeLit } from "@/wab/shared/core/exprs";
-import { createSite } from "@/wab/shared/core/sites";
-import { AttrSource } from "@/wab/shared/defined-indicator";
 
 const styleOwners: SingleRsStyleInputs[] = [];
 afterEach(() => { cleanup(); styleOwners.splice(0).forEach((owner) => owner.dispose()); });
@@ -415,80 +405,6 @@ it("themes the source popup and preserves its reset action", async () => {
     fireEvent.click(reset);
   }
   expect(clear).toHaveBeenCalledOnce();
-});
-
-it("themes the actual property-source popup outside the document's product theme scope", async () => {
-  setAppearancePreference("dark");
-  const popupHost = document.createElement("div");
-  // Keep the portal in the document, but outside the body's theme boundary.
-  document.documentElement.appendChild(popupHost);
-  onTestFinished(() => popupHost.remove());
-  const studioCtx = mock<StudioCtx>({ site: createSite() });
-  const models = new ModelSnapshots();
-  Object.defineProperty(studioCtx, "modelSnapshots", { value: models });
-  const selection = new StudioSelection(() => models);
-  Object.defineProperty(studioCtx, "selectionStore", { value: selection.store });
-  const arenas = new StudioArenaState({ site: studioCtx.site, modelSnapshots: models });
-  const singleRsStyleInputs = new SingleRsStyleInputs(() => models, arenas.lifetime());
-  Object.defineProperty(studioCtx, "singleRsStyleInputs", { value: singleRsStyleInputs });
-  Object.defineProperty(studioCtx, "arenaState", { value: arenas });
-  Object.defineProperty(studioCtx, "viewCtxs", { get: () => arenas.viewRegistry.commandViews() });
-  onTestFinished(() => { singleRsStyleInputs.dispose(); arenas.dispose(); selection.dispose(); models.dispose(); });
-  studioCtx.subscribeModelChanges.mockReturnValue(() => undefined);
-  studioCtx.focusedViewCtx.mockReturnValue(undefined);
-  const source: AttrSource = {
-    type: "attr",
-    combo: [mkBaseVariant()],
-    attr: "timeZone",
-    value: codeLit("America/Mexico_City"),
-  };
-  render(
-    <AntdConfigProvider productUI>
-      <ConfigProvider getPopupContainer={() => popupHost}>
-        <StudioCtxContext.Provider value={studioCtx}>
-          <DefinedIndicator
-            className="time-zone-source"
-            label="Time zone"
-            type={{ source: "set", stack: [source], targetSource: source }}
-          />
-        </StudioCtxContext.Provider>
-      </ConfigProvider>
-    </AntdConfigProvider>,
-  );
-  fireEvent.mouseEnter(
-    ensure(document.querySelector(".time-zone-source"), "Expected source trigger"),
-  );
-  const base = await within(popupHost).findByText("Base");
-  const value = within(popupHost).getByText('"America/Mexico_City"');
-  const stack = ensure(
-    base.closest(".defined-indicator__source-stack"),
-    "Expected source stack",
-  );
-  const icon = ensure(
-    stack.querySelector(".defined-indicator__source-icon"),
-    "Expected source icon",
-  );
-  for (const appearance of ["dark", "light", "dark"] as const) {
-    act(() => setAppearancePreference(appearance));
-    const token = AntdTheme.getDesignToken(productTheme(appearance));
-    const probe = document.createElement("div");
-    probe.style.backgroundColor = token.colorBgElevated;
-    probe.style.color = token.colorText;
-    document.body.appendChild(probe);
-    for (const panel of [stack, icon]) {
-      expect(getComputedStyle(panel).backgroundColor).toBe(
-        getComputedStyle(probe).backgroundColor,
-      );
-    }
-    expect(getComputedStyle(value).color).toBe(getComputedStyle(probe).color);
-    const popup = ensure(stack.closest(".ant-popover"), "Expected popup root");
-    expect(
-      getComputedStyle(popup).getPropertyValue("--ui-elevated").trim(),
-    ).toBe(token.colorBgElevated);
-    expect(popup.classList.contains("defined-indicator__popover")).toBe(true);
-    expect(within(popupHost).getByText("Time zone")).toBeTruthy();
-    probe.remove();
-  }
 });
 
 describe("section header menus", () => {

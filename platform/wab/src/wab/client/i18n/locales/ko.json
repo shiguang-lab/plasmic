@@ -6030,5 +6030,6 @@
   "PNG, JPG or WebP · Up to 5 MB · Recommended 4:3": "PNG, JPG 또는 WebP · 최대 5 MB · 권장 비율 4:3",
   "Follow page": "페이지에 맞춤 (기본값)",
   "Responsive window": "반응형 창",
-  "View scale": "보기 배율"
+  "View scale": "보기 배율",
+  "Will save version {version}": "{version} 버전을 저장합니다"
 }

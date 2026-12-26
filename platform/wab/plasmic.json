@@ -4422,19 +4422,6 @@
           "componentType": "component"
         },
         {
-          "id": "JhFt3V1Imn",
-          "name": "PublishWizard",
-          "type": "managed",
-          "projectId": "fpbcKyXdMTvY59T4C5fjcC",
-          "renderModuleFilePath": "wab/client/plasmic/plasmic_kit_continuous_deployment/PlasmicPublishWizard.tsx",
-          "importSpec": {
-            "modulePath": "wab/client/components/TopFrame/TopBar/PublishWizard.tsx"
-          },
-          "cssFilePath": "wab/client/plasmic/plasmic_kit_continuous_deployment/PlasmicPublishWizard.module.css",
-          "scheme": "blackbox",
-          "componentType": "component"
-        },
-        {
           "id": "aeDQsBfp-eA",
           "name": "SubsectionPlasmicHosting",
           "type": "managed",

@@ -6030,5 +6030,6 @@
   "PNG, JPG or WebP · Up to 5 MB · Recommended 4:3": "PNG、JPG 或 WebP · 最大 5 MB · 建议比例 4:3",
   "Follow page": "随页面（默认）",
   "Responsive window": "自适应窗口",
-  "View scale": "缩放"
+  "View scale": "缩放",
+  "Will save version {version}": "将保存为 {version}"
 }

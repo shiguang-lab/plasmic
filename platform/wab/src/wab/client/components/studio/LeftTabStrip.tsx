@@ -1,4 +1,4 @@
-import popupStyles from "../ui/EditorPopup.module.less";
+import popupStyles from "@/wab/client/components/ui/EditorPopup.module.less";
 import {
   EditorToolIcon,
   EditorToolRail,
@@ -31,7 +31,7 @@ import {
 } from "@/wab/client/studio-ctx/left-panel-state";
 import DiamondsIcon from "@/wab/client/plasmic/plasmic_kit_merge_flow/icons/PlasmicIcon__Diamonds";
 import { TutorialEventsType } from "@/wab/client/tours/tutorials/tutorials-events";
-import { spawn, unexpected } from "@/wab/shared/common";
+import { unexpected } from "@/wab/shared/common";
 import {
   LeftTabKey,
   LeftTabUiKey,
@@ -82,9 +82,7 @@ const CanvasTools = React.memo(function CanvasTools() {
         isSelected={tool === "select"}
         onClick={() => {
           studioCtx.setCanvasTool("select");
-          spawn(
-            studioCtx.changeUnsafe(() => studioCtx.setShowAddDrawer(false)),
-          );
+          studioCtx.setShowAddDrawer(false);
         }}
       />
       <LeftTabButton
@@ -94,9 +92,7 @@ const CanvasTools = React.memo(function CanvasTools() {
         isSelected={tool === "pan"}
         onClick={() => {
           studioCtx.setCanvasTool("pan");
-          spawn(
-            studioCtx.changeUnsafe(() => studioCtx.setShowAddDrawer(false)),
-          );
+          studioCtx.setShowAddDrawer(false);
         }}
       />
     </>
@@ -341,28 +337,26 @@ More
           label={item.label}
           hasLabel={hasLabel}
           tooltip={item.tooltip ?? item.label}
-          onClick={() =>
-            studioCtx.changeUnsafe(() => {
-              item.onClick?.();
-              if (item.tabKey) {
-                if (
-                  !isSubmenuItem &&
-                  isSelected &&
-                  !studioCtx.showAddDrawer() &&
-                  !studioCtx.panelsHidden
-                ) {
-                  studioCtx.switchLeftTab(undefined);
-                } else {
-                  studioCtx.switchLeftTab(item.tabKey);
-                }
-                if (studioCtx.panelsHidden) {
-                  studioCtx.togglePanels();
-                }
+          onClick={() => {
+            item.onClick?.();
+            if (item.tabKey) {
+              if (
+                !isSubmenuItem &&
+                isSelected &&
+                !studioCtx.showAddDrawer() &&
+                !studioCtx.panelsHidden
+              ) {
+                studioCtx.switchLeftTab(undefined);
+              } else {
+                studioCtx.switchLeftTab(item.tabKey);
               }
-              studioCtx.setShowAddDrawer(false);
-              onClick?.();
-            })
-          }
+              if (studioCtx.panelsHidden) {
+                studioCtx.togglePanels();
+              }
+            }
+            studioCtx.setShowAddDrawer(false);
+            onClick?.();
+          }}
           expanded={item.tabKey ? isSelected : undefined}
           data-test-tabkey={key}
           showAlert={item.showAlert}
@@ -471,11 +465,7 @@ More
               studioCtx.tourActionEvents.dispatch({
                 type: TutorialEventsType.AddButtonClicked,
               });
-              spawn(
-                studioCtx.changeUnsafe(() =>
-                  studioCtx.setShowAddDrawer(!studioCtx.showAddDrawer()),
-                ),
-              );
+              studioCtx.setShowAddDrawer(!studioCtx.showAddDrawer());
             }}
           />}
           <LeftTabButton

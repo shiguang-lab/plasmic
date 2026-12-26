@@ -7,9 +7,13 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { notification } from "antd";
 import React from "react";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 it.each([
   [56, 200],
@@ -98,4 +102,101 @@ it("keeps the public focus command and commits numeric edits, spins, and escaped
   fireEvent.keyDown(input, { key: "Escape" });
   fireEvent.blur(input);
   expect(changed).toHaveBeenCalledTimes(count);
+});
+
+it("clears empty or whitespace drafts on blur without an invalid value error", () => {
+  const errorSpy = vi.spyOn(notification, "error").mockImplementation(() => {});
+  const changed = vi.fn();
+  render(
+    <DimTokenSpinner
+      allowFunctions={false}
+      value="10px"
+      onChange={changed}
+      allowedUnits={["px"]}
+    />,
+  );
+  const input = screen.getByRole("textbox") as HTMLInputElement;
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: "" } });
+  fireEvent.blur(input);
+  expect(changed).toHaveBeenLastCalledWith(undefined, "raw");
+  expect(errorSpy).not.toHaveBeenCalled();
+
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: "   " } });
+  fireEvent.blur(input);
+  expect(changed).toHaveBeenCalledTimes(2);
+  expect(changed).toHaveBeenLastCalledWith(undefined, "raw");
+  expect(errorSpy).not.toHaveBeenCalled();
+});
+
+it("discards empty drafts on blur when noClear is enabled", () => {
+  const errorSpy = vi.spyOn(notification, "error").mockImplementation(() => {});
+  const changed = vi.fn();
+  render(
+    <DimTokenSpinner
+      allowFunctions={false}
+      value="10px"
+      onChange={changed}
+      allowedUnits={["px"]}
+      noClear
+    />,
+  );
+  const input = screen.getByRole("textbox") as HTMLInputElement;
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: "" } });
+  fireEvent.blur(input);
+  expect(changed).not.toHaveBeenCalled();
+  expect(errorSpy).not.toHaveBeenCalled();
+  expect(input.value).toBe("10px");
+});
+
+it("reports invalid non-empty blur input once and saves subsequent edits without refocus", () => {
+  const errorSpy = vi.spyOn(notification, "error").mockImplementation(() => {});
+  const changed = vi.fn();
+  render(
+    <div>
+      <DimTokenSpinner
+        allowFunctions={false}
+        value="10px"
+        onChange={changed}
+        allowedUnits={["px"]}
+      />
+      <button type="button">Outside</button>
+    </div>,
+  );
+  const input = screen.getByRole("textbox") as HTMLInputElement;
+  const outside = screen.getByRole("button", { name: "Outside" });
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: "abc" } });
+  fireEvent.pointerDown(outside);
+  fireEvent.pointerUp(outside);
+  fireEvent.blur(input);
+  expect(errorSpy).toHaveBeenCalledTimes(1);
+  expect(changed).not.toHaveBeenCalled();
+
+  fireEvent.change(input, { target: { value: "40" } });
+  fireEvent.blur(input);
+  expect(changed).toHaveBeenLastCalledWith("40px", "raw");
+});
+
+it("preserves an explicit empty string extra option on blur", () => {
+  const errorSpy = vi.spyOn(notification, "error").mockImplementation(() => {});
+  const changed = vi.fn();
+  render(
+    <DimTokenSpinner
+      allowFunctions={false}
+      value="10px"
+      onChange={changed}
+      allowedUnits={["px"]}
+      extraOptions={[{ value: "", label: "None" }]}
+      noClear
+    />,
+  );
+  const input = screen.getByRole("textbox") as HTMLInputElement;
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: "" } });
+  fireEvent.blur(input);
+  expect(changed).toHaveBeenLastCalledWith("", "raw");
+  expect(errorSpy).not.toHaveBeenCalled();
 });

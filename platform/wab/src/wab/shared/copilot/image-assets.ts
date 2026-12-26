@@ -8,7 +8,15 @@ import {
   ImageAsset,
   Site,
   TplNode,
+  isKnownTplComponent,
+  isKnownTplTag,
 } from "@/wab/shared/model/classes";
+
+function getTplName(tpl: TplNode): string | undefined {
+  return isKnownTplTag(tpl) || isKnownTplComponent(tpl)
+    ? tpl.name ?? undefined
+    : undefined;
+}
 
 export interface ImageAssetUsageEntry {
   usageType:
@@ -53,12 +61,24 @@ export function inferImageMimeType(dataUri: string | null | undefined): string |
     return dataMatch[1].toLowerCase();
   }
   const lower = dataUri.split(/[?#]/)[0].toLowerCase();
-  if (lower.endsWith(".svg")) return "image/svg+xml";
-  if (lower.endsWith(".png")) return "image/png";
-  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
-  if (lower.endsWith(".webp")) return "image/webp";
-  if (lower.endsWith(".gif")) return "image/gif";
-  if (lower.endsWith(".avif")) return "image/avif";
+  if (lower.endsWith(".svg")) {
+    return "image/svg+xml";
+  }
+  if (lower.endsWith(".png")) {
+    return "image/png";
+  }
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
+    return "image/jpeg";
+  }
+  if (lower.endsWith(".webp")) {
+    return "image/webp";
+  }
+  if (lower.endsWith(".gif")) {
+    return "image/gif";
+  }
+  if (lower.endsWith(".avif")) {
+    return "image/avif";
+  }
   return null;
 }
 
@@ -71,7 +91,9 @@ function collectExtraCssUsages(
   const cssRef = mkImageAssetRef(asset);
   const add = (entry: ImageAssetUsageEntry) => {
     const key = `${entry.usageType}|${entry.componentUuid ?? ""}|${entry.elementUuid ?? ""}|${entry.mixinUuid ?? ""}`;
-    if (existing.has(key)) return;
+    if (existing.has(key)) {
+      return;
+    }
     existing.add(key);
     entries.push(entry);
   };
@@ -93,7 +115,7 @@ function collectExtraCssUsages(
             componentUuid: component.uuid,
             componentName: component.name,
             elementUuid: tpl.uuid,
-            elementName: tpl.name ?? undefined,
+            elementName: getTplName(tpl),
           });
         }
       }
@@ -114,7 +136,9 @@ export function buildImageAssetSummary(
   const usedBy: ImageAssetUsageEntry[] = [];
   const push = (entry: ImageAssetUsageEntry) => {
     const key = `${entry.usageType}|${entry.componentUuid ?? ""}|${entry.elementUuid ?? ""}|${entry.mixinUuid ?? ""}`;
-    if (seen.has(key)) return;
+    if (seen.has(key)) {
+      return;
+    }
     seen.add(key);
     usedBy.push(entry);
   };
@@ -125,7 +149,7 @@ export function buildImageAssetSummary(
         componentUuid: usage.component.uuid,
         componentName: usage.component.name,
         elementUuid: usage.tpl.uuid,
-        elementName: usage.tpl.name ?? undefined,
+        elementName: getTplName(usage.tpl),
       });
     } else if (usage.type === "tpl-rs") {
       push({
@@ -133,7 +157,7 @@ export function buildImageAssetSummary(
         componentUuid: usage.component.uuid,
         componentName: usage.component.name,
         elementUuid: usage.tpl.uuid,
-        elementName: usage.tpl.name ?? undefined,
+        elementName: getTplName(usage.tpl),
       });
     } else if (usage.type === "component-arg") {
       push({
@@ -141,7 +165,7 @@ export function buildImageAssetSummary(
         componentUuid: usage.component.uuid,
         componentName: usage.component.name,
         elementUuid: usage.tpl.uuid,
-        elementName: usage.tpl.name ?? undefined,
+        elementName: getTplName(usage.tpl),
       });
     } else if (usage.type === "component-param") {
       push({
@@ -181,8 +205,12 @@ export function buildImageAssetSummary(
 export function normalizeAssetUuid(input: string): string {
   const trimmed = input.trim();
   const varMatch = trimmed.match(/^var\(\s*--image-([A-Za-z0-9_-]+)\s*\)$/);
-  if (varMatch) return varMatch[1];
-  if (trimmed.startsWith("--image-")) return trimmed.slice("--image-".length);
+  if (varMatch) {
+    return varMatch[1];
+  }
+  if (trimmed.startsWith("--image-")) {
+    return trimmed.slice("--image-".length);
+  }
   return trimmed;
 }
 

@@ -67,7 +67,7 @@ it("groups matching sides and edits only the owning sides with shared color and 
   try {
     expect(document.querySelectorAll('[data-test-id="stroke-row"]')).toHaveLength(1);
     const stroke = ensure(screen.getByText("Stroke").closest(".SidebarSection__Container"), "Stroke section");
-    expect(stroke.querySelectorAll(`.${indicatorStyles["DefinedIndicator--set"]}`)).toHaveLength(1);
+    expect(stroke.querySelectorAll(`.${indicatorStyles["DefinedIndicator--set"]}`)).toHaveLength(0);
     await act(async () => { await f.studio.changeUnsafe(() => { f.exp.set("border-top-width", "5px"); f.exp.set("border-top-left-radius", "9px"); }); });
     expect(document.querySelectorAll('[data-test-id="stroke-row"]')).toHaveLength(2);
     const row = strokeRow("top"), width = ensure(row.querySelector<HTMLInputElement>('[data-test-id="stroke-width"]'), "Width input");

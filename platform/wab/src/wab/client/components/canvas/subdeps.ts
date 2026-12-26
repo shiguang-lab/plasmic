@@ -38,6 +38,7 @@ export type SubDeps = {
   jsxDevRuntime?: typeof jsxDevRuntime;
   hostUtils: {
     setPlasmicRootNode: (node: React.ReactElement | null) => void;
+    waitForPlasmicRootCommit?: (signal?: AbortSignal) => Promise<void>;
     setRepeatedElementFn?: (fn: RepeatedElementFnType) => void;
     registerRenderErrorListener: (listener: (err: Error) => void) => () => void;
   };

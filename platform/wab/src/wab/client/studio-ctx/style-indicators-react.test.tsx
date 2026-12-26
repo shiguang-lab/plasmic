@@ -9,7 +9,7 @@ import { useStyleIndicator } from "@/wab/client/studio-ctx/style-inputs-react";
 import { RuleSetHelpers } from "@/wab/shared/RuleSetHelpers";
 import { ensure } from "@/wab/shared/common";
 import { createSite } from "@/wab/shared/core/sites";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import React from "react";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -30,7 +30,7 @@ async function setup() {
   return { studio, rs, provider, wrap };
 }
 
-it("updates the actual shared section and wrapper from installed recipes while preserving the real indicator popover", async () => {
+it("updates the actual shared section and wrapper from installed recipes without rendering indicator dots", async () => {
   const f = await setup();
   vi.spyOn(f.provider, "definedIndicator").mockImplementation(() => { throw new Error("Render must use the installed recipe"); });
   const mounted = render(f.wrap(<>
@@ -42,17 +42,16 @@ it("updates the actual shared section and wrapper from installed recipes while p
     expect(screen.getByTestId("indicator-recipe").textContent).toBe("none");
     const title = ensure(screen.getByText("Native opacity").closest(`.${sidebarStyles.headerTitle}`), "Section title");
     expect(title.classList.contains(sidebarStyles.headerTitleActive)).toBe(false);
-    const wrapper = ensure(mounted.container.querySelector(".style-wrapper__defined-container"), "Wrapper indicator container");
-    expect(wrapper.childElementCount).toBe(0);
+    expect(mounted.container.querySelector(".style-wrapper__defined-container")).toBeNull();
+    expect(mounted.container.querySelector(`.${indicatorStyles.DefinedIndicatorContainer}`)).toBeNull();
     await act(async () => { await f.studio.changeUnsafe(() => { new RuleSetHelpers(f.rs, "div").set("opacity", "0.4"); }); });
     expect(screen.getByTestId("indicator-recipe").textContent).toBe("setNonVariable:0.4");
     expect(title.classList.contains(sidebarStyles.headerTitleActive)).toBe(true);
-    const dot = ensure(wrapper.querySelector(`.${indicatorStyles.DefinedIndicatorContainer}`), "Real indicator trigger");
-    fireEvent.mouseEnter(dot);
-    expect(await screen.findByText("Value is set")).toBeTruthy();
+    expect(mounted.container.querySelector(`.${indicatorStyles.DefinedIndicatorContainer}`)).toBeNull();
+    expect(screen.queryByText("Value is set")).toBeNull();
     await act(async () => { await f.studio.changeUnsafe(() => { new RuleSetHelpers(f.rs, "div").set("opacity", "0.7"); }); });
     expect(screen.getByTestId("indicator-recipe").textContent).toBe("setNonVariable:0.7");
-    expect(await screen.findByText("0.7")).toBeTruthy();
+    expect(title.classList.contains(sidebarStyles.headerTitleActive)).toBe(true);
   } finally { mounted.unmount(); await f.studio.awaitEval(); f.studio.dispose(); }
 });
 

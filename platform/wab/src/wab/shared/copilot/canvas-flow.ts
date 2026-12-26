@@ -1,4 +1,4 @@
-import { getActivatedVariantsForFrame } from "@/wab/shared/Arenas";
+import { getActivatedVariantsForFrame, getFrameWidth } from "@/wab/shared/Arenas";
 import { DEFAULT_MARGIN_FOR_NEW_FRAMES } from "@/wab/shared/canvas-constants";
 import { assert, ensure, mkShortId } from "@/wab/shared/common";
 import { isPageComponent } from "@/wab/shared/core/components";
@@ -26,7 +26,7 @@ export function reorderArtboards(arena: Arena, frameUuids: string[]) {
   for (const frame of ordered) {
     frame.left = x;
     frame.top = y;
-    x += frame.width + DEFAULT_MARGIN_FOR_NEW_FRAMES;
+    x += getFrameWidth(frame) + DEFAULT_MARGIN_FOR_NEW_FRAMES;
   }
   if (ordered.some((frame, index) => frame !== arena.children[index])) {
     arena.children = ordered;

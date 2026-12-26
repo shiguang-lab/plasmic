@@ -1736,6 +1736,8 @@ export interface GetProjectResponse {
   hasAppAuth: boolean;
   appAuthProvider?: AppAuthProvider;
   isMainBranchProtected: boolean;
+  revFingerprint?: string;
+  revCached?: boolean;
 }
 
 export type MergeSrcDst =

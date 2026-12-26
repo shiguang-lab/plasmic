@@ -8,6 +8,7 @@
 .env
 **/secrets
 deploy/desktop-beta
+deploy/.oci-pull-cache
 **/__pycache__
 desktop/renderer
 desktop/desktop-report

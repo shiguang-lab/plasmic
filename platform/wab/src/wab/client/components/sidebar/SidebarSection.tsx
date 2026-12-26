@@ -240,7 +240,7 @@ export function SidebarSection_(
     onExtraContentExpanded,
     defaultExpanded,
     defaultExtraContentExpanded,
-    definedIndicator,
+    definedIndicator: _definedIndicator,
     // dataExpandTestId,
     isHeaderActive,
     makeHeaderMenu,
@@ -355,7 +355,6 @@ export function SidebarSection_(
             }}
           >
             <LabeledListItem
-              indicator={definedIndicator}
               menu={headerMenuOnRightClickOnly ? undefined : makeHeaderMenu}
               padding={["noHorizontal", "noContent"]}
               labelSize="auto"

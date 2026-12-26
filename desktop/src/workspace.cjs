@@ -1,13 +1,15 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
+const { ProjectRevCache } = require("./project-rev-cache.cjs");
 
-// Persist only navigation and viewport state. Opening responses are memory-only.
+// Persist navigation, viewport state, and verified-by-fingerprint rev.data blobs.
 class DesktopWorkspace {
-  constructor(userData, studioOrigin) {
+  constructor(userData, studioOrigin, { revCache = new ProjectRevCache(path.join(userData, "project-rev-cache"), studioOrigin) } = {}) {
     this.file = path.join(userData, "workspace.json");
     this.origin = studioOrigin;
     this.routeFile = path.join(userData, "workspace-route.json");
+    this.revCache = revCache;
     this.lastUrl = studioOrigin + "/";
     try {
       const url = JSON.parse(fs.readFileSync(this.routeFile, "utf8"));
@@ -113,23 +115,147 @@ class DesktopWorkspace {
       cache: "no-store",
       signal: restoring ? AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) : controller.signal,
     };
-    const result = session.fetch(url.href, options).then(async response => {
+    const cacheGeneration = this.revCache?.generation;
+    const executeFetch = async (cachedEntry, retried = false) => {
+      if (options.signal?.aborted) {
+        throw options.signal.reason ?? new Error("Aborted");
+      }
+      const attemptGeneration = retried ? this.revCache?.generation : cacheGeneration;
+      const activeCachedEntry =
+        this.revCache && this.revCache.generation !== cacheGeneration
+          ? undefined
+          : cachedEntry;
+      const fetchStarted = performance.now();
+      const requestUrl = new URL(url.href);
+      const requestOptions = published
+        ? options
+        : {
+            ...options,
+            headers: {
+              ...(options.headers || {}),
+              ...(activeCachedEntry?.fingerprint
+                ? { "x-plasmic-cached-rev": activeCachedEntry.fingerprint }
+                : { "x-plasmic-rev-cache": "1" }),
+            },
+          };
+      const response = await session.fetch(requestUrl.href, requestOptions);
+      const ttfbMs = Math.round(performance.now() - fetchStarted);
       if (!response.ok) {
         const body = await response.json().catch(() => null);
         return {
           status: response.status,
-          failure: { httpStatus: response.status, error: body?.error, requestUrl: url.pathname + url.search },
+          failure: { httpStatus: response.status, error: body?.error, requestUrl: requestUrl.pathname + requestUrl.search },
         };
       }
-      const data = await response.json();
+      const rawHeader = (name, limit) => {
+        const value = response.headers?.get?.(name);
+        return typeof value === "string" && value.trim() ? value.trim().slice(0, limit) : undefined;
+      };
+      const contentEncoding = rawHeader("content-encoding", 32);
+      const contentLength = Number(rawHeader("content-length", 32));
+      const serverTiming = rawHeader("server-timing", 512);
+      const rawRequestId = rawHeader("x-sg-request-id", 80) ?? rawHeader("x-request-id", 80);
+      const requestId = rawRequestId && /^[\w-]{1,80}$/.test(rawRequestId) ? rawRequestId : undefined;
+      const downloadStarted = performance.now();
+      const text = await response.text();
+      const downloadMs = Math.round(performance.now() - downloadStarted);
+      const parseStarted = performance.now();
+      const data = JSON.parse(text);
+      const parseMs = Math.round(performance.now() - parseStarted);
       const matchesRoute = published
         ? !!data.project?.publishedTemplateVersion
         : data.startup?.projectId === id && data.startup.branchName === branchName;
       if (data.project?.id !== id || !matchesRoute) {
         throw new Error("Invalid project opening response");
       }
-      return { status: response.status, data };
-    }).catch(error => ({ error }));
+      let revCacheStatus = published ? "skip" : "miss";
+      const currentUserId = data.startup?.selfInfo?.user?.id;
+      const userMismatch =
+        !!activeCachedEntry &&
+        typeof currentUserId === "string" &&
+        currentUserId !== activeCachedEntry.userId;
+      if (!published && data.revCached === true) {
+        const validHit =
+          !!activeCachedEntry &&
+          !userMismatch &&
+          data.revFingerprint === activeCachedEntry.fingerprint &&
+          data.rev?.id === activeCachedEntry.revId &&
+          data.rev?.revision === activeCachedEntry.revision &&
+          typeof currentUserId === "string";
+        if (!validHit) {
+          if (userMismatch) {
+            void this.revCache?.clear().catch(() => {});
+          } else {
+            void this.revCache?.remove(id, branchName).catch(() => {});
+          }
+          if (!activeCachedEntry || options.signal?.aborted || retried) {
+            throw new Error("Invalid cached project opening response");
+          }
+          return executeFetch(undefined, true);
+        }
+        data.rev.data = activeCachedEntry.data;
+        delete data.revCached;
+        revCacheStatus = "hit";
+      } else if (
+        !published &&
+        this.revCache &&
+        !options.signal?.aborted &&
+        typeof data.revFingerprint === "string" &&
+        typeof data.rev?.data === "string" &&
+        typeof currentUserId === "string" &&
+        data.rev?.id &&
+        typeof data.rev?.revision === "number"
+      ) {
+        let writeGeneration = attemptGeneration;
+        if (userMismatch && this.revCache.generation === attemptGeneration) {
+          // Wipe other cached projects from the prior user before persisting the new user's revision.
+          void this.revCache.clear().catch(() => {});
+          writeGeneration = this.revCache.generation;
+        }
+        void this.revCache.write({
+          userId: currentUserId,
+          projectId: id,
+          branchName,
+          revId: data.rev.id,
+          revision: data.rev.revision,
+          fingerprint: data.revFingerprint,
+          data: data.rev.data,
+        }, writeGeneration).catch(() => {});
+      }
+      const depPkgs = Array.isArray(data.depPkgs) ? data.depPkgs : [];
+      const depSizes = depPkgs.map(pkg =>
+        typeof pkg?.model === "string"
+          ? pkg.model.length
+          : pkg?.model
+            ? JSON.stringify(pkg.model).length
+            : 0
+      );
+      const depPkgResourceCount = depPkgs.filter(pkg => typeof pkg?.modelResourceId === "string" && pkg.modelResourceId.length > 0).length;
+      const topDepPkgBytes = [...depSizes].filter(size => size > 0).sort((a, b) => b - a).slice(0, 5);
+      const metrics = {
+        ttfbMs,
+        downloadMs,
+        parseMs,
+        revCache: revCacheStatus,
+        ...(retried ? { retried: true } : {}),
+        bodyBytes: Buffer.byteLength(text, "utf8"),
+        ...(Number.isFinite(contentLength) && contentLength > 0 ? { wireBytes: contentLength } : {}),
+        ...(contentEncoding ? { contentEncoding } : {}),
+        ...(serverTiming ? { serverTiming } : {}),
+        ...(requestId ? { requestId } : {}),
+        revBytes: typeof data.rev?.data === "string" ? data.rev.data.length : 0,
+        depPkgCount: depPkgs.length,
+        depPkgsBytes: depSizes.reduce((sum, size) => sum + size, 0),
+        ...(depPkgResourceCount ? { depPkgResourceCount } : {}),
+        ...(topDepPkgBytes.length ? { topDepPkgBytes } : {}),
+        ...(data.startup ? { startupBytes: JSON.stringify(data.startup).length } : {}),
+      };
+      return { status: response.status, data, metrics };
+    };
+    const result = (published || !this.revCache
+      ? Promise.resolve(undefined)
+      : this.revCache.read(id, branchName)
+    ).then(executeFetch).catch(error => ({ error }));
     const opening = { id, published, branchName, result, controller, options, expiresAt: Date.now() + 30000 };
     this.startupData = opening;
     this.startupTimer = setTimeout(() => this.clearStartupData(), 30000);
@@ -147,6 +273,7 @@ class DesktopWorkspace {
       const response = await opening.result;
       if (response.error) throw response.error;
       preflight.projectStatus = response.status;
+      if (response.metrics) preflight.metrics = response.metrics;
       if (response.data) {
         preflight.outcome = "prefetched";
         return savedUrl;
@@ -175,6 +302,7 @@ class DesktopWorkspace {
       this.saveRecent(
         this.recent.filter((item) => this.projectId(item.url) !== id),
       );
+      void this.revCache?.remove(id, opening.branchName).catch(() => {});
       preflight.outcome = "denied";
     } catch (error) {
       if (error.name === "TimeoutError") preflight.outcome = "timed-out";
@@ -189,6 +317,9 @@ class DesktopWorkspace {
     this.startupTimer = undefined;
     this.startupData?.controller.abort();
     this.startupData = undefined;
+  }
+  clearRevCache() {
+    return this.revCache?.clear() ?? Promise.resolve();
   }
   async consumeStartupData(projectId, branchName, published = false) {
     const opening = this.startupData;

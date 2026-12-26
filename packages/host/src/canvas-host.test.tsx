@@ -3,7 +3,7 @@
 import { act, cleanup, render, renderHook } from "@testing-library/react";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PlasmicCanvasHost, PlasmicCanvasProps, usePlasmicCanvasComponentInfo } from "./canvas-host";
+import { PlasmicCanvasHost, PlasmicCanvasProps, setPlasmicRootNode, usePlasmicCanvasComponentInfo, waitForPlasmicRootCommit } from "./canvas-host";
 
 it("keeps canvas selection, reveal callbacks and session bindings behind one internal entry", () => {
   const state = { value: false, reveal: vi.fn(), set: vi.fn() };
@@ -72,5 +72,31 @@ describe("PlasmicCanvasHost studio script", () => {
     cleanup();
     await renderHost(<PlasmicCanvasHost />);
     expect(studioScripts()).toHaveLength(1);
+  });
+});
+
+describe("PlasmicCanvasHost root commit", () => {
+  beforeEach(() => {
+    Object.defineProperty(window, "parent", {
+      configurable: true,
+      get: () => window,
+    });
+    window.location.hash = "#canvas=true";
+  });
+
+  afterEach(() => {
+    cleanup();
+    document.body.innerHTML = "";
+    window.location.hash = "";
+  });
+
+  it("resolves waitForPlasmicRootCommit after the next canvas root commit", async () => {
+    await renderHost(<PlasmicCanvasHost />);
+    const committed = waitForPlasmicRootCommit();
+    await act(() => {
+      setPlasmicRootNode(<button>Ready</button>);
+    });
+    await committed;
+    expect(document.body.textContent).toContain("Ready");
   });
 });

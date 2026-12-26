@@ -7,7 +7,6 @@ import {
   LabeledStyleSwitchItem,
   SectionSeparator,
 } from "@/wab/client/components/sidebar/sidebar-helpers";
-import { DefinedIndicator } from "@/wab/client/components/style-controls/DefinedIndicator";
 import {
   ExpsProvider,
   TplExpsProvider,
@@ -470,7 +469,7 @@ function Aligner2(props: {
     options,
     onShowPreview,
     onSelect,
-    definedIndicator,
+    definedIndicator: _definedIndicator,
     contextMenu,
     isInnerAxis,
   } = props;
@@ -478,20 +477,6 @@ function Aligner2(props: {
   const title = `Distribute ${axis === "x" ? "horizontally" : "vertically"}${
     isInnerAxis ? ` for each ${axis === "x" ? "column" : "row"}` : ""
   }`;
-  const indicator = definedIndicator && (
-    <span
-      className={cn({
-        [S.verticalIndicator]: axis === "y",
-        [S.horizontalIndicator]: axis === "x",
-      })}
-    >
-      <DefinedIndicator
-        label={title}
-        type={definedIndicator}
-        menu={contextMenu}
-      />
-    </span>
-  );
   return (
     <div
       className={cn({
@@ -500,7 +485,6 @@ function Aligner2(props: {
         [S.verticalAligner]: axis === "y",
       })}
     >
-      {axis === "x" && indicator}
       <DropdownTooltip
         title={title}
         popupRender={() => {
@@ -537,7 +521,6 @@ function Aligner2(props: {
           </div>
         </button>
       </DropdownTooltip>
-      {axis === "y" && indicator}
     </div>
   );
 }

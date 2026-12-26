@@ -1776,9 +1776,10 @@ export const ArenaTree = React.memo(function ArenaTree(props: {
     arena,
     outlineCtx,
   );
+  const deferredNodes = React.useDeferredValue(visibleNodes);
 
   const renaming = useStore(studioCtx.renamingOnPanelStore);
-  const focusedIndex = visibleNodes.findIndex((row) => row.key === focusedKey);
+  const focusedIndex = deferredNodes.findIndex((row) => row.key === focusedKey);
   const lastRevealedKey = React.useRef<string | undefined>(undefined);
   React.useLayoutEffect(() => {
     if (lastRevealedKey.current !== focusedKey) {
@@ -1792,18 +1793,20 @@ export const ArenaTree = React.memo(function ArenaTree(props: {
       (renaming || lastRevealedKey.current !== focusedKey)
     ) {
       list.scrollToItem(focusedIndex, "smart");
-      lastRevealedKey.current = focusedKey;
+      if (deferredNodes === visibleNodes) {
+        lastRevealedKey.current = focusedKey;
+      }
     }
-  }, [focusedKey, focusedIndex, height, renaming]);
+  }, [focusedKey, focusedIndex, height, renaming, deferredNodes, visibleNodes]);
 
   const itemData: TreeRowItemData = React.useMemo(
     () => ({
       outlineCtx,
       dndManager,
-      nodes: visibleNodes,
+      nodes: deferredNodes,
       studioCtx,
     }),
-    [outlineCtx, dndManager, visibleNodes, studioCtx],
+    [outlineCtx, dndManager, deferredNodes, studioCtx],
   );
   const itemKey = React.useCallback(
     (index: number, data: TreeRowItemData) => data.nodes[index].key,
@@ -1813,7 +1816,7 @@ export const ArenaTree = React.memo(function ArenaTree(props: {
   // Leave room after the deepest indentation for the expander, node icons,
   // a readable label, and the row actions. Long labels still ellipsize.
   const minTreeWidth =
-    indentPadding(L.max(visibleNodes.map((node) => node.indent)) ?? 0) + 200;
+    indentPadding(L.max(deferredNodes.map((node) => node.indent)) ?? 0) + 200;
 
   return (
     <div className="fill-height" ref={viewportRef}>
@@ -1829,7 +1832,7 @@ export const ArenaTree = React.memo(function ArenaTree(props: {
           }
           width={"100%"}
           height={height}
-          itemCount={visibleNodes.length}
+          itemCount={deferredNodes.length}
           itemSize={32}
           overscanCount={2}
           itemData={itemData}
@@ -1871,7 +1874,10 @@ class OutlineRowsInput {
       // node, style or Val inputs until their layers are actually shown.
       if (!expanded) { continue; }
       const view = context.viewCtx();
-      if (view) { sources.add(getOutlineModelInput(view)); }
+      if (view) {
+        context.bindExpansionForView(view);
+        sources.add(getOutlineModelInput(view));
+      }
     }
     return sources;
   }
@@ -1883,21 +1889,36 @@ class OutlineRowsInput {
   read = (): OutlineRowsSnapshot => {
     const capture = {}; this.capture = capture;
     if (!this.world.isCurrent()) { this.current = emptyOutlineSnapshot; this.disconnect(); return this.current; }
-    const active = this.studio.currentArena === this.arena;
+    const active = this.studio.currentArena === this.arena && this.outline.isConnected !== false;
     if (active && !this.metadata.getSnapshot().alive) { this.current = emptyOutlineSnapshot; this.disconnect(); return this.current; }
-    // Keep the arena signal during a temporary A-B-A switch, but never reopen
-    // frame resources belonging to an inactive arena's still-mounted UI.
-    const sources = active ? this.sources() : new Set<CanvasObserverInput | CanvasViewInputs>([this.studio.arenaState.store]);
+    // Keep the arena and outline lifecycle signals during a temporary A-B-A
+    // switch or <Activity mode="hidden">, without reopening frame resources.
+    const sources = active
+      ? this.sources()
+      : new Set<CanvasObserverInput | CanvasViewInputs>([this.studio.arenaState.store, this.outline.stateStore]);
     if (!active) {
-      this.outlineSources.clear(); this.previous = undefined; this.current = emptyOutlineSnapshot;
+      this.outlineSources.clear();
+      this.outlineSources.add(this.outline.stateStore);
+      this.previous = undefined;
+      this.current = emptyOutlineSnapshot;
     } else {
-      const values = [...sources].map((source) => "getSnapshot" in source ? source.getSnapshot() : source.getState());
-      if (!this.previous || !arrayEq(this.previous, values)) {
-        this.previous = values;
-        const focusedNodeKey = this.outline.focusedNodeKeyPath()[0];
-        const focusedFrame = this.studio.selectionStore.getState().view?.arenaFrame();
-        const focusedKey = isMixedArena(this.arena) && focusedFrame && focusedNodeKey ? focusedNodeKey === makeNodeKey(focusedFrame) ? focusedFrame.uuid : `${focusedFrame.uuid}:${focusedNodeKey}` : focusedNodeKey;
+      const focusedNodeKey = this.outline.focusedNodeKeyPath()[0];
+      const focusedFrame = this.studio.selectionStore.getState().view?.arenaFrame();
+      const focusedKey = isMixedArena(this.arena) && focusedFrame && focusedNodeKey ? focusedNodeKey === makeNodeKey(focusedFrame) ? focusedFrame.uuid : `${focusedFrame.uuid}:${focusedNodeKey}` : focusedNodeKey;
+      const structural = [...sources]
+        .filter((source) => source !== this.studio.selectionStore)
+        .map((source) =>
+          "getTreeState" in source && typeof source.getTreeState === "function"
+            ? source.getTreeState()
+            : "getSnapshot" in source
+              ? source.getSnapshot()
+              : source.getState(),
+        );
+      if (!this.previous || !arrayEq(this.previous, structural)) {
+        this.previous = structural;
         this.current = Object.freeze({ visibleNodes: Object.freeze(buildVisibleOutlineRows(this.arena, this.outline)), focusedKey });
+      } else if (this.current.focusedKey !== focusedKey) {
+        this.current = Object.freeze({ visibleNodes: this.current.visibleNodes, focusedKey });
       }
     }
     if (this.connected) {

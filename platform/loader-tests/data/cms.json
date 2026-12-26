@@ -149,7 +149,7 @@
         }
       },
       "deps": [],
-      "version": "258-add-page-href-encode"
+      "version": "261-add-arena-frame-source-frame"
     }
   ],
   [
@@ -687,7 +687,8 @@
         "NQVmpQaR0FNT": {
           "name": "Custom arena 1",
           "children": [],
-          "__type": "Arena"
+          "__type": "Arena",
+          "metadata": {}
         },
         "R5ZiLrrsE4nd": {
           "uuid": "beatjLdy2zjD",
@@ -1337,7 +1338,10 @@
           "name": "",
           "top": null,
           "left": null,
-          "__type": "ArenaFrame"
+          "__type": "ArenaFrame",
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "rLP5zyePOHYa": {
           "uuid": "AjtDF_D0Smlh",
@@ -1354,7 +1358,10 @@
           "name": "",
           "top": null,
           "left": null,
-          "__type": "ArenaFrame"
+          "__type": "ArenaFrame",
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "STh9zKwuU5GB": {
           "name": null,
@@ -1830,7 +1837,10 @@
           "name": "",
           "top": null,
           "left": null,
-          "__type": "ArenaFrame"
+          "__type": "ArenaFrame",
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "br_tVnGlZqo6": {
           "uuid": "5UBPq2jpoYND",
@@ -1847,7 +1857,10 @@
           "name": "",
           "top": null,
           "left": null,
-          "__type": "ArenaFrame"
+          "__type": "ArenaFrame",
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "p5V9jqvQzGHf": {
           "variants": [{ "__ref": "XpsWy7zxNSNx" }],
@@ -2122,7 +2135,7 @@
         }
       },
       "deps": ["fab02607-a7c5-462d-a6f7-735890794fea"],
-      "version": "258-add-page-href-encode"
+      "version": "261-add-arena-frame-source-frame"
     }
   ]
 ]

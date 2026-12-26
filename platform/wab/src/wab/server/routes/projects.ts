@@ -43,6 +43,12 @@ import { logger } from "@/wab/server/observability";
 import { REAL_PLUME_VERSION } from "@/wab/server/pkg-mgr/plume-pkg-mgr";
 import { getUser } from "@/wab/server/routes/util";
 import { loadProjectStartup } from "@/wab/server/routes/project-startup";
+import {
+  computeRawRevFingerprint,
+  getVerifiedCleanRev,
+  omitRevisionData,
+  setVerifiedCleanRev,
+} from "@/wab/server/routes/project-rev-cache";
 import { aiReceiptSchema } from "@/wab/shared/copilot/ai-chat";
 import { SELF_HOSTED } from "@/wab/shared/deployment";
 
@@ -1719,6 +1725,17 @@ async function getProjectRevData(req: Request, res: Response, projectId: string,
   const dontMigrateProject =
     !!req.query.dontMigrateProject &&
     (JSON.parse(req.query.dontMigrateProject as string) as boolean);
+  const rawCachedHeader = req.headers["x-plasmic-cached-rev"];
+  const rawCachedFingerprint =
+    typeof rawCachedHeader === "string" && /^[a-f0-9]{64}$/.test(rawCachedHeader)
+      ? rawCachedHeader
+      : undefined;
+  const wantsRevCache = req.headers["x-plasmic-rev-cache"] === "1" || !!rawCachedFingerprint;
+  const canUseRevCache =
+    !dontMigrateProject &&
+    !req.headers["x-plasmic-presentation-code"] &&
+    revisionNum === undefined &&
+    revisionId === undefined;
   const mgr = userDbMgr(req);
   const branch = branchId ? await mgr.getBranchById(branchId) : undefined;
   const project = await mgr.getProjectById(projectId);
@@ -1732,6 +1749,10 @@ async function getProjectRevData(req: Request, res: Response, projectId: string,
   const revision = timed("revision", () => revisionNum !== undefined || revisionId
     ? mgr.getProjectRevision(projectId, revisionNum !== undefined ? +revisionNum : ensure(revisionId, "Missing revision"), branchId)
     : mgr.getLatestProjectRev(projectId, { branchId }));
+  const modelVersionPromise = getCurrentModelVersion(req.txMgr || req.noTxMgr);
+  const hostlessVersionPromise = mgr.getHostlessVersion();
+  let revFingerprint: string | undefined;
+  let revCacheStatus: "hit" | "clean" | "miss" | "skip" = "skip";
   const [rev, perms, depPkgs, modelVersion, hostlessVersion, owner, latestRevisionSynced, appAuthConfig] = await Promise.all([
     revision,
     timed("permissions", async () => {
@@ -1740,10 +1761,57 @@ async function getProjectRevData(req: Request, res: Response, projectId: string,
     }),
     timed("dependencies", async () => {
       const loadedRevision = await revision;
+      if (canUseRevCache && typeof loadedRevision.data === "string") {
+        const [mv, hv, lbv] = await Promise.all([
+          modelVersionPromise,
+          hostlessVersionPromise,
+          getLastBundleVersion(),
+        ]);
+        const rawFingerprint = computeRawRevFingerprint({
+          revId: loadedRevision.id,
+          revision: loadedRevision.revision,
+          branchId,
+          modelVersion: mv,
+          hostlessDataVersion: hv.versionCount,
+          lastBundleVersion: lbv,
+          autoUpgradeHostless: !!DEVFLAGS.autoUpgradeHostless,
+          hostLessWorkspaceId: DEVFLAGS.hostLessWorkspaceId,
+          data: loadedRevision.data,
+        });
+        const cachedClean = getVerifiedCleanRev(rawFingerprint);
+        if (cachedClean) {
+          revFingerprint = cachedClean.fingerprint;
+          revCacheStatus = rawCachedFingerprint === cachedClean.fingerprint ? "hit" : "clean";
+          if (cachedClean.directDeps.length === 0) {
+            return [];
+          }
+          return loadDepPackages(
+            mgr,
+            { deps: [...cachedClean.directDeps] } as any,
+            { dontMigrateBundle: false, extendTokens: false },
+          );
+        }
+        const rawDataBefore = loadedRevision.data;
+        const loadedBundle = await getMigratedBundle(loadedRevision);
+        const migratedInPlace = loadedRevision.data !== rawDataBefore;
+        const deps = await loadDepPackages(mgr, loadedBundle, {
+          dontMigrateBundle: false,
+          extendTokens: false,
+        });
+        if (!migratedInPlace) {
+          revFingerprint = rawFingerprint;
+          setVerifiedCleanRev(rawFingerprint, {
+            directDeps: Object.freeze(Array.isArray(loadedBundle.deps) ? [...loadedBundle.deps] : []),
+            fingerprint: rawFingerprint,
+          });
+          revCacheStatus = rawCachedFingerprint === rawFingerprint ? "hit" : "miss";
+        }
+        return deps;
+      }
       return loadDepPackages(mgr, dontMigrateProject ? JSON.parse(loadedRevision.data) : await getMigratedBundle(loadedRevision), { dontMigrateBundle: dontMigrateProject, extendTokens: !!req.headers["x-plasmic-presentation-code"] });
     }),
-    getCurrentModelVersion(req.txMgr || req.noTxMgr),
-    mgr.getHostlessVersion(),
+    modelVersionPromise,
+    hostlessVersionPromise,
     project.createdById ? timed("owner", () => mgr.tryGetUserById(ensure(project.createdById, "Missing project owner"))) : Promise.resolve(undefined),
     getLatestRevisionSynced(mgr, projectId),
     mgr.getPublicAppAuthConfig(projectId),
@@ -1755,6 +1823,12 @@ async function getProjectRevData(req: Request, res: Response, projectId: string,
   }
   const hasAppAuth = !!appAuthConfig;
   const appAuthProvider = appAuthConfig?.provider;
+  const isRevCacheHit =
+    canUseRevCache &&
+    !!rawCachedFingerprint &&
+    !!revFingerprint &&
+    rawCachedFingerprint === revFingerprint;
+  timings.push(`revCache;desc="${revCacheStatus}"`);
   res.append("Server-Timing", timings.join(", "));
 
   req.analytics.track("Open project", {
@@ -1765,7 +1839,7 @@ async function getProjectRevData(req: Request, res: Response, projectId: string,
     branchName: branch?.name,
   });
   return {
-    rev,
+    rev: isRevCacheHit ? omitRevisionData(rev) : rev,
     project: mkApiProject(project),
     perms,
     depPkgs,
@@ -1776,6 +1850,8 @@ async function getProjectRevData(req: Request, res: Response, projectId: string,
     hasAppAuth,
     appAuthProvider,
     isMainBranchProtected: !!project.isMainBranchProtected,
+    ...(wantsRevCache && revFingerprint ? { revFingerprint } : {}),
+    ...(isRevCacheHit ? { revCached: true } : {}),
   };
 }
 

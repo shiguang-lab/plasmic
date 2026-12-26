@@ -20,6 +20,7 @@ export interface OutlineStateSnapshot {
   readonly lastViewedArtboard:
     | { arena: AnyArena; frame: ArenaFrame }
     | undefined;
+  readonly connected: boolean;
   /** Bumped on every write; used as a cheap change signal. */
   readonly version: number;
 }
@@ -33,6 +34,7 @@ export function createOutlineStateStore(initialMatcher: Matcher) {
       query: "",
       matcher: initialMatcher,
       lastViewedArtboard: undefined,
+      connected: true,
       version: 0,
     }),
     { name: "studio-outline" },

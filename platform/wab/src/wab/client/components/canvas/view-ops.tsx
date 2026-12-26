@@ -104,6 +104,8 @@ import { derefTokenRefs, isTokenRef } from "@/wab/commons/StyleToken";
 import { joinReactNodes } from "@/wab/commons/components/ReactUtil";
 import {
   FrameViewMode,
+  getFrameAuthoredHeight,
+  getFrameAuthoredWidth,
   isDuplicatableFrame,
   isMixedArena,
 } from "@/wab/shared/Arenas";
@@ -666,7 +668,10 @@ export class ViewOps {
       const amount = 1 * (large ? 10 : 1) * (grow ? 1 : -1);
       this.studioCtx().changeFrameSize({
         dim: dim,
-        amount: frame[dim] + amount,
+        amount:
+          (dim === "width"
+            ? getFrameAuthoredWidth(frame)
+            : getFrameAuthoredHeight(frame)) + amount,
       });
       return;
     }

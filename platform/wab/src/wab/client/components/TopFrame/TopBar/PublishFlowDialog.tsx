@@ -1,38 +1,25 @@
-import actionStyles from "./PublishFlowDialog.module.less";
-import { useErrorMessage } from "@/wab/client/hooks/useErrorMessage";
 import { showError } from "@/wab/client/ErrorNotifications";
 import { useGetDomainsForProject } from "@/wab/client/api-hooks";
 import { AppCtx } from "@/wab/client/app-ctx";
 import PreviewPublishSection, {
   PreviewPublishSectionProps,
 } from "@/wab/client/components/TopFrame/TopBar/PreviewPublishSection";
+import { PublishVersionSection } from "@/wab/client/components/TopFrame/TopBar/PublishVersionSection";
 import {
   SetupPlasmicHosting,
   StatusPlasmicHosting,
 } from "@/wab/client/components/TopFrame/TopBar/SubsectionPlasmicHosting";
-import SubsectionPushDeploy, {
-  SetupPushDeploy,
-  StatusPushDeploy,
-} from "@/wab/client/components/TopFrame/TopBar/SubsectionPushDeploy";
-import SubsectionSaveVersion, {
+import {
   SetupSaveVersion,
   StatusSaveVersion,
 } from "@/wab/client/components/TopFrame/TopBar/SubsectionSaveVersion";
-import SubsectionWebhooks, {
-  SetupWebhooks,
-  StatusWebhooks,
-} from "@/wab/client/components/TopFrame/TopBar/SubsectionWebhooks";
 import { topFrameTourSignals } from "@/wab/client/components/TopFrame/TopFrameChrome";
 import {
   SiteDiffs,
   SplitStatusUpdateSummarySection,
 } from "@/wab/client/components/modals/SiteDiffs";
-import WebhooksHistory from "@/wab/client/components/webhooks/WebhooksHistory";
 import { useTopFrameCtx } from "@/wab/client/frame-ctx/top-frame-ctx";
-import {
-  useAsyncFnStrict,
-  useAsyncStrict,
-} from "@/wab/client/hooks/useAsyncStrict";
+import { useErrorMessage } from "@/wab/client/hooks/useErrorMessage";
 import { useI18n } from "@/wab/client/i18n";
 import {
   DefaultPublishFlowDialogProps,
@@ -49,7 +36,6 @@ import type {
   SemVerReleaseType,
 } from "@/wab/shared/site-diffs";
 import { filterUsefulDiffs } from "@/wab/shared/site-diffs/filter-useful-diffs";
-import { PlusOutlined } from "@ant-design/icons";
 import { Button, Skeleton } from "antd";
 import * as React from "react";
 
@@ -71,14 +57,6 @@ export interface SubsectionMeta {
     setup: SetupPlasmicHosting;
     status?: StatusPlasmicHosting;
   };
-  pushDeploy: VisibleEnableBlock & {
-    setup: SetupPushDeploy;
-    status?: StatusPushDeploy;
-  };
-  webhooks: VisibleEnableBlock & {
-    setup: SetupWebhooks;
-    status?: StatusWebhooks;
-  };
 }
 
 interface PublishFlowDialogProps extends DefaultPublishFlowDialogProps {
@@ -91,11 +69,10 @@ interface PublishFlowDialogProps extends DefaultPublishFlowDialogProps {
     | "loading"
     | "nextVersion"
     | "releaseDetails"
-    | "options"
-    | "renderDialog"
     | "hasActions"
     | "currentVersion"
     | "saveLabel"
+    | "renderDialog"
   > & { loading: boolean; retry: () => void };
   renderDialog: PreviewPublishSectionProps["renderDialog"];
   revisionNum?: number;
@@ -121,7 +98,7 @@ function PublishFlowDialog(props: PublishFlowDialogProps) {
     appCtx,
     project,
     refreshProjectAndPerms,
-    activatedBranch,
+    activatedBranch: _activatedBranch,
     latestPublishedVersionData: latestRelease,
     closeDialog,
     subsectionMeta,
@@ -138,7 +115,6 @@ function PublishFlowDialog(props: PublishFlowDialogProps) {
   const { hostFrameApi } = useTopFrameCtx();
   const projectId = project.id;
 
-  // Versions
   const [loadingVersion, setLoadingVersion] = React.useState(true);
   const [versionError, setVersionError] = React.useState(false);
   const [nextVersion, setNextVersion] = React.useState<{
@@ -146,70 +122,105 @@ function PublishFlowDialog(props: PublishFlowDialogProps) {
     releaseType?: SemVerReleaseType;
     changeLog: ChangeLogEntry[];
   }>();
+  const [versionRequestSeq, setVersionRequestSeq] = React.useState(0);
+  const reloadVersion = () => setVersionRequestSeq((seq) => seq + 1);
+  const viewRef = React.useRef(view);
+  const nextVersionRef = React.useRef(nextVersion);
+  const hasWebsiteRef = React.useRef(!!website);
+  const setSaveVersionVEBRef = React.useRef(
+    subsectionMeta.saveVersion.setVisibleEnableBlock,
+  );
+  React.useLayoutEffect(() => {
+    viewRef.current = view;
+    nextVersionRef.current = nextVersion;
+    hasWebsiteRef.current = !!website;
+    setSaveVersionVEBRef.current =
+      subsectionMeta.saveVersion.setVisibleEnableBlock;
+  }, [view, nextVersion, website, subsectionMeta.saveVersion]);
+  const versionRequestRef = React.useRef(0);
   React.useEffect(() => {
-    spawn(
-      (async () => {
-        if (loadingVersion) {
-          setVersionError(false);
-          return await (async () => {
-            const next = await hostFrameApi.calculateNextPublishVersion();
-            setNextVersion(next);
-            if (website || view !== "status") {
-              if (next) {
-                subsectionMeta.saveVersion.setVisibleEnableBlock(
-                  true,
-                  true,
-                  false,
-                );
-              } else {
-                subsectionMeta.saveVersion.setVisibleEnableBlock(
-                  true,
-                  false,
-                  true,
-                );
-              }
-            }
-          })().catch(async (error) => {
-            showError(error, { title: "Failed to load publishing settings" });
-            setVersionError(true);
-          }).finally(() => {
-            setLoadingVersion(false);
-          });
-        }
-      })(),
-    );
-  }, [hostFrameApi, view, loadingVersion]);
-
-  React.useEffect(() => {
+    const requestId = ++versionRequestRef.current;
+    let cancelled = false;
     setLoadingVersion(true);
-  }, [revisionNum, publishState === "success" || publishState === "failure"]);
+    setVersionError(false);
+    setNextVersion(undefined);
+    spawn(
+      hostFrameApi
+        .calculateNextPublishVersion()
+        .then((next) => {
+          if (cancelled || requestId !== versionRequestRef.current) {
+            return;
+          }
+          setNextVersion(next);
+          if (hasWebsiteRef.current || viewRef.current !== "status") {
+            if (next) {
+              setSaveVersionVEBRef.current(true, true, false);
+            } else {
+              setSaveVersionVEBRef.current(true, false, true);
+            }
+          }
+        })
+        .catch((error) => {
+          if (cancelled || requestId !== versionRequestRef.current) {
+            return;
+          }
+          showError(error, { title: "Failed to load publishing settings" });
+          setVersionError(true);
+        })
+        .finally(() => {
+          if (!cancelled && requestId === versionRequestRef.current) {
+            setLoadingVersion(false);
+          }
+        }),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [hostFrameApi, versionRequestSeq]);
 
-  // Webhooks
-  const fetchWebhooks = useAsyncFnStrict(async () => {
-    if (activatedBranch) {
-      return;
+  const latestReleaseId = latestRelease?.revisionId;
+  const latestReleaseVersion = latestRelease?.version;
+  const lastVersionTriggerRef = React.useRef<{
+    revisionNum: number | undefined;
+    latestReleaseId: string | undefined;
+    latestReleaseVersion: string | undefined;
+    published: boolean;
+    view: PublishFlowDialogProps["view"];
+  }>({
+    revisionNum,
+    latestReleaseId,
+    latestReleaseVersion,
+    published: publishState === "success",
+    view,
+  });
+  React.useEffect(() => {
+    const published = publishState === "success";
+    const prev = lastVersionTriggerRef.current;
+    lastVersionTriggerRef.current = {
+      revisionNum,
+      latestReleaseId,
+      latestReleaseVersion,
+      published,
+      view,
+    };
+    if (
+      prev.revisionNum !== revisionNum ||
+      ((!!website || view !== "status") &&
+        (prev.latestReleaseId !== latestReleaseId ||
+          prev.latestReleaseVersion !== latestReleaseVersion)) ||
+      (!!website && !prev.published && published && !!nextVersionRef.current) ||
+      (!website && prev.view === "status" && view !== "status")
+    ) {
+      reloadVersion();
     }
-    const response = await appCtx.api.getProjectWebhooks(projectId);
-    subsectionMeta.webhooks.setup.updateWebhooks(response.webhooks);
-    if (view !== "status") {
-      if (subsectionMeta.webhooks.block && response.webhooks.length > 0) {
-        subsectionMeta.webhooks.setVisibleEnableBlock(true, true, false);
-      } else if (response.webhooks.length === 0) {
-        subsectionMeta.webhooks.setVisibleEnableBlock(
-          subsectionMeta.webhooks.visible,
-          false,
-          true,
-        );
-      }
-    }
-    return response;
-  }, [projectId, subsectionMeta, view])[1];
-  const webhookEventState = useAsyncStrict(async () => {
-    if (view === "webhooksHistory") {
-      return await appCtx.api.getProjectWebhookEvents(projectId);
-    }
-    return undefined;
-  }, [view]);
+  }, [
+    revisionNum,
+    latestReleaseId,
+    latestReleaseVersion,
+    publishState,
+    website,
+    view,
+  ]);
 
   const diffs = !nextVersion ? null : filterUsefulDiffs(nextVersion.changeLog);
 
@@ -218,9 +229,12 @@ function PublishFlowDialog(props: PublishFlowDialogProps) {
     isLoading: loadingDomains,
     error: domainsError,
     mutate: retryDomains,
-  } = useGetDomainsForProject(projectId);
+  } = useGetDomainsForProject(projectId, !website);
 
-  useErrorMessage(!website && domainsError, "Failed to load publishing settings");
+  useErrorMessage(
+    !website && domainsError,
+    "Failed to load publishing settings",
+  );
 
   if (!website && loadingDomains) {
     return renderDialog(
@@ -254,6 +268,7 @@ function PublishFlowDialog(props: PublishFlowDialogProps) {
     const websiteCurrent =
       !!website.publication?.enabled &&
       !loadingVersion &&
+      !versionError &&
       !nextVersion &&
       website.publication.version === latestRelease?.version &&
       (!website.entryPath ||
@@ -267,7 +282,7 @@ function PublishFlowDialog(props: PublishFlowDialogProps) {
               {(versionError || (!!website.error && website.loading)) && (
                 <Button
                   onClick={() => {
-                    setLoadingVersion(true);
+                    reloadVersion();
                     website.retry();
                   }}
                 >
@@ -286,26 +301,10 @@ function PublishFlowDialog(props: PublishFlowDialogProps) {
           !nextVersion &&
           (!website.enabled || websiteCurrent)
         }
-        hasActions={
-          subsectionMeta.saveVersion.enable ||
-          subsectionMeta.pushDeploy.enable ||
-          subsectionMeta.webhooks.enable
-        }
-        currentVersion={latestRelease?.version ?? "0.0.1"}
-        saveLabel={
-          subsectionMeta.pushDeploy.enable || subsectionMeta.webhooks.enable
-            ? subsectionMeta.saveVersion.enable
-              ? "Save version and run integrations"
-              : "Run integrations"
-            : "Save version"
-        }
-        current={
-          websiteCurrent &&
-          !website.error &&
-          publishState !== "failure" &&
-          !subsectionMeta.pushDeploy.enable &&
-          !subsectionMeta.webhooks.enable
-        }
+        hasActions={subsectionMeta.saveVersion.enable}
+        currentVersion={latestRelease?.version ?? ""}
+        saveLabel="Save version"
+        current={websiteCurrent && !website.error && publishState !== "failure"}
         error={
           website.error ||
           (publishState === "failure"
@@ -318,117 +317,27 @@ function PublishFlowDialog(props: PublishFlowDialogProps) {
         publish={publish}
         close={closeDialog}
         releaseDetails={
-          <>
-            {view === "reviewChanges" && (
-              <>
-                <Button onClick={() => setView(undefined)}>{t("Back")}</Button>
-                <SiteDiffs diffs={diffs ?? []} />
-              </>
-            )}
-            <SubsectionSaveVersion
-              project={project}
-              closeDialog={closeDialog}
-              changesSummary={
-                <SplitStatusUpdateSummarySection diffs={diffs ?? []} />
-              }
-              gotoReviewChanges={() => setView("reviewChanges")}
-              loading={loadingVersion}
-              version={nextVersion?.version}
-              releaseType={nextVersion?.releaseType}
-              view={
-                website.busy || publishState === "publishing"
-                  ? "status"
-                  : undefined
-              }
-              {...subsectionMeta.saveVersion}
-            />
-          </>
-        }
-        options={
-          <div
-            style={!website.canEdit ? { display: "none" } : undefined}
-            className={actionStyles.options}
-          >
-            {view === "webhooksHistory" && (
-              <>
-                <Button onClick={() => setView(undefined)}>{t("Back")}</Button>
-                <WebhooksHistory state={webhookEventState} />
-              </>
-            )}
-            <div hidden={!subsectionMeta.pushDeploy.visible}>
-              <SubsectionPushDeploy
-                project={project}
-                appCtx={appCtx}
-                {...subsectionMeta.pushDeploy}
-                view={publishState === "publishing" ? "status" : undefined}
-              />
-            </div>
-            <div hidden={!subsectionMeta.webhooks.visible}>
-              <SubsectionWebhooks
-                appCtx={appCtx}
-                project={project}
-                {...subsectionMeta.webhooks}
-                view={publishState === "publishing" ? "status" : undefined}
-                fetchWebhooks={() => spawn(fetchWebhooks())}
-                webhookEventState={webhookEventState}
-                onViewHistory={() => setView("webhooksHistory")}
-              />
-            </div>
-            {(!subsectionMeta.pushDeploy.visible ||
-              !subsectionMeta.webhooks.visible) && (
-              <section aria-label={t("Add publish actions")}>
-                <h4 className={actionStyles.heading}>
-                  {t("Add publish actions")}
-                </h4>
-                <div className={actionStyles.cards} style={{ marginTop: 8 }}>
-                  {!subsectionMeta.pushDeploy.visible && (
-                    <div className={actionStyles.card}>
-                      <Button
-                        block
-                        type="text"
-                        icon={<PlusOutlined aria-hidden />}
-                        onClick={() =>
-                          subsectionMeta.pushDeploy.setVisibleEnableBlock(
-                            true,
-                            false,
-                            true,
-                          )
-                        }
-                      >
-                        {t("Push to GitHub")}
-                      </Button>
-                      <p>
-                        {t("Generate a new Next.js / React repo.")}
-                      </p>
-                    </div>
-                  )}
-                  {!subsectionMeta.webhooks.visible && (
-                    <div className={actionStyles.card}>
-                      <Button
-                        block
-                        type="text"
-                        icon={<PlusOutlined aria-hidden />}
-                        onClick={() =>
-                          subsectionMeta.webhooks.setVisibleEnableBlock(
-                            true,
-                            true,
-                            true,
-                          )
-                        }
-                      >
-                        {t("Call webhooks")}
-                      </Button>
-                      <p>
-                        {t(
-                          "Trigger a build in Vercel, Netlify, Jenkins, or any other CI/CD pipeline.",
-                        )}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </section>
-            )}
-          </div>
+          <PublishVersionSection
+            loading={loadingVersion}
+            error={versionError}
+            currentVersion={latestRelease?.version}
+            nextVersion={nextVersion?.version}
+            releaseType={nextVersion?.releaseType}
+            description={subsectionMeta.saveVersion.setup.description}
+            setDescription={subsectionMeta.saveVersion.setup.setDescription}
+            diffs={diffs}
+            reviewing={view === "reviewChanges"}
+            onReviewChanges={() => setView("reviewChanges")}
+            onBack={() => setView(undefined)}
+            onViewHistory={() => {
+              closeDialog();
+              spawn(
+                hostFrameApi.switchLeftTab("versions", { highlight: true }),
+              );
+            }}
+            busy={website.busy || publishState === "publishing"}
+            canEdit={website.canEdit}
+          />
         }
       />
     );
@@ -437,9 +346,7 @@ function PublishFlowDialog(props: PublishFlowDialogProps) {
   return renderDialog(
     <>
       {versionError && (
-        <Button onClick={() => setLoadingVersion(true)}>
-          {t("Retry")}
-        </Button>
+        <Button onClick={reloadVersion}>{t("Retry")}</Button>
       )}
       <PlasmicPublishFlowDialog
         {...rest}
@@ -478,9 +385,7 @@ function PublishFlowDialog(props: PublishFlowDialogProps) {
           disabled:
             loadingVersion ||
             versionError ||
-            (!subsectionMeta.saveVersion.enable &&
-              !subsectionMeta.pushDeploy.enable &&
-              !subsectionMeta.webhooks.enable),
+            !subsectionMeta.saveVersion.enable,
           onClick: publish,
           id: "publish-flow-dialog-publish-btn",
           children: loadingVersion
@@ -492,22 +397,13 @@ function PublishFlowDialog(props: PublishFlowDialogProps) {
                     ? "Save version and publish website"
                     : "Publish website",
                 )
-              : subsectionMeta.pushDeploy.enable ||
-                  subsectionMeta.webhooks.enable
-                ? t(
-                    subsectionMeta.saveVersion.enable
-                      ? "Save version and run integrations"
-                      : "Run integrations",
-                  )
-                : t("Save version"),
+              : t("Save version"),
         }}
         startOverButton={{
           children: t("Back to publishing settings"),
           onClick: () => {
-            subsectionMeta.webhooks.setup.resetWebhookEnabled();
             resetStatus();
             setView(undefined);
-            setLoadingVersion(true);
           },
         }}
         subsectionSaveVersion={{
@@ -525,19 +421,10 @@ function PublishFlowDialog(props: PublishFlowDialogProps) {
           },
         }}
         subsectionPushDeploy={{
-          props: {
-            // Important to render the component, since the component is what
-            // kicks off the load.
-            style: subsectionMeta.pushDeploy.visible ? {} : { display: "none" },
-            project,
-            appCtx,
-            ...subsectionMeta.pushDeploy,
-          },
+          wrap: () => null,
         }}
         subsectionPlasmicHosting={{
           props: {
-            // Important to render the component, since the component is what
-            // kicks off the load.
             style: subsectionMeta.plasmicHosting.visible
               ? {}
               : { display: "none" },
@@ -548,22 +435,7 @@ function PublishFlowDialog(props: PublishFlowDialogProps) {
           },
         }}
         subsectionWebhooks={{
-          props: {
-            appCtx,
-            project,
-            // Important to render the component, since the component is what
-            // kicks off the loa.
-            style: subsectionMeta.webhooks.visible ? {} : { display: "none" },
-            fetchWebhooks: () => spawn(fetchWebhooks()),
-            webhookEventState,
-            onViewHistory: () => setView("webhooksHistory"),
-            ...subsectionMeta.webhooks,
-          },
-        }}
-        webhooksHistory={{
-          props: {
-            state: webhookEventState,
-          },
+          wrap: () => null,
         }}
         container={{
           render: () =>
@@ -573,26 +445,11 @@ function PublishFlowDialog(props: PublishFlowDialogProps) {
               </div>
             ),
         }}
-        addWebhooksButton={{
-          withIcons: "startIcon",
-          onClick: () =>
-            subsectionMeta.webhooks.setVisibleEnableBlock(true, true, true),
-        }}
-        webhooksDescription={{
-          children: t(
-            "Trigger a build in Vercel, Netlify, Jenkins, or any other CI/CD pipeline.",
-          ),
-        }}
         addWebhooksPanel={{
-          wrap: (node) => !subsectionMeta.webhooks.visible && node,
-        }}
-        addGithubButton={{
-          withIcons: "startIcon",
-          onClick: () =>
-            subsectionMeta.pushDeploy.setVisibleEnableBlock(true, false, true),
+          wrap: () => null,
         }}
         addGithubPanel={{
-          wrap: (node) => !subsectionMeta.pushDeploy.visible && node,
+          wrap: () => null,
         }}
         addWebsiteButton={{
           id: "publish-flow-dialog-add-website-btn",
@@ -603,7 +460,7 @@ function PublishFlowDialog(props: PublishFlowDialogProps) {
             });
             subsectionMeta.plasmicHosting.setVisibleEnableBlock(
               true,
-              false, // We don't have any domains set yet, so the action is disabled
+              false,
               true,
             );
           },
@@ -619,10 +476,8 @@ function PublishFlowDialog(props: PublishFlowDialogProps) {
         }}
         addActionsContainer={{
           wrap: (node) =>
-            !activatedBranch &&
-            (!subsectionMeta.pushDeploy.visible ||
-              !subsectionMeta.webhooks.visible ||
-              !subsectionMeta.plasmicHosting.visible) &&
+            appCtx.appConfig.enablePlasmicHosting &&
+            !subsectionMeta.plasmicHosting.visible &&
             node,
         }}
         statusButton={{

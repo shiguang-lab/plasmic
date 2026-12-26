@@ -14938,7 +14938,8 @@
       "top": null,
       "left": null,
       "widthMode": null,
-      "heightMode": null
+      "heightMode": null,
+      "sourceFrame": null
     },
     "iUFf6rPMNsP5": {
       "__type": "ArenaFrame",
@@ -14957,7 +14958,8 @@
       "top": null,
       "left": null,
       "widthMode": null,
-      "heightMode": null
+      "heightMode": null,
+      "sourceFrame": null
     },
     "ES0ZG89pCDfL": {
       "__type": "TplComponent",
@@ -15171,5 +15173,5 @@
     "iV2sWwaSguNr": { "__type": "RawText", "markers": [], "text": "Button" }
   },
   "deps": [],
-  "version": "260-add-arena-frame-size-modes"
+  "version": "261-add-arena-frame-source-frame"
 }

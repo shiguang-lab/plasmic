@@ -281,7 +281,6 @@ export function DataSourceTablePicker(props: DataSourceTablePickerProps) {
               });
             }}
             hideLabel={true}
-            hideDefinedIndicator={true}
             showAsIndentedRow={lookupField === MULTIPLE_PRIMARY_KEY_VALUE}
             exprCtx={exprCtx}
           />

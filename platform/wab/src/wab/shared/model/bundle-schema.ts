@@ -8,7 +8,7 @@ const arenaMetadataSchema = 2004003986;
 const schema258 = 639587200;
 
 export function getBundleSchemaHash(version: string) {
-  if (modelSchemaHash === arenaFrameSizeModesSchema) {
+  if ((modelSchemaHash as number) === arenaFrameSizeModesSchema) {
     if (version === "259-add-arena-metadata") {
       return arenaMetadataSchema;
     }

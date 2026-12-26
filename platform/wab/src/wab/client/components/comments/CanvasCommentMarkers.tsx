@@ -27,6 +27,7 @@ import {
   ViewCtx,
 } from "@/wab/client/studio-ctx/view-ctx";
 import { AnyArena } from "@/wab/shared/Arenas";
+import { rectsIntersect } from "@/wab/shared/geom";
 import {
   ensure,
   ensureString,
@@ -281,8 +282,17 @@ function CanvasCommentMarkersContent({
   const studioCtx = useStudioCtx();
   useStudioArena(studioCtx, (state) => state.frames);
   useCanvasTransforming(studioCtx);
-  useViewportValue(studioCtx, (state) => state.visibleScalerBox);
   const viewCtx = useViewEntryForFrame(studioCtx, arenaFrame)?.view;
+  useViewportValue(studioCtx, (state) => {
+    if (state.isTransforming || !viewCtx || !studioCtx.viewportCtx) {
+      return false;
+    }
+    if (arenaFrame.left == null || arenaFrame.top == null) {
+      return true;
+    }
+    const rect = studioCtx.getArenaFrameScalerRect(arenaFrame);
+    return !rect || rectsIntersect(state.visibleScalerBox.rect(), rect);
+  });
   useStudioLiveMode(studioCtx);
   useStudioSelection(studioCtx, (state) => state.view === viewCtx);
   useViewVariants(viewCtx, useShallow((variantState) => [variantState.frames, variantState.global]));

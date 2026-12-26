@@ -4,12 +4,7 @@ import { useVariantComboInputs } from "@/wab/client/studio-ctx/variant-combo-inp
 import { useViewSelection } from "@/wab/client/studio-ctx/selection-state";
 import { useContextMenu } from "@/wab/client/components/ContextMenu";
 import { PlumyIcon } from "@/wab/client/components/plume/plume-markers";
-import {
-  VariantSettingPopoverContent,
-  VariantSettingPopoverTitle,
-} from "@/wab/client/components/style-controls/DefinedIndicator";
 import { Icon } from "@/wab/client/components/widgets/Icon";
-import { UiText } from "@/wab/client/i18n/UiText";
 import { useI18n } from "@/wab/client/i18n";
 import PlusIcon from "@/wab/client/plasmic/plasmic_kit/PlasmicIcon__Plus";
 import VariantIcon from "@/wab/client/plasmic/plasmic_kit_design_system/PlasmicIcon__Variant";
@@ -27,12 +22,8 @@ import { VariantPinState } from "@/wab/shared/PinManager";
 import {
   VariantCombo,
   isBaseVariant,
-  isVariantSettingEmpty,
-  tryGetVariantSetting,
 } from "@/wab/shared/Variants";
-import { maybe } from "@/wab/shared/common";
-import { isTplVariantable, summarizeTpl } from "@/wab/shared/core/tpls";
-import { getEffectiveVariantSetting } from "@/wab/shared/effective-variant-setting";
+import { isTplVariantable } from "@/wab/shared/core/tpls";
 import { Variant } from "@/wab/shared/model/classes";
 import { PlumeVariantDef } from "@/wab/shared/plume/plume-registry";
 import * as React from "react";
@@ -134,13 +125,6 @@ const VariantRowContent = React.memo(function VariantRowContent(props: VariantRo
   const tpl = viewCtx?.focusedTpl() ?? undefined;
   useVariantLabelInputs(studioCtx, variant, { focusedTag: tpl && isTplVariantable(tpl) && "tag" in tpl ? tpl : undefined });
   const world = React.useMemo(() => captureVariantModelWorld(studioCtx), [studioCtx, Array.isArray(variant) ? variant[0] : variant]);
-  const indicatedVs =
-    tpl &&
-    isTplVariantable(tpl) &&
-    maybe(
-      tryGetVariantSetting(tpl, Array.isArray(variant) ? variant : [variant]),
-      (vs) => (isVariantSettingEmpty(vs) ? undefined : vs),
-    );
 
   const hasAnimations = !!addAnimationLayer;
 
@@ -228,46 +212,7 @@ const VariantRowContent = React.memo(function VariantRowContent(props: VariantRo
           <Icon icon={VariantIcon} />
         )
       }
-      isIndicated={!!indicatedVs}
-      indicator={
-        indicatedVs && tpl && viewCtx
-          ? {
-              popover: () => (
-                <VariantSettingPopoverContent
-                  site={studioCtx.site}
-                  tpl={tpl}
-                  vs={indicatedVs}
-                  viewCtx={viewCtx}
-                />
-              ),
-
-              popoverTitle: () => (
-                <VariantSettingPopoverTitle vs={indicatedVs} viewCtx={viewCtx}>
-                  {
-                    <UiText
-                      message={'Settings for element "{part1}"'}
-                      values={{
-                        part1: String(
-                          summarizeTpl(
-                            tpl,
-                            isTplVariantable(tpl)
-                              ? getEffectiveVariantSetting(
-                                  tpl,
-                                  indicatedVs?.variants,
-                                ).rsh()
-                              : undefined,
-                          ),
-                        ),
-                      }}
-                    />
-                  }
-                </VariantSettingPopoverTitle>
-              ),
-
-              placement: "left",
-            }
-          : undefined
-      }
+      isIndicated={false}
       {...rest}
     >
       {label}

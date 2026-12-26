@@ -208,6 +208,7 @@ function DataPicker_(props: DataPickerProps, ref: HTMLElementRefOf<"div">) {
       : typeof displayValue === "string",
   );
   const [query, setQuery] = React.useState("");
+  const deferredQuery = React.useDeferredValue(query);
   const [draft, setDraft] = React.useState<string | undefined>(
     typeof displayValue === "string"
       ? displayValue
@@ -276,10 +277,10 @@ function DataPicker_(props: DataPickerProps, ref: HTMLElementRefOf<"div">) {
 
   const search = React.useMemo(() => {
     const items = columns.at(-1)?.columnItems;
-    return query && items
-      ? { items, matcher: new Matcher(query, { matchMiddleOfWord: true }), showAdvancedFields }
+    return deferredQuery && items
+      ? { items, matcher: new Matcher(deferredQuery, { matchMiddleOfWord: true }), showAdvancedFields }
       : undefined;
-  }, [columns, query, showAdvancedFields]);
+  }, [columns, deferredQuery, showAdvancedFields]);
   const [completedSearch, setCompletedSearch] = React.useState<{
     search: NonNullable<typeof search>;
     results: SearchResultItem[];
@@ -311,9 +312,10 @@ function DataPicker_(props: DataPickerProps, ref: HTMLElementRefOf<"div">) {
     timer = setTimeout(scan, 0);
     return () => clearTimeout(timer);
   }, [search]);
-  const searchResults = completedSearch?.search === search
-    ? completedSearch?.results ?? []
-    : [];
+  const searchResults =
+    deferredQuery === query && completedSearch?.search === search
+      ? completedSearch?.results ?? []
+      : [];
 
   const selectSearchResult = (result: SearchResultItem) => {
     const pathColumns: Column[] = [];
@@ -634,7 +636,7 @@ function DataPicker_(props: DataPickerProps, ref: HTMLElementRefOf<"div">) {
             <DataPickerVirtualList
               count={query ? searchResults.length : 0}
               rowHeight={72}
-              resetKey={query}
+              resetKey={deferredQuery}
               itemKey={(index) => pathToString(searchResults[index].path)}
               renderRow={(index) => {
                 const result = searchResults[index];

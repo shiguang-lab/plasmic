@@ -1,12 +1,12 @@
 import type { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
-import { isDedicatedArena } from "@/wab/shared/Arenas";
+import { getArenaFrames, isDedicatedArena, isMixedArena } from "@/wab/shared/Arenas";
 import type { TplMgr } from "@/wab/shared/TplMgr";
 import {
   getComponentDisplayName,
   getSubComponents,
   isCodeComponent,
 } from "@/wab/shared/core/components";
-import { getReferencingComponents } from "@/wab/shared/core/sites";
+import { getReferencingComponents, getSiteArenas } from "@/wab/shared/core/sites";
 import { GenericError } from "@/wab/shared/error-handling";
 import { Component, Site } from "@/wab/shared/model/classes";
 import { uniq } from "lodash";
@@ -59,6 +59,10 @@ export function deleteComponent(
   }
 
   const curArena = studioCtx.currentArena;
+  const curArenaHadFrames =
+    !!curArena &&
+    isMixedArena(curArena) &&
+    getArenaFrames(curArena).length > 0;
   const comps = [component];
   if (!isCodeComponent(component)) {
     // Code components organize sub-components for display only; other
@@ -67,7 +71,19 @@ export function deleteComponent(
   }
   tplMgr.removeComponentGroup(comps);
   studioCtx.pruneInvalidViewCtxs();
-  if (isDedicatedArena(curArena) && comps.includes(curArena.component)) {
+  const currentArena = studioCtx.currentArena;
+  const currentArenaGone =
+    !!curArena && !getSiteArenas(site).includes(curArena);
+  const currentMixedArenaEmpty =
+    curArenaHadFrames &&
+    currentArena === curArena &&
+    isMixedArena(currentArena) &&
+    getArenaFrames(currentArena).length === 0;
+  if (
+    (isDedicatedArena(curArena) && comps.includes(curArena.component)) ||
+    currentArenaGone ||
+    currentMixedArenaEmpty
+  ) {
     studioCtx.switchToFirstArena();
   }
 

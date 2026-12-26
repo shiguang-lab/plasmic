@@ -13,6 +13,46 @@ if ((globalThis as any).__PlasmicHostVersion == null) {
 }
 
 const rootChangeListeners: (() => void)[] = [];
+const rootCommitWaiters = new Set<{ target: number; resolve: () => void }>();
+let lastCommittedRenderCount = 0;
+let mountedHostCount = 0;
+
+function notifyPlasmicRootCommit(committedRenderCount: number) {
+  if (committedRenderCount > lastCommittedRenderCount) {
+    lastCommittedRenderCount = committedRenderCount;
+  }
+  for (const waiter of Array.from(rootCommitWaiters)) {
+    if (lastCommittedRenderCount >= waiter.target) {
+      rootCommitWaiters.delete(waiter);
+      waiter.resolve();
+    }
+  }
+}
+
+function resolveAllPlasmicRootCommitWaiters() {
+  const waiters = Array.from(rootCommitWaiters);
+  rootCommitWaiters.clear();
+  waiters.forEach((waiter) => waiter.resolve());
+}
+
+/** Resolves after CanvasHost commits the next setPlasmicRootNode render (or aborts). */
+export function waitForPlasmicRootCommit(signal?: AbortSignal) {
+  if (signal?.aborted || (typeof window !== "undefined" && !window.parent)) {
+    return Promise.resolve();
+  }
+  const target = Math.max(renderCount, lastCommittedRenderCount) + 1;
+  return new Promise<void>((resolve) => {
+    const finish = () => {
+      rootCommitWaiters.delete(waiter);
+      signal?.removeEventListener("abort", finish);
+      resolve();
+    };
+    const waiter = { target, resolve: finish };
+    rootCommitWaiters.add(waiter);
+    signal?.addEventListener("abort", finish, { once: true });
+  });
+}
+
 class PlasmicRootNodeWrapper {
   constructor(private value: null | React.ReactElement) {}
   set = (val: null | React.ReactElement) => {
@@ -109,6 +149,19 @@ function CanvasHost() {
     !isCanvas &&
     !isLive;
   const forceUpdate = useForceUpdate();
+  React.useEffect(() => {
+    mountedHostCount += 1;
+    return () => {
+      mountedHostCount = Math.max(0, mountedHostCount - 1);
+      if (mountedHostCount === 0) {
+        queueMicrotask(() => {
+          if (mountedHostCount === 0) {
+            resolveAllPlasmicRootCommitWaiters();
+          }
+        });
+      }
+    };
+  }, []);
   React.useLayoutEffect(() => {
     rootChangeListeners.push(forceUpdate);
     return () => {
@@ -118,6 +171,14 @@ function CanvasHost() {
       }
     };
   }, [forceUpdate]);
+  const currentRenderCount = renderCount;
+  React.useLayoutEffect(() => {
+    if (!isFrameAttached) {
+      resolveAllPlasmicRootCommitWaiters();
+      return;
+    }
+    notifyPlasmicRootCommit(currentRenderCount);
+  }, [currentRenderCount, isFrameAttached]);
   React.useEffect(() => {
     // Hide framework dev overlays when running in Studio
     if (isFrameAttached && window.parent !== window) {

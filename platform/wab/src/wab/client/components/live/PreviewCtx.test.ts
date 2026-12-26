@@ -6,7 +6,7 @@ import {
   getUrlsForLiveMode,
 } from "@/wab/client/components/live/PreviewCtx";
 import { HostFrameCtx } from "@/wab/client/frame-ctx/host-frame-ctx";
-import { getArenaFrames, mkArenaFrame } from "@/wab/shared/Arenas";
+import { getArenaFrames, isPageArena, mkArenaFrame } from "@/wab/shared/Arenas";
 import { ensure } from "@/wab/shared/common";
 import { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import { mkComponentVariantGroup, mkVariant } from "@/wab/shared/Variants";
@@ -122,9 +122,13 @@ test("switching pages follows each page's dimensions until the user pins a viewp
     await studio.changeUnsafe(() =>
       studio.addComponent("Board", { type: ComponentType.Page }),
     );
-    const boardPage = studio.currentArena.component!;
+    const boardArena = ensure(studio.currentArena, "Board arena");
+    const boardPage = ensure(
+      isPageArena(boardArena) ? boardArena.component : undefined,
+      "Board page",
+    );
     const boardFrame = ensure(
-      getArenaFrames(studio.currentArena)[0],
+      getArenaFrames(boardArena)[0],
       "Board frame",
     );
     await studio.changeUnsafe(() => {

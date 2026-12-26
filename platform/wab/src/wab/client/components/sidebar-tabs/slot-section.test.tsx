@@ -71,6 +71,7 @@ it("switches the native slot owner and edits only its current parameter", async 
     expect(renderSwitch).toHaveBeenCalledTimes(renders);
     act(() => f.commit(() => { f.param.mergeWithParent = true; }));
     expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
+    expect(view.container.querySelector('[data-plasmic-name="indicatorContainer"]')).toBeNull();
     view.rerender(<SlotSettingsSection expsProvider={f.otherProvider} />);
     expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");
     const detached = renderSwitch.mock.calls.length;

@@ -1102,7 +1102,8 @@
           "left": null,
           "__type": "ArenaFrame",
           "widthMode": null,
-          "heightMode": null
+          "heightMode": null,
+          "sourceFrame": null
         },
         "VOS0zxhjfnY8": {
           "frame": { "__ref": "44ey6aN296be" },
@@ -1152,7 +1153,8 @@
           "left": null,
           "__type": "ArenaFrame",
           "widthMode": null,
-          "heightMode": null
+          "heightMode": null,
+          "sourceFrame": null
         },
         "cfyrvyxMOG42": {
           "frame": { "__ref": "IjJDNLlaxg45" },
@@ -1244,7 +1246,7 @@
         }
       },
       "deps": [],
-      "version": "260-add-arena-frame-size-modes"
+      "version": "261-add-arena-frame-source-frame"
     }
   ]
 ]

@@ -1,6 +1,6 @@
 import { useViewVariants } from "@/wab/client/studio-ctx/variant-state";
 import { useStudioLiveMode } from "@/wab/client/studio-ctx/studio-mode-state";
-import { useCanvasGeometry } from "@/wab/client/studio-ctx/viewport-state";
+import { useCanvasZoom } from "@/wab/client/studio-ctx/viewport-state";
 import {
   clipBox,
   computeClipBounds,
@@ -43,7 +43,7 @@ function Spotlight_(props: { viewCtx: ViewCtx }) {
   }, [viewCtx, selection, hasContext]);
   const { alive } = useCanvasViewInputs(viewCtx, recipe);
   const refresh = useFrameForceUpdate(viewCtx.disposeSignal);
-  const { scale: viewportZoom } = useCanvasGeometry(viewCtx.studioCtx);
+  const viewportZoom = useCanvasZoom(viewCtx.studioCtx);
   const showDefaultSlotContents = viewCtx.showDefaultSlotContents();
   const { tplComponent, valComponent, shouldRender } =
     alive ? getSpotlightInfo(viewCtx) : { tplComponent: undefined, valComponent: undefined, shouldRender: false };

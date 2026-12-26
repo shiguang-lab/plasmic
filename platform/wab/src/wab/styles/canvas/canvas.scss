@@ -138,13 +138,8 @@ $grabbing:
   url(/static/img/closedhand.cur) 10 7,
   default;
 
-.panning-grabbable * {
-  cursor: $grab !important;
-}
-
-.panning-grabbing * {
-  cursor: $grabbing !important;
-}
+// Panning cursor and iframe pointer-events are handled on the outer clipper
+// to avoid universal-selector style recalculation inside large artboards.
 
 $placeholder-shade-thickness: 2px;
 $placeholder-hue: black;

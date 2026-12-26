@@ -1,6 +1,10 @@
 import type { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import type { ModelFieldStore, ModelSnapshots } from "@/wab/client/studio-ctx/model-snapshots";
-import { ensureAutoDerivedFrameHeight, getAutoDerivedFrameHeightStore } from "@/wab/shared/Arenas";
+import {
+  ensureAutoDerivedFrameHeight,
+  getAutoDerivedFrameHeightStore,
+  getFrameSizeOwner,
+} from "@/wab/shared/Arenas";
 import { arrayEq, assert } from "@/wab/shared/common";
 import type { ArenaFrame, ObjInst } from "@/wab/shared/model/classes";
 import { createStore, type StoreApi } from "zustand/vanilla";
@@ -16,6 +20,7 @@ interface HeightInput {
   readonly store: ModelFieldStore<number>;
   readonly fields: Map<ModelFieldStore<unknown>, () => void>;
   readonly subscriptions: Set<() => void>;
+  measurementOwner: ArenaFrame | undefined;
   stopMeasurement: () => void;
   current: number;
   dirty: boolean;
@@ -52,7 +57,7 @@ export class FrameHeights {
     const state = createStore(() => initial);
     const record: HeightInput = {
       frame, models, lifetime, state, current: initial, dirty: false, connected: false, disposed: false,
-      fields: new Map(), subscriptions: new Set(), stopMeasurement: () => undefined,
+      fields: new Map(), subscriptions: new Set(), measurementOwner: undefined, stopMeasurement: () => undefined,
       store: {
         // Inactive and departed render candidates remain safe primitive snapshots.
         getState: () => record.current, getInitialState: state.getInitialState,
@@ -96,11 +101,7 @@ export class FrameHeights {
     group.add(record);
     try {
       this.bindFields(record, fields);
-      record.stopMeasurement = getAutoDerivedFrameHeightStore(record.frame).subscribe(() => {
-        if (!this.canConnect(record)) { this.seal(record); return; }
-        this.records.get(record.frame)?.forEach((input) => { input.dirty = true; });
-        if (!this.preparing && !this.studio.hasPendingModelChanges()) { this.prepareCommit(); this.publishCommit(); }
-      });
+      this.bindMeasurement(record);
       if (!this.stopCommits) {
         this.stopCommits = this.studio.subscribeModelChanges((event) => {
           if (event.type === "site-replaced") {
@@ -116,6 +117,7 @@ export class FrameHeights {
     if (!record.connected) { return; }
     record.connected = false;
     this.candidates.set(record.frame, record);
+    record.measurementOwner = undefined;
     record.stopMeasurement(); record.stopMeasurement = () => undefined;
     record.fields.forEach((stop) => stop()); record.fields.clear();
     const group = this.records.get(record.frame);
@@ -145,7 +147,7 @@ export class FrameHeights {
           if (!record.dirty) { continue; }
           const fields = new Set<ModelFieldStore<unknown>>();
           const next = this.capture(record.frame, record.models, fields);
-          this.bindFields(record, fields); record.dirty = false; record.current = next;
+          this.bindFields(record, fields); this.bindMeasurement(record); record.dirty = false; record.current = next;
           if (Object.is(record.state.getState(), next)) { this.publications.delete(record); }
           else { this.publications.add(record); }
         }
@@ -165,13 +167,41 @@ export class FrameHeights {
     const read = <T extends ObjInst, Key extends Exclude<keyof T, "uid"> & string>(model: T, key: Key) => {
       const field = models.field(model, key); fields.add(field); return field.getState();
     };
-    const authoredHeight = read(frame, "height"), viewMode = read(frame, "viewMode");
-    const heightMode = read(frame, "heightMode");
+    const viewMode = read(frame, "viewMode");
     const container = models.resolve(read(frame, "container"));
     const component = models.resolve(read(container, "component"));
     const type = read(component, "type");
-    return heightMode === "hug" || type === "page" || (type === "plain" && viewMode === "stretch")
+    let owner: ArenaFrame = frame;
+    let seen: Set<ArenaFrame> | undefined;
+    while (true) {
+      const sourceRef = read(owner, "sourceFrame");
+      if (!sourceRef) { break; }
+      const next = models.resolve(sourceRef);
+      if (!seen) { seen = new Set([owner]); }
+      if (seen.has(next)) { break; }
+      seen.add(next);
+      owner = next;
+    }
+    const authoredHeight = read(owner, "height");
+    const heightMode = read(owner, "heightMode");
+    return heightMode === "hug" || (type === "plain" && viewMode === "stretch")
       ? ensureAutoDerivedFrameHeight(frame, authoredHeight) : authoredHeight;
+  }
+
+  private bindMeasurement(record: HeightInput) {
+    const owner = getFrameSizeOwner(record.frame);
+    if (record.measurementOwner === owner) { return; }
+    record.stopMeasurement();
+    record.measurementOwner = owner;
+    record.stopMeasurement = getAutoDerivedFrameHeightStore(record.frame).subscribe(() => {
+      if (!this.canConnect(record)) { this.seal(record); return; }
+      for (const group of this.records.values()) {
+        group.forEach((input) => {
+          if (input.measurementOwner === owner) { input.dirty = true; }
+        });
+      }
+      if (!this.preparing && !this.studio.hasPendingModelChanges()) { this.prepareCommit(); this.publishCommit(); }
+    });
   }
 
   private bindFields(record: HeightInput, next: ReadonlySet<ModelFieldStore<unknown>>) {

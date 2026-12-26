@@ -255,8 +255,17 @@ async function startDesktop() {
       identity: desktopIdentity,
       remoteFetch: fetchRemote,
     });
+    workspace ??= new DesktopWorkspace(
+      app.getPath("userData"),
+      config.studioOrigin,
+    );
     desktopLogin.on("session-changed", () => {
-      if (desktopLogin.signingOut) void libraryCache.clear().catch(error => console.warn("Cannot clear library cache:", error.message));
+      if (desktopLogin.signingOut) {
+        void libraryCache.clear().catch(error => console.warn("Cannot clear library cache:", error.message));
+      }
+      if (desktopLogin.signingOut || desktopLogin.signingIn || !desktopLogin.expiresAt) {
+        void workspace.clearRevCache().catch(error => console.warn("Cannot clear project rev cache:", error.message));
+      }
     });
     setExportHtmlProtocolEnabled(true);
     desktopSession.protocol.handle(
@@ -293,6 +302,7 @@ async function startDesktop() {
         request.method === "POST";
       if (logout) {
         await libraryCache.clear().catch(error => console.warn("Cannot clear library cache:", error.message));
+        await workspace?.clearRevCache().catch(error => console.warn("Cannot clear project rev cache:", error.message));
       }
       if (api || logout) {
         try {
@@ -631,11 +641,12 @@ async function startDesktop() {
   const startOpening = url => {
     const started = performance.now();
     const opening = workspace.startOpening(desktopSession, url);
-    if (opening) void opening.result.then(({ status, data }) => {
+    if (opening) void opening.result.then(({ status, data, metrics }) => {
       projectOpenLog.preflight({
         source: "navigation", projectId: opening.id, publishedTemplate: opening.published,
         projectStatus: status, outcome: data ? "prefetched" : "failed",
         durationMs: Math.round(performance.now() - started),
+        ...(metrics ? { metrics } : {}),
       });
     });
   };

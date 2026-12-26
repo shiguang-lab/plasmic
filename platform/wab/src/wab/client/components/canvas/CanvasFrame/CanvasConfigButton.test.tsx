@@ -24,7 +24,7 @@ afterEach(() => cleanup());
 function setup() {
   let site = createSite(), models = new ModelSnapshots();
   const component = new TplMgr({ site }).addComponent({ name: "Dimensions", type: ComponentType.Page });
-  const frame = mkArenaFrame({ site, component, name: "Dimensions", width: 800, height: 600 });
+  const frame = mkArenaFrame({ site, component, name: "Dimensions", width: 800, height: 600, heightMode: "hug" });
   const arena = mkMixedArena("Dimensions", [frame]), emptyArena = mkMixedArena("Empty");
   site.arenas.push(arena, emptyArena);
   const arenas = new StudioArenaState({ get site() { return site; }, get modelSnapshots() { return models; } });

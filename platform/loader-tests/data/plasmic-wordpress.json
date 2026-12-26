@@ -807,7 +807,7 @@
         }
       },
       "deps": [],
-      "version": "258-add-page-href-encode"
+      "version": "261-add-arena-frame-source-frame"
     }
   ],
   [
@@ -1342,7 +1342,8 @@
         "yqRWqlEW8tEj": {
           "name": "Custom arena 1",
           "children": [],
-          "__type": "Arena"
+          "__type": "Arena",
+          "metadata": {}
         },
         "HJ_4EYM1g-mT": {
           "__type": "Component",
@@ -1965,7 +1966,10 @@
           "bgColor": null,
           "name": "",
           "top": null,
-          "left": null
+          "left": null,
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "33ZMGdjnhdNB": {
           "__type": "ArenaFrame",
@@ -1982,7 +1986,10 @@
           "bgColor": null,
           "name": "",
           "top": null,
-          "left": null
+          "left": null,
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "nkYrKVIV80-U": {
           "__type": "TplComponent",
@@ -2290,7 +2297,10 @@
           "bgColor": null,
           "name": "",
           "top": null,
-          "left": null
+          "left": null,
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "hIihe6sTSbGy": {
           "__type": "ArenaFrame",
@@ -2307,7 +2317,10 @@
           "bgColor": null,
           "name": "",
           "top": null,
-          "left": null
+          "left": null,
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "eLtCm7ZpqjeX": {
           "__type": "TplComponent",
@@ -3059,7 +3072,10 @@
           "bgColor": null,
           "name": "",
           "top": null,
-          "left": null
+          "left": null,
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "LujNcgBdmzdb": {
           "__type": "ArenaFrame",
@@ -3076,7 +3092,10 @@
           "bgColor": null,
           "name": "",
           "top": null,
-          "left": null
+          "left": null,
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "Sko-wmP8FkQI": {
           "__type": "TplComponent",
@@ -3406,7 +3425,7 @@
         }
       },
       "deps": ["2dc79160-ffbd-455c-b456-7145513379e5"],
-      "version": "258-add-page-href-encode"
+      "version": "261-add-arena-frame-source-frame"
     }
   ]
 ]

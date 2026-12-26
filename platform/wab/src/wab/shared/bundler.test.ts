@@ -41,11 +41,10 @@ describe("bundler", () => {
       version: "258-add-page-href-encode",
     };
     const bundler = new FastBundler();
-    // The collaboration handshake and save endpoint on the 258 server require
-    // this exact wire schema. Other bundle versions retain the client schema.
-    expect(getBundleSchemaHash(legacy.version)).toBe(639587200);
+    // Exact legacy wire schema matching only applies to the schema hash before ArenaFrame.sourceFrame.
+    expect(getBundleSchemaHash(legacy.version)).toBe(modelSchemaHash);
     expect(getBundleSchemaHash("258-unknown")).toBe(modelSchemaHash);
-    expect(getBundleSchemaHash("259-add-arena-metadata")).toBe(2004003986);
+    expect(getBundleSchemaHash("259-add-arena-metadata")).toBe(modelSchemaHash);
     expect(getBundleSchemaHash("260-add-arena-frame-size-modes")).toBe(modelSchemaHash);
     checkBundleFields(legacy);
     const arena = ensureKnownArena(

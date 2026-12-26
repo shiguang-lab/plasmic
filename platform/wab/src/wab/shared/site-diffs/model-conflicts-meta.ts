@@ -580,6 +580,7 @@ export const modelConflictsMeta: ModelConflictsMeta = {
     container: "harmless",
     height: "harmless",
     heightMode: "harmless",
+    sourceFrame: "harmless",
     lang: "harmless",
     left: "harmless",
     name: "harmless",

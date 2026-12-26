@@ -1,6 +1,5 @@
 import { WithContextMenu } from "@/wab/client/components/ContextMenu";
 import { FullRow } from "@/wab/client/components/sidebar/sidebar-helpers";
-import { DefinedIndicator } from "@/wab/client/components/style-controls/DefinedIndicator";
 import styles from "@/wab/client/components/style-controls/PosControls.module.sass";
 import {
   createStyleContextMenu,
@@ -55,7 +54,6 @@ import { IRuleSetHelpers, IRuleSetHelpersX } from "@/wab/shared/RuleSetHelpers";
 import { Tooltip } from "antd";
 import { MenuProps } from "antd/lib/menu";
 import $ from "jquery";
-import L from "lodash";
 import * as React from "react";
 import {
   DismissButton,
@@ -416,25 +414,18 @@ export function PosControls2(props: PosControlsProps) {
 }
 
 function PositionInputs(props: PosControlsProps) {
-  const { expsProvider, posProp, dimOpts } = props;
+  const { expsProvider, dimOpts } = props;
   const exp = props.exp || expsProvider.mergedExp();
   const cells = useStyleCells(expsProvider, props.exp ? [] : standardSides);
   const indicators = useStyleIndicators(expsProvider, standardSides);
-  const parentIndicators = useStyleIndicators(expsProvider, props.posProp ? [props.posProp] : []);
   // The only explicit exp caller is the background panel's parsed plain bgPos.
   // Default position values use the finite native CSS source.
   const values = standardSides.map((side) => props.exp ? props.exp.get(side) : cells.find((cell) => cell.key === side)?.value);
-  if (values.some((value) => value === undefined) || indicators.length !== standardSides.length || props.posProp && parentIndicators.length !== 1) { return null; }
+  if (values.some((value) => value === undefined) || indicators.length !== standardSides.length) { return null; }
   return (
     <div className={styles.Nums}>
       {sidesAndCorners({
         side: (side) => {
-          const cssIndicatorType = ensure(posProp ? parentIndicators[0] : indicators[standardSides.indexOf(side)], "Position CSS indicator");
-          // We only show cssIndicatorType for the defined side.
-          const indicatorType =
-            !posProp || exp.has(side)
-              ? cssIndicatorType
-              : { source: "none" as const };
           const manip = () => new DimManip(
             expsProvider.studioCtx,
             expsProvider.forDom(),
@@ -446,21 +437,6 @@ function PositionInputs(props: PosControlsProps) {
             createStyleContextMenu(sc.props.expsProvider, [side], {
               initialMenuContent: manip().renderConvertMenuItems(),
             });
-          const indicator = (
-            <div
-              className={
-                indicatorType.source !== "none"
-                  ? styles[`${L.capitalize(side)}Indicator`]
-                  : ""
-              }
-            >
-              <DefinedIndicator
-                label={getLabelForStyleName(side)}
-                type={indicatorType}
-                menu={menu}
-              />
-            </div>
-          );
 
           return (
             <div
@@ -472,8 +448,6 @@ function PositionInputs(props: PosControlsProps) {
             >
               {side === "top" && <Icon icon={ArrowBottomIcon} />}
               {side === "left" && <Icon icon={ArrowRightIcon} />}
-              {side === "right" && indicator}
-              {side === "bottom" && indicator}
               <MeasureControl
                 exp={exp}
                 expsProvider={expsProvider}
@@ -486,8 +460,6 @@ function PositionInputs(props: PosControlsProps) {
               />
               {side === "right" && <Icon icon={ArrowLeftIcon} />}
               {side === "bottom" && <Icon icon={ArrowTopIcon} />}
-              {side === "top" && indicator}
-              {side === "left" && indicator}
             </div>
           );
         },

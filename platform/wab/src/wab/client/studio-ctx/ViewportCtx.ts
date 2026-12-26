@@ -62,6 +62,9 @@ export class ViewportCtx {
   private disposed = false;
   private lastTransform: Transform | undefined;
   private pendingTransform: Transform | undefined;
+  private lastDomArenaSize: Pt | undefined;
+  private lastDomScale: number | undefined;
+  private lastDomSmooth: boolean | undefined;
   private readonly state: StoreApi<ViewportSnapshot>;
   private snapshot: ViewportSnapshot;
   private publicationDepth = 0;
@@ -123,12 +126,20 @@ export class ViewportCtx {
     if (this.disposed) {
       return;
     }
+    if (this.currentArena !== arena) {
+      this.pendingTransform = undefined;
+      this.lastTransform = undefined;
+      this.lastDomArenaSize = undefined;
+      this.lastDomScale = undefined;
+      this.lastDomSmooth = undefined;
+    }
     this.currentArena = arena;
     this.syncArenaFrames();
   };
   /** Replacing the Site must not restore a departed arena from an old savepoint. */
   resetArena() {
     this.arenaLifetime = {}; this.pendingTransform = undefined; this.lastTransform = undefined;
+    this.lastDomArenaSize = undefined; this.lastDomScale = undefined; this.lastDomSmooth = undefined;
     this.setArena(null);
   }
   /** Called explicitly after model transactions that can change arena membership. */
@@ -283,8 +294,21 @@ export class ViewportCtx {
       this.dom.updateCanvasPadding(next.canvasPadding);
     }
     if (transform) {
-      this.dom.updateArenaSize(transform.arenaSize);
-      this.dom.scaleTo(transform.scale, transform.smooth);
+      if (
+        !this.lastDomArenaSize ||
+        !this.lastDomArenaSize.equals(transform.arenaSize)
+      ) {
+        this.lastDomArenaSize = transform.arenaSize;
+        this.dom.updateArenaSize(transform.arenaSize);
+      }
+      if (
+        this.lastDomScale !== transform.scale ||
+        this.lastDomSmooth !== transform.smooth
+      ) {
+        this.lastDomScale = transform.scale;
+        this.lastDomSmooth = transform.smooth;
+        this.dom.scaleTo(transform.scale, transform.smooth);
+      }
       this.dom.scrollTo(transform.scroll, transform.smooth);
     } else if (paddingChanged || next.arenaSize !== previous?.arenaSize) {
       if (previous && paddingChanged) {
@@ -293,7 +317,13 @@ export class ViewportCtx {
           false,
         );
       }
-      this.dom.updateArenaSize(next.arenaSize);
+      if (
+        !this.lastDomArenaSize ||
+        !this.lastDomArenaSize.equals(next.arenaSize)
+      ) {
+        this.lastDomArenaSize = next.arenaSize;
+        this.dom.updateArenaSize(next.arenaSize);
+      }
     }
   }
 

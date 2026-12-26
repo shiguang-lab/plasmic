@@ -7,6 +7,7 @@ import { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import { useStudioArena } from "@/wab/client/studio-ctx/arena-state";
 import {
   AnyArena,
+  getArenaFrames,
   getArenaName,
   isComponentArena,
   isDedicatedArena,
@@ -21,6 +22,7 @@ import {
   isPageComponent,
   isReusableComponent,
 } from "@/wab/shared/core/components";
+import { getSiteArenas } from "@/wab/shared/core/sites";
 import { isAdminTeamEmail } from "@/wab/shared/devflag-utils";
 import { Component } from "@/wab/shared/model/classes";
 import { supportsArenaMetadata } from "@/wab/shared/model/bundle-schema";
@@ -401,9 +403,26 @@ export function ArenaContextMenu({
                           ),
                         ],
                         () => {
+                          const curArena = studioCtx.currentArena;
+                          const curArenaHadFrames =
+                            !!curArena &&
+                            isMixedArena(curArena) &&
+                            getArenaFrames(curArena).length > 0;
                           studioCtx.tplMgr().removeComponentGroup([component], {
                             convertPageHrefToCode: true,
                           });
+                          studioCtx.pruneInvalidViewCtxs();
+                          const currentArena = studioCtx.currentArena;
+                          const currentArenaGone =
+                            !!curArena && !getSiteArenas(studioCtx.site).includes(curArena);
+                          const currentMixedArenaEmpty =
+                            curArenaHadFrames &&
+                            currentArena === curArena &&
+                            isMixedArena(currentArena) &&
+                            getArenaFrames(currentArena).length === 0;
+                          if (currentArenaGone || currentMixedArenaEmpty) {
+                            studioCtx.switchToFirstArena();
+                          }
                           return ok();
                         },
                       )

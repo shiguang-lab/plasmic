@@ -17,6 +17,7 @@ export type LocalStorageKey =
   | `copy/${ProjectId}`
   | `plasmic.focused.${ProjectId}`
   | `plasmic.full-page-height.${ProjectId}`
+  | `plasmic.arena-viewports.${ProjectId}`
   | `plasmic.free-trial.${TeamId}`
   | `plasmic.load-cache.${string}`
   | `plasmic.tours.${ProjectId}`
@@ -43,6 +44,10 @@ export const focusPreferenceKey = (projectId: ProjectId): LocalStorageKey =>
 /** Per-user canvas view preference; never stored in the project. */
 export const fullPageHeightKey = (projectId: ProjectId): LocalStorageKey =>
   `plasmic.full-page-height.${projectId}`;
+
+/** Per-user persisted viewport snapshot for each arena; never stored in the project. */
+export const arenaViewportsKey = (projectId: ProjectId): LocalStorageKey =>
+  `plasmic.arena-viewports.${projectId}`;
 
 export const tourSeenForProjectKey = (projectId: ProjectId): LocalStorageKey =>
   `plasmic.tours.${projectId}`;

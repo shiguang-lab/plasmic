@@ -43,7 +43,6 @@ function SlotSettingsBody({ tpl, studioCtx }: { tpl: TplSlot; studioCtx: StudioC
               content: (
                 <FullRow>
                   <LabeledListItem
-                    indicator={mergeWithParent}
                     padding={["noHorizontal"]}
                     noLabel
                   >

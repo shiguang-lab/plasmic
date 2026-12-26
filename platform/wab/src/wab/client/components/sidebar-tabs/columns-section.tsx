@@ -19,7 +19,6 @@ import {
   VerticalLabeledStyleDimItem,
   shouldBeDisabled,
 } from "@/wab/client/components/sidebar/sidebar-helpers";
-import { DefinedIndicator } from "@/wab/client/components/style-controls/DefinedIndicator";
 import {
   ExpsProvider,
   StylePanelSection,
@@ -95,12 +94,6 @@ export const ColumnsPanelSection = React.memo(function ColumnsPanelSection(
     <SidebarSection
       title={uiT("Responsive Section")}
       isHeaderActive={true}
-      definedIndicator={
-        <DefinedIndicator
-          label={uiT("Responsive Section")}
-          type={definedIndicator}
-        />
-      }
       makeHeaderMenu={() => {
         if (isDisabled) {
           return <></>;

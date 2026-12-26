@@ -145,7 +145,6 @@ export const DndMarkers = React.memo(DndMarkers_);
 
 function DndTentativeContainerMarker_(props: { viewCtx: ViewCtx }) {
   const vc = props.viewCtx;
-  const geometry = useCanvasGeometry(vc.studioCtx);
   const ins = useDndTentativeInsertion(vc);
   useCanvasRenderCount(vc);
   const input = useCanvasViewInputs(vc, noCanvasModelFields);
@@ -169,12 +168,13 @@ function DndTentativeContainerMarker_(props: { viewCtx: ViewCtx }) {
   }
 
   const container = getContainerVal(ins);
-  return container ? <DndContainerContent viewCtx={vc} insertion={ins} container={container} geometry={geometry} /> : null;
+  return container ? <DndContainerContent viewCtx={vc} insertion={ins} container={container} /> : null;
 }
 
-const DndContainerContent = React.memo(function DndContainerContent({ viewCtx: vc, insertion: ins, container: containerVal, geometry }: {
-  viewCtx: ViewCtx; insertion: InsertionSpec; container: Selectable; geometry: ReturnType<typeof useCanvasGeometry>;
+const DndContainerContent = React.memo(function DndContainerContent({ viewCtx: vc, insertion: ins, container: containerVal }: {
+  viewCtx: ViewCtx; insertion: InsertionSpec; container: Selectable;
 }) {
+  const scale = useCanvasZoom(vc.studioCtx);
   useViewVariants(vc, useShallow((state) => [state.frames, state.global]));
   const renderCount = useCanvasRenderCount(vc);
   const alive = useParentStackItemInputs(vc, containerVal, false);
@@ -280,7 +280,7 @@ const DndContainerContent = React.memo(function DndContainerContent({ viewCtx: v
       style={{
         top: containerRect.top,
         left: containerRect.left,
-        ...cssPropsForInvertTransform(geometry.scale, {
+        ...cssPropsForInvertTransform(scale, {
           width: containerRect.width,
           height: containerRect.height,
         }),
@@ -305,35 +305,47 @@ export const DndTentativeContainerMarker = React.memo(
 
 function DndTentativeSlotDropMarker_(props: { viewCtx: ViewCtx }) {
   const vc = props.viewCtx;
-  const geometry = useCanvasGeometry(vc.studioCtx);
   const ins = useDndTentativeInsertion(vc);
   const input = useCanvasViewInputs(vc, noCanvasModelFields);
   if (!input.alive || !ins || ins.type !== "SiblingInsertion") {
     return null;
   }
 
-  const insertionBox = ins.insertionBox;
-  const markerBox =
-    insertionBox.flowDir === "horizontal"
-      ? insertionBox.box.pad(-4, 0)
-      : insertionBox.box.pad(0, -4);
-
-  const scalerMarkerBox = vc.viewportCtx.clientToScaler(markerBox);
-
-  return (
-    <div
-      className="dnd__drop-marker"
-      style={{
-        left: scalerMarkerBox.left(),
-        top: scalerMarkerBox.top(),
-        ...cssPropsForInvertTransform(geometry.scale, {
-          width: scalerMarkerBox.width(),
-          height: scalerMarkerBox.height(),
-        }),
-      }}
-    />
-  );
+  return <DndTentativeSlotDropMarkerContent viewCtx={vc} insertion={ins} />;
 }
+
+const DndTentativeSlotDropMarkerContent = React.memo(
+  function DndTentativeSlotDropMarkerContent({
+    viewCtx: vc,
+    insertion: ins,
+  }: {
+    viewCtx: ViewCtx;
+    insertion: Extract<InsertionSpec, { type: "SiblingInsertion" }>;
+  }) {
+    const geometry = useCanvasGeometry(vc.studioCtx);
+    const insertionBox = ins.insertionBox;
+    const markerBox =
+      insertionBox.flowDir === "horizontal"
+        ? insertionBox.box.pad(-4, 0)
+        : insertionBox.box.pad(0, -4);
+
+    const scalerMarkerBox = vc.viewportCtx.clientToScaler(markerBox);
+
+    return (
+      <div
+        className="dnd__drop-marker"
+        style={{
+          left: scalerMarkerBox.left(),
+          top: scalerMarkerBox.top(),
+          ...cssPropsForInvertTransform(geometry.scale, {
+            width: scalerMarkerBox.width(),
+            height: scalerMarkerBox.height(),
+          }),
+        }}
+      />
+    );
+  },
+);
 export const DndTentativeSlotDropMarker = React.memo(DndTentativeSlotDropMarker_);
 
 export function DndAdoptee() {

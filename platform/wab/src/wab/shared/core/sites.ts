@@ -5,6 +5,8 @@ import {
   cloneArena,
   cloneArenaFrame,
   getArenaFrames,
+  getFrameAuthoredHeight,
+  getFrameAuthoredWidth,
   isComponentArena,
   isPageArena,
   mkMixedArena,
@@ -2176,8 +2178,8 @@ export function getSiteScreenSizes(site: Site) {
     if (first.matrix.rows.length > 0) {
       const firstRow = first.matrix.rows[0];
       return uniqBy(firstRow.cols.map((it) => ({
-        width: it.frame.width,
-        height: it.frame.height!,
+        width: getFrameAuthoredWidth(it.frame),
+        height: getFrameAuthoredHeight(it.frame),
       })), (size) => `${size.width}x${size.height}`);
     }
   }
@@ -2231,7 +2233,7 @@ export function ensureScreenVariantsOrderOnMatrices(site: Site) {
   for (const arena of getSiteArenas(site)) {
     if (isPageArena(arena)) {
       for (const row of arena.matrix.rows) {
-        const orderedCols = orderBy(row.cols, (it) => it.frame.width, [
+        const orderedCols = orderBy(row.cols, (it) => getFrameAuthoredWidth(it.frame), [
           strategy === ResponsiveStrategy.mobileFirst ? "asc" : "desc",
         ]);
 

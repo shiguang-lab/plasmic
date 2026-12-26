@@ -31,7 +31,7 @@ import { mkParam, mkVar } from "@/wab/shared/core/lang";
 import { createSite } from "@/wab/shared/core/sites";
 import { initBuiltinActions, mkInteraction } from "@/wab/shared/core/states";
 import { mkTplComponentX, mkTplTagX, mkSlot, deepTrackComponents, flattenTpls } from "@/wab/shared/core/tpls";
-import { mkVariantSetting } from "@/wab/shared/Variants";
+import { mkVariant, mkVariantSetting } from "@/wab/shared/Variants";
 import { mkDataSourceTemplate } from "@/wab/shared/data-sources-meta/data-sources";
 import {
   Arg,
@@ -1133,6 +1133,221 @@ describe("template render context ownership", () => {
     const next = renderTplNode(root, f.ctx);
     expect(next).not.toBe(first);
     expect(React.isValidElement<{ children?: React.ReactNode }>(next) && next.props.children).toBe(replacement);
+    f.dispose();
+  });
+
+  it("splits shallow large container children into keyed CanvasSubtreeObserver fibers without splitting leaf siblings or recreating sources", () => {
+    const sections = Array.from({ length: 4 }, (_, index) =>
+      mkTplTagX("div", { name: `Section${index}` }, [mkTplTagX("span")]),
+    );
+    const leaf = mkTplTagX("span", { name: "Leaf" });
+    const root = mkTplTagX("div", {}, [...sections, leaf]);
+    const f = setup(root);
+    const observedSources: any[] = [];
+    const TrackingObserver = (props: { source: any }) => {
+      observedSources.push(props.source);
+      return <CanvasObserver source={props.source} />;
+    };
+    Object.assign(f.ctx.sub, { CanvasObserver: TrackingObserver });
+    Object.assign(f.ctx.viewCtx, {
+      trackCanvasObserver: vi.fn(),
+      commitCanvasObserver: vi.fn(),
+      disposeCanvasObserver: vi.fn(),
+    });
+    const output = renderTplNode(root, f.ctx);
+    expect(React.isValidElement<{ children?: React.ReactNode }>(output)).toBe(true);
+    const children = React.Children.toArray(
+      (output as React.ReactElement<{ children?: React.ReactNode }>).props.children,
+    );
+    expect(children).toHaveLength(5);
+    for (let i = 0; i < sections.length; i++) {
+      const child = children[i];
+      expect(React.isValidElement(child)).toBe(true);
+      expect(((child as React.ReactElement).type as any).displayName).toBe(
+        "CanvasSubtreeObserver",
+      );
+      expect((child as React.ReactElement).key).toContain(sections[i].uuid);
+    }
+    const leafChild = children[4];
+    expect(React.isValidElement(leafChild)).toBe(true);
+    expect(((leafChild as React.ReactElement).type as any).displayName).not.toBe(
+      "CanvasSubtreeObserver",
+    );
+
+    const firstChild = children[0] as React.ReactElement<any>;
+    const SubtreeType = firstChild.type;
+    const view = render(
+      React.createElement(SubtreeType, firstChild.props),
+    );
+    expect(observedSources).toHaveLength(1);
+    const initialSource = observedSources[0];
+    expect(initialSource.isDisposed).toBe(false);
+
+    // Re-rendering with a new ctx wrapper containing identical fields is skipped by React.memo.
+    view.rerender(
+      React.createElement(SubtreeType, {
+        ...firstChild.props,
+        ctx: { ...firstChild.props.ctx },
+      }),
+    );
+    expect(observedSources).toHaveLength(1);
+    expect(initialSource.isDisposed).toBe(false);
+
+    // Changing a real ctx input creates and commits a new source, which is then skipped by React.memo.
+    const nextEnv = { ...firstChild.props.ctx.env };
+    view.rerender(
+      React.createElement(SubtreeType, {
+        ...firstChild.props,
+        ctx: { ...firstChild.props.ctx, env: nextEnv },
+      }),
+    );
+    const updatedSource = observedSources[1];
+    expect(updatedSource).not.toBe(initialSource);
+    expect(initialSource.isDisposed).toBe(true);
+    expect(updatedSource.isDisposed).toBe(false);
+    view.rerender(
+      React.createElement(SubtreeType, {
+        ...firstChild.props,
+        ctx: { ...firstChild.props.ctx, env: nextEnv },
+      }),
+    );
+    expect(observedSources).toHaveLength(2);
+
+    view.unmount();
+    expect(updatedSource.isDisposed).toBe(true);
+    f.dispose();
+  });
+
+  it("keeps split decisions stable across 3/4 child thresholds and excludes non-base repeated children", () => {
+    const four = Array.from({ length: 4 }, (_, i) =>
+      mkTplTagX("div", { name: `S${i}` }, [mkTplTagX("span")]),
+    );
+    const bigRoot = mkTplTagX("div", {}, [...four]);
+    const three = Array.from({ length: 3 }, (_, i) =>
+      mkTplTagX("div", { name: `T${i}` }, [mkTplTagX("span")]),
+    );
+    const smallRoot = mkTplTagX("div", {}, [...three]);
+    const f = setup(bigRoot);
+    const baseVariant = f.component.variants[0];
+    for (const node of flattenTpls(smallRoot)) {
+      node.vsettings.push(mkVariantSetting({ variants: [baseVariant] }));
+    }
+    Object.assign(f.ctx.sub, { CanvasObserver });
+    Object.assign(f.ctx.viewCtx, {
+      trackCanvasObserver: vi.fn(),
+      commitCanvasObserver: vi.fn(),
+      disposeCanvasObserver: vi.fn(),
+    });
+    const extraVariant = mkVariantSetting({ variants: [mkVariant({ name: "Active" })] });
+    extraVariant.dataRep = new Rep({
+      collection: codeLit([1, 2]),
+      element: mkVar("item"),
+      index: mkVar("index"),
+    });
+    four[0].vsettings.push(extraVariant);
+
+    // 4-child root splits children[1..3], but skips children[0] with non-base dataRep.
+    const bigOut = renderTplNode(bigRoot, f.ctx);
+    const bigKids = React.Children.toArray(
+      (bigOut as React.ReactElement<{ children?: React.ReactNode }>).props.children,
+    );
+    expect(((bigKids[0] as React.ReactElement).type as any)?.displayName).not.toBe(
+      "CanvasSubtreeObserver",
+    );
+    expect(((bigKids[1] as React.ReactElement).type as any)?.displayName).toBe(
+      "CanvasSubtreeObserver",
+    );
+
+    // Dropping from 4 -> 3 keeps split decision sticky (no remount).
+    bigRoot.children.pop();
+    f.ctx.viewCtx.canvasRenderOwner.invalidateInstance(
+      _testOnlyUtils.computeCanvasSessionKey(f.ctx),
+      false,
+    );
+    const bigShrunk = renderTplNode(bigRoot, f.ctx);
+    const shrunkKids = React.Children.toArray(
+      (bigShrunk as React.ReactElement<{ children?: React.ReactNode }>).props.children,
+    );
+    expect(shrunkKids).toHaveLength(3);
+    expect(((shrunkKids[1] as React.ReactElement).type as any)?.displayName).toBe(
+      "CanvasSubtreeObserver",
+    );
+
+    // 3-child root starts unsplit and stays unsplit when a 4th child is added.
+    const smallCtx = { ...f.ctx, valKey: smallRoot.uuid };
+    const smallOut = renderTplNode(smallRoot, smallCtx);
+    const smallKids = React.Children.toArray(
+      (smallOut as React.ReactElement<{ children?: React.ReactNode }>).props.children,
+    );
+    expect(((smallKids[0] as React.ReactElement).type as any)?.displayName).not.toBe(
+      "CanvasSubtreeObserver",
+    );
+    const grownNode = mkTplTagX("div", { name: "T3" }, [mkTplTagX("span")]);
+    for (const node of flattenTpls(grownNode)) {
+      node.vsettings.push(mkVariantSetting({ variants: [baseVariant] }));
+    }
+    smallRoot.children.push(grownNode);
+    f.ctx.viewCtx.canvasRenderOwner.invalidateInstance(
+      _testOnlyUtils.computeCanvasSessionKey(smallCtx),
+      false,
+    );
+    const smallGrown = renderTplNode(smallRoot, smallCtx);
+    const grownKids = React.Children.toArray(
+      (smallGrown as React.ReactElement<{ children?: React.ReactNode }>).props.children,
+    );
+    expect(grownKids).toHaveLength(4);
+    expect(((grownKids[0] as React.ReactElement).type as any)?.displayName).not.toBe(
+      "CanvasSubtreeObserver",
+    );
+    f.dispose();
+  });
+
+  it("applies contentVisibility auto only to fixed-size clipping shallow containers when not exporting", () => {
+    const screen = mkTplTagX("div", { name: "Screen" }, [mkTplTagX("span")]);
+    const unclipped = mkTplTagX("div", { name: "Unclipped" }, [mkTplTagX("span")]);
+    const root = mkTplTagX("div", {}, [screen, unclipped]);
+    const f = setup(root);
+    Object.assign(f.ctx.viewCtx.canvasCtx, {
+      frameInfo: () => ({ getState: () => ({ exporting: false, isFocused: true }) }),
+    });
+    Object.assign(screen.vsettings[0].rs.values, {
+      width: "375px",
+      height: "812px",
+      overflow: "hidden",
+      position: "absolute",
+    });
+    Object.assign(unclipped.vsettings[0].rs.values, {
+      width: "375px",
+      height: "812px",
+      position: "absolute",
+    });
+
+    const out = renderTplNode(root, f.ctx);
+    const [screenEl, unclippedEl] = React.Children.toArray(
+      (out as React.ReactElement<{ children?: React.ReactNode }>).props.children,
+    ) as React.ReactElement<{ style?: React.CSSProperties }>[];
+    expect(screenEl.props.style).toMatchObject({
+      contentVisibility: "auto",
+      containIntrinsicSize: "375px 812px",
+    });
+    expect(unclippedEl.props.style?.contentVisibility).toBeUndefined();
+
+    Object.assign(f.ctx.viewCtx.canvasCtx, {
+      frameInfo: () => ({ getState: () => ({ exporting: true, isFocused: true }) }),
+    });
+    f.ctx.viewCtx.canvasRenderOwner.invalidateInstance(
+      _testOnlyUtils.computeCanvasSessionKey(f.ctx),
+      false,
+    );
+    f.ctx.viewCtx.canvasRenderOwner.invalidateInstance(
+      _testOnlyUtils.computeCanvasSessionKey({ ...f.ctx, valKey: `${f.ctx.valKey}.${screen.uuid}` }),
+      false,
+    );
+    const exportOut = renderTplNode(root, f.ctx);
+    const [exportScreenEl] = React.Children.toArray(
+      (exportOut as React.ReactElement<{ children?: React.ReactNode }>).props.children,
+    ) as React.ReactElement<{ style?: React.CSSProperties }>[];
+    expect(exportScreenEl.props.style?.contentVisibility).toBeUndefined();
     f.dispose();
   });
 });

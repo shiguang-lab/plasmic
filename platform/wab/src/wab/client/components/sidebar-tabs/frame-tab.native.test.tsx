@@ -86,10 +86,17 @@ it("latches the current measured hug size when turning hug off instead of restor
   vi.spyOn(ViewCtx.prototype, "awaitSync").mockResolvedValue(undefined);
   const site = createSite(), manager = new TplMgr({ site });
   const component = manager.addComponent({ name: "Hug Canvas", type: ComponentType.Page });
-  const frame = mkArenaFrame({ site, component, name: "Hug Canvas", width: 430, height: 812, viewMode: FrameViewMode.Stretch, widthMode: "hug", heightMode: "hug" });
-  updateAutoDerivedFrameWidth(frame, 2455);
-  updateAutoDerivedFrameHeight(frame, 3538);
+  const canonical = ensure(site.pageArenas.find((a) => a.component === component), "Page arena").matrix.rows[0].cols[0].frame;
+  canonical.width = 430;
+  canonical.height = 812;
+  canonical.widthMode = "hug";
+  canonical.heightMode = "hug";
+  const frame = mkArenaFrame({ site, component, name: "Hug Canvas", width: 430, height: 812, viewMode: FrameViewMode.Stretch, sourceFrame: canonical });
+  const overviewCopy = mkArenaFrame({ site, component, name: "Hug Canvas", width: 802, height: 490, viewMode: FrameViewMode.Stretch, sourceFrame: canonical });
+  updateAutoDerivedFrameWidth(canonical, 2455);
+  updateAutoDerivedFrameHeight(canonical, 3538);
   site.arenas.push(mkMixedArena("Hug Canvas", [frame]));
+  site.arenas.push(mkMixedArena("Pages overview", [overviewCopy]));
   const { studioCtx: studio, appCtx } = fakeStudioCtx({ site, initialUrl: "/projects/test?arena_type=custom&arena=Hug%20Canvas" });
   await waitFor(() => expect(studio.initialRouteReady).toBe(true));
   const view = ensure(studio.tryGetViewCtxForFrame(frame), "Frame view"); studio.setStudioFocusOnViewCtxContent(view);
@@ -99,12 +106,10 @@ it("latches the current measured hug size when turning hug off instead of restor
     expect(screen.getByRole("textbox", { name: "artboard-size-height" })).toHaveProperty("value", "3538px");
     const toggles = screen.getAllByRole("button", { name: "Hug" });
     await act(async () => { fireEvent.click(toggles[0]); });
-    expect(frame.widthMode).toBe("fixed");
-    expect(frame.width).toBe(2455);
+    expect([canonical.widthMode, canonical.width]).toEqual(["fixed", 2455]);
     expect(screen.getByRole("textbox", { name: "artboard-size-width" })).toHaveProperty("value", "2455px");
     await act(async () => { fireEvent.click(toggles[1]); });
-    expect(frame.heightMode).toBe("fixed");
-    expect(frame.height).toBe(3538);
+    expect([canonical.heightMode, canonical.height]).toEqual(["fixed", 3538]);
     expect(screen.getByRole("textbox", { name: "artboard-size-height" })).toHaveProperty("value", "3538px");
   } finally { mounted.unmount(); await studio.awaitEval(); studio.dispose(); }
 });

@@ -1121,7 +1121,7 @@
         }
       },
       "deps": [],
-      "version": "258-add-page-href-encode"
+      "version": "261-add-arena-frame-source-frame"
     }
   ],
   [
@@ -2240,7 +2240,10 @@
           "name": "",
           "top": null,
           "left": null,
-          "__type": "ArenaFrame"
+          "__type": "ArenaFrame",
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "12PjmQGlIlh7": {
           "frame": { "__ref": "yoZFev8GUJiG" },
@@ -2288,7 +2291,10 @@
           "name": "",
           "top": null,
           "left": null,
-          "__type": "ArenaFrame"
+          "__type": "ArenaFrame",
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "IIbrs6a_e369": {
           "frame": { "__ref": "9UmTMk8VAMaI" },
@@ -2644,7 +2650,10 @@
           "name": "",
           "top": null,
           "left": null,
-          "__type": "ArenaFrame"
+          "__type": "ArenaFrame",
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "ffBLSO28nSVD": {
           "name": null,
@@ -2858,7 +2867,10 @@
           "bgColor": null,
           "name": "",
           "top": null,
-          "left": null
+          "left": null,
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "o3X5b794_Htr": {
           "__type": "TplComponent",
@@ -2917,7 +2929,7 @@
         }
       },
       "deps": ["46a3c5f3-9d7c-4a2f-8106-2c2e1110bf6d"],
-      "version": "258-add-page-href-encode"
+      "version": "261-add-arena-frame-source-frame"
     }
   ]
 ]

@@ -60,7 +60,8 @@ export function canvasVariantChromeFields(site: Site, component: Component | und
 
 export function canvasVariantFrameFields(view: import("@/wab/client/studio-ctx/view-ctx").ViewCtx, field: Parameters<CanvasViewFieldRecipe>[0]) {
   const frame = view.arenaFrame();
-  field(frame, "container", "width", "targetVariants", "pinnedVariants", "targetGlobalVariants", "pinnedGlobalVariants");
+  field(frame, "container", "width", "sourceFrame", "targetVariants", "pinnedVariants", "targetGlobalVariants", "pinnedGlobalVariants");
+  if (frame.sourceFrame) { field(frame.sourceFrame, "width"); }
   field(frame.container, "component");
   const arena = view.studioCtx.currentArena;
   if (arena && ("matrix" in arena)) {

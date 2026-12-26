@@ -1081,7 +1081,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "eb_dr27OdLT5": {
             "name": null,
@@ -1212,7 +1215,7 @@
           }
         },
         "deps": [],
-        "version": "258-add-page-href-encode"
+        "version": "261-add-arena-frame-source-frame"
       },
       "projectId": "3Ly8WyuoJ263bQVv2eUgq7",
       "version": "0.0.1",
@@ -2336,7 +2339,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "eb_dr27OdLT5": {
             "name": null,
@@ -2418,7 +2424,7 @@
           }
         },
         "deps": [],
-        "version": "258-add-page-href-encode"
+        "version": "261-add-arena-frame-source-frame"
       },
       "projectId": "3Ly8WyuoJ263bQVv2eUgq7",
       "version": "0.0.1",
@@ -3526,7 +3532,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "eb_dr27OdLT5": {
             "name": null,
@@ -3648,7 +3657,7 @@
           }
         },
         "deps": [],
-        "version": "258-add-page-href-encode"
+        "version": "261-add-arena-frame-source-frame"
       }
     },
     {
@@ -4769,7 +4778,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "eb_dr27OdLT5": {
             "name": null,
@@ -4842,7 +4854,7 @@
           }
         },
         "deps": [],
-        "version": "258-add-page-href-encode"
+        "version": "261-add-arena-frame-source-frame"
       }
     }
   ]

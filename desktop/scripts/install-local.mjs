@@ -21,8 +21,13 @@ export async function installLocalApp(source) {
   const target = "/Applications/Plasmic.app";
   const profile = path.join(homedir(), "Library/Application Support/Plasmic Desktop");
   const running = () => {
-    try { return !!execFileSync("/usr/bin/pgrep", ["-f", "^/Applications/Plasmic\\.app/Contents/MacOS/Plasmic$"], { encoding: "utf8" }).trim(); }
-    catch (error) { if (error.status === 1) return false; throw error; }
+    const output = execFileSync("/bin/ps", ["-axww", "-o", "command="], { encoding: "utf8" });
+    return output
+      .split("\n")
+      .some((line) =>
+        /^\/Applications\/Plasmic\.app\/Contents\/MacOS\/Plasmic( |$)/.test(line.trim()) &&
+        !/(^| )--mcp( |$)/.test(line),
+      );
   };
   if (running()) {
     const state = await requestRpc(profile, "get_app_state", {});

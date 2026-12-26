@@ -31,10 +31,11 @@ function fixture() {
   const site = createSite();
   const component = mkComponent({
     name: "Page",
-    type: ComponentType.Page,
+    type: ComponentType.Plain,
     tplTree: mkTplTag("div"),
   });
   const frame = mkArenaFrame({ site, component, name: "Page", width: 800, height: 600 });
+  frame.viewMode = "stretch";
   const studio = mock<StudioCtx>();
   const state = {
     full: false,

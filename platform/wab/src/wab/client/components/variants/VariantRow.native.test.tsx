@@ -21,7 +21,7 @@ vi.mock("@/wab/client/plasmic/plasmic_kit_variants/PlasmicVariantRow", () => ({
   },
 }));
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
-it("refreshes the explicit label and setting marker and blocks a retired row callback", async () => {
+it("refreshes the explicit label without a setting marker and blocks a retired row callback", async () => {
   vi.spyOn(ViewCtx.prototype, "scheduleSync").mockImplementation(() => undefined);
   vi.spyOn(ViewCtx.prototype, "isVisible").mockReturnValue(false);
   const site = createSite(), manager = new TplMgr({ site });
@@ -41,7 +41,7 @@ it("refreshes the explicit label and setting marker and blocks a retired row cal
     expect(screen.getByText("First")).toBeTruthy();
     await act(async () => { await studio.changeUnsafe(() => { variant.name = "Second"; setting.rs.values = { opacity: "0.4" }; }); });
     expect(screen.getByText("Second")).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toBe("indicated");
+    expect(screen.getByRole("status").textContent).toBe("empty");
     const retained = ensure(captured.click, "Actual row callback");
     act(() => retained()); expect(click).toHaveBeenCalledOnce();
     act(() => studio.disposeViewCtx(view)); click.mockClear();

@@ -6030,5 +6030,6 @@
   "PNG, JPG or WebP · Up to 5 MB · Recommended 4:3": "PNG、JPG 或 WebP · 最大 5 MB · 建議比例 4:3",
   "Follow page": "隨頁面（預設）",
   "Responsive window": "自適應視窗",
-  "View scale": "縮放"
+  "View scale": "縮放",
+  "Will save version {version}": "將儲存為 {version}"
 }

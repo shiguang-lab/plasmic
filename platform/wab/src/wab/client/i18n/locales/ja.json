@@ -6030,5 +6030,6 @@
   "PNG, JPG or WebP · Up to 5 MB · Recommended 4:3": "PNG・JPG・WebP · 最大 5 MB · 推奨比率 4:3",
   "Follow page": "ページに合わせる（デフォルト）",
   "Responsive window": "レスポンシブウィンドウ",
-  "View scale": "表示倍率"
+  "View scale": "表示倍率",
+  "Will save version {version}": "{version} を保存します"
 }

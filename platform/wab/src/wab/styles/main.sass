@@ -301,9 +301,19 @@ body
 
 .panning-grabbable
   cursor: $grab
+  .canvas-editor__viewport
+    pointer-events: none
+  .CanvasFrame__Label,
+  .CanvasFrame__Config
+    cursor: $grab
 
 .panning-grabbing
   cursor: $grabbing
+  .canvas-editor__viewport
+    pointer-events: none
+  .CanvasFrame__Label,
+  .CanvasFrame__Config
+    cursor: $grabbing
 
 body, .dev-env
   font-family: $font-family
@@ -4028,7 +4038,7 @@ $color-stops-width: 100%
 .canvas-editor__left-pane-container
   background-color: transparent
   flex-shrink: 0
-  z-index: 1
+  z-index: 20
 
 .canvas-editor__left-pane
   box-shadow: 8px 0 24px rgba(0, 0, 0, .08)
@@ -4105,7 +4115,7 @@ $color-stops-width: 100%
 
 .canvas-editor__top-bar
   flex-shrink: 0
-  z-index: 2
+  z-index: 40
 .canvas-editor__hsplit
   flex: 1
   display: flex
@@ -4122,6 +4132,8 @@ $color-stops-width: 100%
   --inverseZoom: 1
   transform: scale(1)
   transform-origin: 0 0
+  // Keep the scaled artboard layer promoted so panning translates on the GPU
+  will-change: transform
 .canvas-editor__scaler__popup_live
   width: 100%
   height: 100%

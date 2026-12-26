@@ -33,6 +33,7 @@ import { extractDataTokenUsages } from "@/wab/commons/DataToken";
 import { joinReactNodes } from "@/wab/commons/components/ReactUtil";
 import {
   deriveInitFrameSettings,
+  detachSourceFrameRefs,
   ensureActivatedScreenVariantsForArena,
   getActivatedVariantsForFrame,
   getArenaFrames,
@@ -672,12 +673,19 @@ export class SiteOps {
         frame,
       );
 
+      const removed: ArenaFrame[] = [];
       this.site.pageArenas.forEach((pageArena) =>
-        pageArena.matrix.rows.forEach((pageArenaRow) =>
-          removeAtIndexes(pageArenaRow.cols, [frameIndex]),
-        ),
+        pageArena.matrix.rows.forEach((pageArenaRow) => {
+          const cell = pageArenaRow.cols[frameIndex];
+          if (cell) {
+            removed.push(cell.frame);
+          }
+          removeAtIndexes(pageArenaRow.cols, [frameIndex]);
+        }),
       );
+      detachSourceFrameRefs(this.site, removed);
     } else {
+      detachSourceFrameRefs(this.site, [frame]);
       removeWhere(combinationRow.cols, (c) => c.frame === frame);
     }
     this.fixChromeAfterRemoveFrame();
@@ -689,7 +697,10 @@ export class SiteOps {
         removeTplVariantSettingsContaining(tpl, [variant]);
       }
     });
-    removeManagedFramesFromPageArenaForVariants(pageArena, [variant]);
+    detachSourceFrameRefs(
+      this.site,
+      removeManagedFramesFromPageArenaForVariants(pageArena, [variant]),
+    );
     this.fixChromeAfterRemoveFrame();
   }
 

@@ -6,10 +6,7 @@ import { useStyleCells, useStyleIndicators } from "@/wab/client/studio-ctx/style
 import { useContextMenu } from "@/wab/client/components/ContextMenu";
 import { useLabel } from "@/wab/client/components/aria-utils";
 import { ColorButton } from "@/wab/client/components/style-controls/ColorButton";
-import {
-  DefinedIndicator,
-  mergedIndicatorSource,
-} from "@/wab/client/components/style-controls/DefinedIndicator";
+import { mergedIndicatorSource } from "@/wab/client/components/style-controls/DefinedIndicator";
 import StyleCheckbox from "@/wab/client/components/style-controls/StyleCheckbox";
 import {
   ExpsProvider,
@@ -114,25 +111,7 @@ export function LabeledItem(props: {
     noContent,
   } = props;
   const inspecting = React.useContext(InspectorReadOnly);
-  const indicators = indicatorList(props.definedIndicator);
   const contextMenuProps = useContextMenu({ menu });
-  const mergedSource = mergedIndicatorSource(indicators);
-  // TODO: display themeTag in indicator UI
-  const themeTag =
-    indicators.length == 1 && indicators[0].source === "setNonVariable"
-      ? indicators[0].themeTag
-      : undefined;
-
-  const hasParentTplStyle = indicators.some(
-    (ind) =>
-      ind.source === "theme" &&
-      (ind as any).stack?.some((s: any) => s.type === "parentTplStyle"),
-  );
-
-  const showIndicator =
-    indicators.length > 0 &&
-    (!["theme", "none"].includes(mergedSource) || hasParentTplStyle) &&
-    themeTag === undefined;
 
   const hasLabel = typeof label === "string" ? !!label.trim() : !!label;
 
@@ -195,11 +174,6 @@ export function LabeledItem(props: {
       }
       subtitle={subtitle}
       withSubtitle={!!subtitle}
-      indicator={
-        showIndicator && (
-          <DefinedIndicator label={label} menu={inspecting ? undefined : menu} type={indicators} />
-        )
-      }
     >
       {children}
     </LabeledListItem>
@@ -217,7 +191,7 @@ export const LabeledStyleItem = React.memo(function LabeledStyleItem_(
 ) {
   const { label: localizeLabel } = useI18n();
   const sc = useStyleTarget();
-  const { styleName, hideIndicator, ...rest } = props;
+  const { styleName, hideIndicator: _hideIndicator, definedIndicator: _definedIndicator, ...rest } = props;
   const styleNames = ensureArray(styleName);
   const makeMenu = () =>
     createStyleContextMenu(sc.props.expsProvider, styleNames, {
@@ -227,8 +201,6 @@ export const LabeledStyleItem = React.memo(function LabeledStyleItem_(
       initialMenuContent: props.initialMenuItems,
       noExtract: props.noExtract,
     });
-  const nativeIndicators = useStyleIndicators(sc.props.expsProvider, props.definedIndicator || hideIndicator ? [] : styleNames);
-  const indicator = hideIndicator ? undefined : props.definedIndicator ? indicatorList(props.definedIndicator) : [...nativeIndicators];
   return (
     <LabeledItem
       {...rest}
@@ -241,7 +213,6 @@ export const LabeledStyleItem = React.memo(function LabeledStyleItem_(
           : rest.tooltip
       }
       menu={makeMenu}
-      definedIndicator={indicator}
     />
   );
 });

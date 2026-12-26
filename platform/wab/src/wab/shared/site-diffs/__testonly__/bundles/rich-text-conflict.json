@@ -400,7 +400,8 @@
           "ElQKxo6bB7Xd": {
             "name": "Custom arena 1",
             "children": [{ "__ref": "IpPBKmw1aD48" }],
-            "__type": "Arena"
+            "__type": "Arena",
+            "metadata": {}
           },
           "NOCK1w5qpoma": {
             "uuid": "OlQpScP5PCRU",
@@ -925,7 +926,10 @@
             "name": "",
             "top": 62,
             "left": 581,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "noZWxrMHKgtp": {
             "tag": "div",
@@ -1135,7 +1139,7 @@
           }
         },
         "deps": [],
-        "version": "258-add-page-href-encode"
+        "version": "261-add-arena-frame-source-frame"
       },
       "projectId": "aH1hFXMTo8YybdGp5ScZNk",
       "version": "0.0.1",
@@ -1553,7 +1557,8 @@
           "ElQKxo6bB7Xd": {
             "name": "Custom arena 1",
             "children": [{ "__ref": "IpPBKmw1aD48" }],
-            "__type": "Arena"
+            "__type": "Arena",
+            "metadata": {}
           },
           "NOCK1w5qpoma": {
             "uuid": "OlQpScP5PCRU",
@@ -2078,7 +2083,10 @@
             "name": "",
             "top": 62,
             "left": 581,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "noZWxrMHKgtp": {
             "tag": "div",
@@ -2275,7 +2283,7 @@
           }
         },
         "deps": [],
-        "version": "258-add-page-href-encode"
+        "version": "261-add-arena-frame-source-frame"
       }
     },
     {
@@ -2677,7 +2685,8 @@
           "ElQKxo6bB7Xd": {
             "name": "Custom arena 1",
             "children": [{ "__ref": "IpPBKmw1aD48" }],
-            "__type": "Arena"
+            "__type": "Arena",
+            "metadata": {}
           },
           "NOCK1w5qpoma": {
             "uuid": "OlQpScP5PCRU",
@@ -3202,7 +3211,10 @@
             "name": "",
             "top": 62,
             "left": 581,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "noZWxrMHKgtp": {
             "tag": "div",
@@ -3403,7 +3415,7 @@
           }
         },
         "deps": [],
-        "version": "258-add-page-href-encode"
+        "version": "261-add-arena-frame-source-frame"
       }
     }
   ]

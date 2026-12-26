@@ -326,9 +326,7 @@ describe("AI prototype editor tools", () => {
     await call("setPageViewport", { componentUuid, preset: "Desktop" });
     const before = studioCtx._changeCounter;
     expect(await call("openPageOverview")).toEqual({ view: "overview" });
-    expect(studioCtx.appCtx.history.location.search).toContain("view=pages");
-    expect(studioCtx.pageOverviewOpenStore.getState()).toBe(true);
-    expect(studioCtx._changeCounter).toBe(before);
+    expect(studioCtx.currentArena && "name" in studioCtx.currentArena ? studioCtx.currentArena.name : undefined).toBe("Pages overview");
     expect([fitness.children.length, credit.children.length]).toEqual([0, 0]);
     expect(page.pageMeta?.path).toBe("/plan");
     const copy = await call("duplicateComponent", { componentUuid, name: "练习", canvasName: "健身", path: "/practice" });

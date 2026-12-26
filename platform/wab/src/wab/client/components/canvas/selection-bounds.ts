@@ -6,6 +6,7 @@ import { hasLayoutBox } from "@/wab/client/dom";
 import { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import { ViewCtx } from "@/wab/client/studio-ctx/view-ctx";
 import { useFrameForceUpdate } from "@/wab/client/useForceUpdate";
+import { getFrameSizeOwner, getFrameWidth } from "@/wab/shared/Arenas";
 import { Box } from "@/wab/shared/geom";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { assert } from "@/wab/shared/common";
@@ -106,7 +107,16 @@ function createFrameSelectionBoundsSource(studio: StudioCtx, frames: readonly im
   const inputs = frames.map((frame) => {
     const member = members.find((ref) => ref.uid === frame.uid);
     assert(!lifetime.aborted && owner.isCurrentLifetime(lifetime) && member && models.resolve(member) === frame, "Cannot attach foreign selection geometry to the current model owner");
-    return { frame, left: models.field(frame, "left"), top: models.field(frame, "top"), width: models.field(frame, "width"), height: studio.frameHeights.frameStore(frame) };
+    const sizeOwner = getFrameSizeOwner(frame);
+    return {
+      frame,
+      left: models.field(frame, "left"),
+      top: models.field(frame, "top"),
+      width: models.field(frame, "width"),
+      sourceFrame: models.field(frame, "sourceFrame"),
+      ownerWidth: sizeOwner !== frame ? models.field(sizeOwner, "width") : undefined,
+      height: studio.frameHeights.frameStore(frame),
+    };
   });
   let current: Box | undefined;
   const active = () => !lifetime.aborted && owner.isCurrentLifetime(lifetime) && models === studio.modelSnapshots;
@@ -115,7 +125,7 @@ function createFrameSelectionBoundsSource(studio: StudioCtx, frames: readonly im
     const next = Box.mergeBBs(inputs.flatMap((input) => {
       const left = input.left.getState(), top = input.top.getState();
       const rect = left != null && top != null
-        ? { left, top, width: input.width.getState(), height: input.height.getState() }
+        ? { left, top, width: getFrameWidth(input.frame), height: input.height.getState() }
         : studio.getArenaFrameScalerRect(input.frame);
       return rect ? [rect] : [];
     }));
@@ -128,9 +138,9 @@ function createFrameSelectionBoundsSource(studio: StudioCtx, frames: readonly im
       if (!active()) { return () => undefined; }
       let previous = read(), closed = false;
       const changed = () => { if (closed) { return; } const next = read(); if (next !== previous) { previous = next; notify(); } };
-      const sources = inputs.flatMap((input) => [input.left, input.top, input.width, input.height]);
+      const sources = inputs.flatMap((input) => [input.left, input.top, input.width, input.sourceFrame, ...(input.ownerWidth ? [input.ownerWidth] : []), input.height]);
       const stops = sources.map((source) => source.subscribe(changed));
-      const stopViewport = subscribeViewport(studio, (state) => state, changed);
+      const stopViewport = subscribeViewport(studio, (state) => state.scale, changed);
       const observer = new ResizeObserver(changed);
       const observe = () => { observer.disconnect(); for (const { frame } of inputs) { const element = studio.arenaState.viewRegistry.forFrame(frame)?.view.canvasCtx.viewportContainer(); if (element) { observer.observe(element); } } };
       observe();

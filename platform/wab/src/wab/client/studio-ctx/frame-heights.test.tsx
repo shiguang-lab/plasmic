@@ -26,7 +26,7 @@ function fixture() {
   const page = mkComponent({ name: "Page", type: ComponentType.Page, tplTree: mkTplTagX("div") });
   const plain = mkComponent({ name: "Plain", type: ComponentType.Plain, tplTree: mkTplTagX("div") });
   site.components.push(page, plain);
-  const frame = mkArenaFrame({ site, component: page, name: "Measured", width: 200, height: 100 });
+  const frame = mkArenaFrame({ site, component: page, name: "Measured", width: 200, height: 100, heightMode: "hug" });
   const sibling = mkArenaFrame({ site, component: plain, name: "Authored", viewMode: FrameViewMode.Centered, width: 200, height: 80 });
   site.arenas.push(mkMixedArena("Height", [frame, sibling]));
   let recorder = new ChangeRecorder({ inst: site, _instUtil: instUtil });
@@ -82,9 +82,11 @@ it("preserves first-getter presence, latched authored height and page clamp at w
     f.frame.height = 140;
     expect(getFrameHeight(f.frame)).toBe(100);
     updateAutoDerivedFrameHeight(f.frame, 10);
+    expect(getFrameHeight(f.frame)).toBe(10);
+    f.frame.heightMode = "fixed";
     expect(getFrameHeight(f.frame)).toBe(140);
     f.frame.height = 180;
-    expect(getFrameHeight(f.frame)).toBe(140);
+    expect(getFrameHeight(f.frame)).toBe(180);
     f.sibling.viewMode = FrameViewMode.Stretch;
     expect(getFrameHeight(f.sibling)).toBe(80);
     updateAutoDerivedFrameHeight(f.sibling, 20);
@@ -99,6 +101,8 @@ it("propagates only an initialized page anchor measurement across its actual col
   manager.addComponent({ name: "Second", type: ComponentType.Page });
   const first = ensure(site.pageArenas[0], "First page arena"), second = ensure(site.pageArenas[1], "Second page arena");
   const anchor = ensure(getArenaFrames(first)[0], "Anchor"), target = ensure(getArenaFrames(second)[0], "Target");
+  anchor.heightMode = "hug";
+  target.heightMode = "hug";
   anchor.height = 300;
   syncPageArenaFrameSize(site, first, anchor);
   expect(target.height).toBe(300); expect(peekAutoDerivedFrameHeight(target)).toBeUndefined();
@@ -123,7 +127,7 @@ it("keeps abandoned candidates unregistered and releases all committed leases af
     expect(active).toBe(0); expect(f.listeners.size).toBe(0); expect(f.heights["records"].size).toBe(0);
     abandoned.unmount();
     const mounted = render(<React.StrictMode><Height studio={f.studio} frame={f.frame} /></React.StrictMode>);
-    expect(active).toBe(6); expect(f.listeners.size).toBe(1);
+    expect(active).toBe(7); expect(f.listeners.size).toBe(1);
     act(() => updateAutoDerivedFrameHeight(f.frame, 450));
     expect(screen.getByTestId("height").textContent).toBe("450");
     mounted.unmount();
@@ -158,14 +162,14 @@ it("prepares final type, container and authored fields before any deferred model
   const inspect = vi.fn(() => { expect(page.getState()).toBe(350); expect(plain.getState()).toBe(210); });
   off.push(field.subscribe(inspect));
   try {
-    f.commit(() => { f.frame.container = mkTplComponent(f.plain, f.site.globalVariant); f.frame.viewMode = FrameViewMode.Centered; f.frame.height = 350; f.sibling.height = 210; });
+    f.commit(() => { f.frame.container = mkTplComponent(f.plain, f.site.globalVariant); f.frame.viewMode = FrameViewMode.Centered; f.frame.heightMode = "fixed"; f.frame.height = 350; f.sibling.height = 210; });
     expect(inspect).toHaveBeenCalledOnce();
     const changed = vi.fn(); off.push(page.subscribe(changed));
     f.commit(() => { f.page.type = ComponentType.Plain; });
     expect(changed).not.toHaveBeenCalled();
     expect(page.getState()).toBe(350);
     const type = f.models.field(f.plain, "type");
-    const inspectType = vi.fn(() => { expect(page.getState()).toBe(100); expect(plain.getState()).toBe(210); });
+    const inspectType = vi.fn(() => { expect(page.getState()).toBe(400); expect(plain.getState()).toBe(210); });
     off.push(type.subscribe(inspectType));
     f.commit(() => { f.plain.type = ComponentType.Page; f.frame.viewMode = FrameViewMode.Stretch; f.frame.height = 400; });
     expect(inspectType).toHaveBeenCalledOnce();

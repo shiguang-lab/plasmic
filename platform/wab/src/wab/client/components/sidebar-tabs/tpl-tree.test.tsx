@@ -8,6 +8,7 @@ import {
   OutlineCtx,
   OutlineNode,
   OutlineNodeData,
+  OutlineNodeKey,
   makeNodeKey,
 } from "@/wab/client/components/sidebar-tabs/OutlineCtx";
 import { createOutlineStateStore } from "@/wab/client/components/sidebar-tabs/outline-state";
@@ -103,8 +104,34 @@ function setup() {
   outline.getFrameOutline.mockImplementation(
     (frame) => children[frames.indexOf(frame)],
   );
-  return { site, frames, arena, arenaState, studio, outline, children };
+  return { site, frames, arena, arenaState, studio, outline, children, focus };
 }
+
+it("keeps the current outline rows when only the selected artboard changes", () => {
+  const f = setup();
+  const mounted = render(
+    <ArenaTree
+      studioCtx={f.studio}
+      arena={f.arena}
+      outlineCtx={f.outline}
+      dndManager={mock<TreeDndManager>()}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "List", expanded: false }));
+  const toggle = screen.getByRole("button", { name: "List", expanded: true });
+  const label = screen
+    .getAllByRole("button", { name: "List" })
+    .find((button) => !button.hasAttribute("aria-expanded"));
+  f.children[0].rootTreeNode.mockClear();
+  const view = mock<ViewCtx>();
+  view.arenaFrame.mockReturnValue(f.frames[0]);
+  f.outline.focusedNodeKeyPath.mockReturnValue(["node" as OutlineNodeKey]);
+  act(() => f.focus.set(view, [f.frames[0]]));
+  expect(screen.getByRole("button", { name: "List", expanded: true })).toBe(toggle);
+  expect(ensure(label, "Artboard label").getAttribute("aria-current")).toBe("true");
+  expect(f.children[0].rootTreeNode).not.toHaveBeenCalled();
+  mounted.unmount();
+});
 
 it("lists artboards directly and separates expanding from selecting", () => {
   const f = setup();

@@ -35,8 +35,14 @@ test("startup validates the exact saved project before restoring its route", asy
   const preflight = [];
   assert.equal(await workspace.startupUrl(session, record => preflight.push(record)), savedUrl);
   assert.equal(preflight.length, 1);
-  const [{ durationMs, ...record }] = preflight;
+  const [{ durationMs, metrics, ...record }] = preflight;
   assert.ok(durationMs >= 0);
+  assert.equal(typeof metrics?.ttfbMs, "number");
+  assert.equal(typeof metrics?.downloadMs, "number");
+  assert.equal(typeof metrics?.parseMs, "number");
+  assert.ok(metrics.bodyBytes > 0);
+  assert.equal(metrics.depPkgCount, 0);
+  assert.equal(metrics.depPkgsBytes, 0);
   assert.deepEqual(record, { projectId: "saved", outcome: "prefetched", projectStatus: 200 });
   assert.equal(workspace.recent.length, 2);
   assert.equal((await workspace.consumeStartupData("saved", "main")).project.id, "saved");

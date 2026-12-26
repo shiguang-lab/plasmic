@@ -222,6 +222,10 @@ ArenaChild
     # Whether frame height is fixed to height or hugs its content
     heightMode: 'fixed'? | 'hug'?
 
+    # Optional reference to a canonical ArenaFrame whose viewport size and
+    # sizing modes (width, height, widthMode, heightMode) this frame shares.
+    @WeakRef sourceFrame: ArenaFrame?
+
     # Background color for the frame; transparent if not specified
     bgColor: String?
 

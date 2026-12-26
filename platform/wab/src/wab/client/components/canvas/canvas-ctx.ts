@@ -32,14 +32,20 @@ import { FrameState } from "@/wab/client/react-global-hook/types";
 import { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import { ViewCtx } from "@/wab/client/studio-ctx/view-ctx";
 import {
+  getFrameAuthoredHeight,
+  getFrameAuthoredWidth,
   getFrameHeight,
+  getFrameHeightMode,
   getFrameWidth,
+  getFrameWidthMode,
   isHeightAutoDerived,
   isHeightHug,
   isWidthAutoDerived,
   isWidthHug,
   measuredFrameHeight,
   measuredFrameWidth,
+  setFrameAuthoredHeight,
+  setFrameAuthoredWidth,
   updateAutoDerivedFrameHeight,
   updateAutoDerivedFrameWidth,
 } from "@/wab/shared/Arenas";
@@ -434,8 +440,8 @@ export class CanvasCtx {
     let expectedSelfChangeCounter: number | undefined;
     let resizeObserverResizeCounter = 0;
     let resizeObserverLastFullPageHeight = sc.fullPageHeight;
-    let resizeObserverLastWidthMode = arenaFrame.widthMode;
-    let resizeObserverLastHeightMode = arenaFrame.heightMode;
+    let resizeObserverLastWidthMode = getFrameWidthMode(arenaFrame);
+    let resizeObserverLastHeightMode = getFrameHeightMode(arenaFrame);
     let width = 0;
     let height = 0;
     let rootHeight = 0;
@@ -448,16 +454,18 @@ export class CanvasCtx {
         resizeObserverLastChangeCounter = sc._changeCounter;
         expectedSelfChangeCounter = undefined;
       }
+      const currentWidthMode = getFrameWidthMode(arenaFrame);
+      const currentHeightMode = getFrameHeightMode(arenaFrame);
       if (
         resizeObserverLastChangeCounter !== sc._changeCounter ||
         resizeObserverLastFullPageHeight !== sc.fullPageHeight ||
-        resizeObserverLastWidthMode !== arenaFrame.widthMode ||
-        resizeObserverLastHeightMode !== arenaFrame.heightMode
+        resizeObserverLastWidthMode !== currentWidthMode ||
+        resizeObserverLastHeightMode !== currentHeightMode
       ) {
         resizeObserverLastChangeCounter = sc._changeCounter;
         resizeObserverLastFullPageHeight = sc.fullPageHeight;
-        resizeObserverLastWidthMode = arenaFrame.widthMode;
-        resizeObserverLastHeightMode = arenaFrame.heightMode;
+        resizeObserverLastWidthMode = currentWidthMode;
+        resizeObserverLastHeightMode = currentHeightMode;
         resizeObserverResizeCounter = 0;
       } else {
         resizeObserverResizeCounter++;
@@ -524,9 +532,11 @@ export class CanvasCtx {
           ? measuredFrameHeight(arenaFrame, getFrameHeight(arenaFrame))
           : undefined;
         const shouldPersistWidth =
-          nextWidth !== undefined && nextWidth !== arenaFrame.width;
+          nextWidth !== undefined &&
+          nextWidth !== getFrameAuthoredWidth(arenaFrame);
         const shouldPersistHeight =
-          nextHeight !== undefined && nextHeight !== arenaFrame.height;
+          nextHeight !== undefined &&
+          nextHeight !== getFrameAuthoredHeight(arenaFrame);
         if (!shouldPersistWidth && !shouldPersistHeight) {
           return;
         }
@@ -543,18 +553,18 @@ export class CanvasCtx {
                   shouldPersistWidth &&
                   isWidthHug(arenaFrame) &&
                   nextWidth !== undefined &&
-                  arenaFrame.width !== nextWidth
+                  getFrameAuthoredWidth(arenaFrame) !== nextWidth
                 ) {
-                  arenaFrame.width = nextWidth;
+                  setFrameAuthoredWidth(arenaFrame, nextWidth);
                   mutated = true;
                 }
                 if (
                   shouldPersistHeight &&
                   isHeightHug(arenaFrame) &&
                   nextHeight !== undefined &&
-                  arenaFrame.height !== nextHeight
+                  getFrameAuthoredHeight(arenaFrame) !== nextHeight
                 ) {
-                  arenaFrame.height = nextHeight;
+                  setFrameAuthoredHeight(arenaFrame, nextHeight);
                   mutated = true;
                 }
                 if (mutated) {
@@ -580,10 +590,10 @@ export class CanvasCtx {
     const needsHugSizePersist = () =>
       (isWidthHug(arenaFrame) &&
         measuredFrameWidth(arenaFrame, getFrameWidth(arenaFrame)) !==
-          arenaFrame.width) ||
+          getFrameAuthoredWidth(arenaFrame)) ||
       (isHeightHug(arenaFrame) &&
         measuredFrameHeight(arenaFrame, getFrameHeight(arenaFrame)) !==
-          arenaFrame.height);
+          getFrameAuthoredHeight(arenaFrame));
     const measureAndApply = () => {
       if (closed) { return; }
       pendingFrame = undefined;

@@ -14,7 +14,6 @@ import { ensure } from "@/wab/shared/common";
 import { ComponentType, mkComponent } from "@/wab/shared/core/components";
 import { mkTplComponent } from "@/wab/shared/core/tpls";
 import { createSite } from "@/wab/shared/core/sites";
-import { ensureKnownTplTag } from "@/wab/shared/model/classes";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import React from "react";
 import { mock } from "vitest-mock-extended";
@@ -46,7 +45,7 @@ function row(f: Awaited<ReturnType<typeof setup>>, combo: VariantCombo, onClick 
   return <StudioCtxContext.Provider value={f.studio}><VariantComboRow viewCtx={f.view} combo={combo} onClick={onClick} onActivate={onActivate} /></StudioCtxContext.Provider>;
 }
 
-it("updates native labels and indicator existence in completed commits while preserving activation/menu commands", async () => {
+it("updates native labels in completed commits while preserving activation/menu commands without a settings indicator", async () => {
   const f = await setup(), source = new VariantComboSource(f.view, [f.variant]), notified = vi.fn(), stop = source.subscribe(notified);
   const clicked = vi.fn(), activated = vi.fn(), mounted = render(row(f, [f.variant], clicked, activated));
   const root = ensure(mounted.container.firstElementChild, "Actual combo row");
@@ -56,12 +55,8 @@ it("updates native labels and indicator existence in completed commits while pre
     expect(screen.getByText("First")).toBeTruthy(); expect(root.classList.contains(rowStyles.rootisIndicated)).toBe(false);
     await act(async () => { await f.studio.changeUnsafe(() => { f.variant.name = "Renamed"; f.setting.rs.values.opacity = "0.5"; }); });
     expect(observe).toHaveBeenCalledOnce(); stopField();
-    expect(screen.getByText("Renamed")).toBeTruthy(); expect(root.classList.contains(rowStyles.rootisIndicated)).toBe(true);
-    const indicator = ensure(root.querySelector(`.${rowStyles.indicator}`), "Actual settings indicator");
-    fireEvent.mouseEnter(indicator);
-    await screen.findByText(/Settings for element vertical stack/);
-    await act(async () => { await f.studio.changeUnsafe(() => { ensureKnownTplTag(f.component.tplTree).tag = "a"; }); });
-    await screen.findByText(/Settings for element link/);
+    expect(screen.getByText("Renamed")).toBeTruthy(); expect(root.classList.contains(rowStyles.rootisIndicated)).toBe(false);
+    expect(root.querySelector(`.${rowStyles.indicator}`)).toBeNull();
     const before = source.getSnapshot(), count = notified.mock.calls.length;
     await act(async () => { await f.studio.changeUnsafe(() => { f.view.currentComponentStackFrame().setPinnedVariants(new Map([[f.variant, true]])); f.frame.width += 1; }); });
     expect(source.getSnapshot()).toBe(before); expect(notified).toHaveBeenCalledTimes(count);

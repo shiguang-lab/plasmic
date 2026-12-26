@@ -29,22 +29,3 @@
   user-select: text;
   background: var(--ui-bg, #fafafa);
 }
-
-.blueIndicatorContainer {
-  width: 12px;
-  height: 12px;
-  display: grid;
-  justify-items: center;
-  align-items: center;
-  margin-right: 4px;
-  flex-shrink: 0;
-}
-
-.blueIndicator {
-  border-radius: 50%;
-  height: 4px;
-  width: 4px;
-  z-index: 10;
-  box-shadow: 0 0 0 2px var(--ui-surface, white);
-  background: var(--ui-accent, #{$indicator-set});
-}

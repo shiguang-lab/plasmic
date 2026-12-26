@@ -3,6 +3,7 @@ import { createEditor, type Descendant } from "slate";
 import { withHistory } from "slate-history";
 import { Editable, Slate, useSelected, withReact } from "slate-react";
 import type { CanvasSnapshotStore } from "./canvas-frame";
+import { useCanvasSnapshot } from "./canvas-snapshot";
 
 export type CanvasTextEditorInstance = ReturnType<typeof createNativeTextEditor>;
 function createNativeTextEditor() { return withReact(withHistory(createEditor())); }
@@ -51,6 +52,7 @@ export function CanvasSlateChildren({ render }: { readonly render: (selected: bo
 
 /** Projects a native store through a pure model renderer, with no injected Hooks. */
 export function CanvasStoreProjection<T>({ store, render }: { readonly store: CanvasSnapshotStore<T>; readonly render: (value: T) => React.ReactNode }) {
-  const value = React.useSyncExternalStore(store.subscribe, store.getState, store.getInitialState);
+  "use no memo";
+  const value = useCanvasSnapshot(store.subscribe, store.getState);
   return render(value);
 }

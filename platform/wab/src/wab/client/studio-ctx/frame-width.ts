@@ -1,7 +1,11 @@
 import type { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import type { ModelFieldStore } from "@/wab/client/studio-ctx/model-snapshots";
-import { ensureAutoDerivedFrameWidth, getAutoDerivedFrameWidthStore } from "@/wab/shared/Arenas";
-import type { ArenaFrame } from "@/wab/shared/model/classes";
+import {
+  ensureAutoDerivedFrameWidth,
+  getAutoDerivedFrameWidthStore,
+  getFrameSizeOwner,
+} from "@/wab/shared/Arenas";
+import type { ArenaFrame, ObjInst } from "@/wab/shared/model/classes";
 import { arrayEq, assert } from "@/wab/shared/common";
 import { useMemo, useState } from "react";
 import { useStore } from "zustand";
@@ -19,38 +23,87 @@ function frameWidthSource(studio: StudioCtx, frame: ArenaFrame): ModelFieldStore
   const models = studio.modelSnapshots;
   const member = arena.frameMembershipStore.getState().find((ref) => ref.uid === frame.uid);
   assert(member && models.resolve(member) === frame, "Cannot attach a foreign frame to the current width source");
-  const widthField = models.field(frame, "width");
-  const modeField = models.field(frame, "widthMode");
-  const autoStore = getAutoDerivedFrameWidthStore(frame);
-  const read = () => {
-    const authoredWidth = widthField.getState();
-    return modeField.getState() === "hug"
+
+  const capture = (used?: Set<ModelFieldStore<unknown>>) => {
+    const read = <T extends ObjInst, Key extends Exclude<keyof T, "uid"> & string>(model: T, key: Key) => {
+      const store = models.field(model, key);
+      used?.add(store);
+      return store.getState();
+    };
+    let owner: ArenaFrame = frame;
+    let seen: Set<ArenaFrame> | undefined;
+    while (true) {
+      const sourceRef = read(owner, "sourceFrame");
+      if (!sourceRef) { break; }
+      const next = models.resolve(sourceRef);
+      if (!seen) { seen = new Set([owner]); }
+      if (seen.has(next)) { break; }
+      seen.add(next);
+      owner = next;
+    }
+    const authoredWidth = read(owner, "width");
+    const widthMode = read(owner, "widthMode");
+    return widthMode === "hug"
       ? ensureAutoDerivedFrameWidth(frame, authoredWidth)
       : authoredWidth;
   };
+
+  let current = capture();
+  const initial = current;
+
+  const isActive = () =>
+    !lifetime.aborted &&
+    arena.isCurrentLifetime(lifetime) &&
+    models === studio.modelSnapshots;
+
   const source: ModelFieldStore<number> = {
-    getState: read,
-    getInitialState: read,
+    getState: () => current,
+    getInitialState: () => initial,
     subscribe: (listener) => {
-      if (lifetime.aborted || !arena.isCurrentLifetime(lifetime)) { return () => undefined; }
-      let previous = read();
+      if (!isActive()) { return () => undefined; }
+      const fields = new Map<ModelFieldStore<unknown>, () => void>();
+      let autoOwner: ArenaFrame | undefined;
+      let offAuto: () => void = () => undefined;
+      let closed = false;
+
+      const syncBindings = (nextFields: ReadonlySet<ModelFieldStore<unknown>>) => {
+        for (const [store, off] of fields) {
+          if (!nextFields.has(store)) { off(); fields.delete(store); }
+        }
+        for (const store of nextFields) {
+          if (!fields.has(store)) {
+            fields.set(store, store.subscribe(notify));
+          }
+        }
+        const nextOwner = getFrameSizeOwner(frame);
+        if (nextOwner !== autoOwner) {
+          offAuto();
+          autoOwner = nextOwner;
+          offAuto = getAutoDerivedFrameWidthStore(frame).subscribe(notify);
+        }
+      };
+
       const notify = () => {
-        const next = read();
-        if (!Object.is(next, previous)) {
-          const before = previous;
-          previous = next;
+        if (closed || !isActive()) { stop(); return; }
+        const nextFields = new Set<ModelFieldStore<unknown>>();
+        const next = capture(nextFields);
+        syncBindings(nextFields);
+        if (!Object.is(next, current)) {
+          const before = current;
+          current = next;
           listener(next, before);
         }
       };
-      const offWidth = widthField.subscribe(notify);
-      const offMode = modeField.subscribe(notify);
-      const offAuto = autoStore.subscribe(notify);
-      let closed = false;
+
+      const initialFields = new Set<ModelFieldStore<unknown>>();
+      current = capture(initialFields);
+      syncBindings(initialFields);
+
       const stop = () => {
         if (closed) { return; }
         closed = true;
-        offWidth();
-        offMode();
+        fields.forEach((off) => off());
+        fields.clear();
         offAuto();
         lifetime.removeEventListener("abort", stop);
       };

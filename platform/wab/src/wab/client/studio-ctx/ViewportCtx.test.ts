@@ -505,3 +505,60 @@ it("installs deferred arena geometry, restores failed camera commands and honors
     expect(ctx.arena()).toBeNull(); expect(ctx.store.getState().hasFrames).toBe(false); expect(changed).toHaveBeenCalledTimes(2);
   } finally { stop(); ctx.dispose(); }
 });
+
+it("re-applies the saved transform when returning to the same arena from null (e.g. pages overview)", () => {
+  const dom = mock<DomActions>();
+  const ctx = new ViewportCtx({
+    dom,
+    initialArena: pageArena,
+    initialClipperBox: new Box(0, 0, 1000, 500),
+    initialClipperScroll: Pt.zero(),
+  });
+  try {
+    const savedScroll = new Pt(544, 543);
+    const savedScale = 0.08;
+    ctx.enqueueTransform(savedScale, savedScroll, false);
+    vi.runAllTimers();
+    dom.scrollTo.mockClear();
+    dom.scrollBy.mockClear();
+    dom.scaleTo.mockClear();
+
+    ctx.setArena(null);
+    expect(ctx.canvasPadding()).toEqual(Pt.zero());
+
+    ctx.setArena(pageArena);
+    ctx.enqueueTransform(savedScale, savedScroll, false);
+    expect(dom.scaleTo).toHaveBeenCalledWith(savedScale, false);
+    expect(dom.scrollTo).toHaveBeenCalledWith(savedScroll, false);
+  } finally {
+    ctx.dispose();
+  }
+});
+
+it("skips redundant arena size and scale DOM writes during pure panTo gestures", () => {
+  const dom = mock<DomActions>();
+  const ctx = new ViewportCtx({
+    dom,
+    initialArena: pageArena,
+    initialClipperBox: new Box(0, 0, 1000, 500),
+    initialClipperScroll: Pt.zero(),
+  });
+  try {
+    ctx.setArenaScalerSize(new Pt(11565, 6480));
+    ctx.enqueueTransform(0.1, new Pt(100, 100), false);
+    dom.updateArenaSize.mockClear();
+    dom.scaleTo.mockClear();
+    dom.scrollTo.mockClear();
+
+    ctx.panTo(new Pt(120, 130));
+    ctx.panTo(new Pt(150, 180));
+    ctx.panTo(new Pt(200, 220));
+
+    expect(dom.scrollTo).toHaveBeenCalledTimes(3);
+    expect(dom.updateArenaSize).not.toHaveBeenCalled();
+    expect(dom.scaleTo).not.toHaveBeenCalled();
+  } finally {
+    vi.runAllTimers();
+    ctx.dispose();
+  }
+});

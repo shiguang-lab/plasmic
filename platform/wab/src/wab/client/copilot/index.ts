@@ -1,4 +1,5 @@
 import { supportsArenaMetadata } from "@/wab/shared/model/bundle-schema";
+import { findPageOverviewArena } from "@/wab/shared/page-overview";
 import {
   addArenaConnector,
   deleteArenaConnector,
@@ -8,7 +9,6 @@ import {
 } from "@/wab/shared/copilot/canvas-flow";
 import { COMMENT_TOOLS } from "@/wab/client/copilot/comments";
 import { resolveBatchInput, type MutationReceipt, type MutationIdentity } from "@/wab/shared/copilot/mutation-receipt";
-import { flushSync } from "react-dom";
 import { readDepth, selectedReadFields, projectReadFields, registrationContract, withRegisteredContracts, isEditorOnlyRegistration, type ModelReadOptions } from "@/wab/shared/copilot/model-read";
 import {
   getCanvasElementVisibility,
@@ -58,17 +58,25 @@ import { ensureOk } from "@/wab/commons/neverthrow-utils";
 import {
   cloneArenaFrame,
   ensureActivatedScreenVariantsForFrameByWidth,
+  findMatchingPageArenaFrame,
   FrameViewMode,
   getArenaFrames,
   getArenaName,
   getArenaType,
   getArenaUuidOrName,
   getFrameHeight,
+  getFrameHeightMode,
+  getFrameSizeOwner,
   getFrameWidth,
+  getFrameWidthMode,
   isDedicatedArena,
   isHeightAutoDerived,
   mkArenaFrame,
   setArenaDescription,
+  setFrameAuthoredHeight,
+  setFrameAuthoredWidth,
+  setFrameHeightMode,
+  setFrameWidthMode,
   updateAutoDerivedFrameHeight,
   updateAutoDerivedFrameWidth,
 } from "@/wab/shared/Arenas";
@@ -464,7 +472,7 @@ function emptyCanvasSpace(
     uuid: frame.uuid,
     x: frame.left ?? 0,
     y: frame.top ?? 0,
-    width: frame.width,
+    width: getFrameWidth(frame),
     height: getFrameHeight(frame),
   }));
   const anchor = input.frameUuid
@@ -1049,31 +1057,31 @@ function planMutation(studio: StudioCtx, operation: PrototypeMutation, assets: M
           studio.tplMgr().addExistingArenaFrame(destination, frame, new Pt(0, 0));
         }
         if (presetSize) {
-          frame.width = presetSize.width;
-          frame.height = presetSize.height;
-          frame.widthMode = "fixed";
-          frame.heightMode = "fixed";
+          setFrameAuthoredWidth(frame, presetSize.width);
+          setFrameAuthoredHeight(frame, presetSize.height);
+          setFrameWidthMode(frame, "fixed");
+          setFrameHeightMode(frame, "fixed");
           updateAutoDerivedFrameWidth(frame, presetSize.width);
           updateAutoDerivedFrameHeight(frame, presetSize.height);
         } else {
           if (input.width !== undefined) {
-            frame.width = input.width;
-            if (input.widthMode === undefined && frame.widthMode === "hug") {
-              frame.widthMode = "fixed";
+            setFrameAuthoredWidth(frame, input.width);
+            if (input.widthMode === undefined && getFrameWidthMode(frame) === "hug") {
+              setFrameWidthMode(frame, "fixed");
             }
-          } else if (input.widthMode === "fixed" && frame.widthMode === "hug") {
-            frame.width = getFrameWidth(frame);
+          } else if (input.widthMode === "fixed" && getFrameWidthMode(frame) === "hug") {
+            setFrameAuthoredWidth(frame, getFrameWidth(frame));
           }
           if (input.height !== undefined) {
-            frame.height = input.height;
-            if (input.heightMode === undefined && frame.heightMode === "hug") {
-              frame.heightMode = "fixed";
+            setFrameAuthoredHeight(frame, input.height);
+            if (input.heightMode === undefined && getFrameHeightMode(frame) === "hug") {
+              setFrameHeightMode(frame, "fixed");
             }
-          } else if (input.heightMode === "fixed" && frame.heightMode === "hug") {
-            frame.height = getFrameHeight(frame);
+          } else if (input.heightMode === "fixed" && getFrameHeightMode(frame) === "hug") {
+            setFrameAuthoredHeight(frame, getFrameHeight(frame));
           }
-          if (input.widthMode !== undefined) {frame.widthMode = input.widthMode;}
-          if (input.heightMode !== undefined) {frame.heightMode = input.heightMode;}
+          if (input.widthMode !== undefined) {setFrameWidthMode(frame, input.widthMode);}
+          if (input.heightMode !== undefined) {setFrameHeightMode(frame, input.heightMode);}
           if (input.width !== undefined) {updateAutoDerivedFrameWidth(frame, input.width);}
           if (input.height !== undefined) {updateAutoDerivedFrameHeight(frame, input.height);}
         }
@@ -1092,8 +1100,22 @@ function planMutation(studio: StudioCtx, operation: PrototypeMutation, assets: M
             }
           }
         }
-        if (frame.widthMode !== "hug") {
-          ensureActivatedScreenVariantsForFrameByWidth(studio.site, frame);
+        if (getFrameWidthMode(frame) !== "hug") {
+          const owner = getFrameSizeOwner(frame);
+          for (const item of studio.site.arenas) {
+            for (const child of item.children) {
+              if (child === owner || getFrameSizeOwner(child) === owner) {
+                ensureActivatedScreenVariantsForFrameByWidth(studio.site, child);
+              }
+            }
+          }
+          for (const dedicated of studio.site.pageArenas) {
+            for (const item of getArenaFrames(dedicated, true)) {
+              if (item === owner || getFrameSizeOwner(item) === owner) {
+                ensureActivatedScreenVariantsForFrameByWidth(studio.site, item);
+              }
+            }
+          }
         }
       },
 
@@ -1124,8 +1146,8 @@ function planMutation(studio: StudioCtx, operation: PrototypeMutation, assets: M
         for (const arena of arenas) {
           if (frameUuid) {
             const frame = ensure(getArenaFrames(arena, true).find(f => f.uuid === frameUuid), "Page frame not found");
-            frame.width = size.width;
-            frame.height = size.height;
+            setFrameAuthoredWidth(frame, size.width);
+            setFrameAuthoredHeight(frame, size.height);
             ensureActivatedScreenVariantsForFrameByWidth(studio.site, frame);
             continue;
           }
@@ -1137,8 +1159,8 @@ function planMutation(studio: StudioCtx, operation: PrototypeMutation, assets: M
             ...arena.customMatrix.rows,
           ]) {
             for (const { frame } of row.cols) {
-              frame.width = size.width;
-              frame.height = size.height;
+              setFrameAuthoredWidth(frame, size.width);
+              setFrameAuthoredHeight(frame, size.height);
               ensureActivatedScreenVariantsForFrameByWidth(studio.site, frame);
             }
           }
@@ -1222,11 +1244,21 @@ function planMutation(studio: StudioCtx, operation: PrototypeMutation, assets: M
                 padding: DEFAULT_MARGIN_FOR_NEW_FRAMES,
               })
             : { x: input.x, y: ensure(input.y, "y missing") };
+        const matchedSource =
+          isPageComponent(component)
+            ? findMatchingPageArenaFrame(studio.site, component, size.width)
+            : undefined;
         const frame = studio
           .tplMgr()
           .addNewMixedArenaFrame(arena, component.name, component, {
             width: size.width,
             height: size.height,
+            sourceFrame:
+              matchedSource &&
+              matchedSource.width === size.width &&
+              matchedSource.height === size.height
+                ? matchedSource
+                : null,
             insertPt: new Pt(
               position.x + size.width / 2,
               position.y + size.height / 2,
@@ -1234,8 +1266,8 @@ function planMutation(studio: StudioCtx, operation: PrototypeMutation, assets: M
           });
         frame.left = position.x;
         frame.top = position.y;
-        if (input.widthMode !== undefined) { frame.widthMode = input.widthMode; }
-        if (input.heightMode !== undefined) { frame.heightMode = input.heightMode; }
+        if (input.widthMode !== undefined) { setFrameWidthMode(frame, input.widthMode); }
+        if (input.heightMode !== undefined) { setFrameHeightMode(frame, input.heightMode); }
       },
 
     };
@@ -1303,8 +1335,8 @@ function planMutation(studio: StudioCtx, operation: PrototypeMutation, assets: M
           for (const row of arena.matrix.rows) {
             row.cols.splice(1);
             for (const { frame } of row.cols) {
-              frame.width = size.width;
-              frame.height = size.height;
+              setFrameAuthoredWidth(frame, size.width);
+              setFrameAuthoredHeight(frame, size.height);
               ensureActivatedScreenVariantsForFrameByWidth(studio.site, frame);
             }
           }
@@ -1313,7 +1345,10 @@ function planMutation(studio: StudioCtx, operation: PrototypeMutation, assets: M
           const arena = studio.getDedicatedArena(created);
           const frame = ensure(getArenaFrames(arena)[0], "Dedicated artboard missing");
           studio.tplMgr().addNewMixedArenaFrame(findCanvas(studio, input.canvasName), created.name, created, {
-            width: frame.width, height: frame.height, insertPt: Pt.zero(),
+            width: getFrameWidth(frame),
+            height: getFrameHeight(frame),
+            sourceFrame: isPageComponent(created) ? frame : null,
+            insertPt: Pt.zero(),
           });
         }
       },
@@ -2911,7 +2946,9 @@ export const COPILOT_TOOLS: Record<string, CopilotTool<any>> = {
       },
       saveStatus: studio.saveStatus,
       desktopDraftStatus: studio.desktopDraft?.store.getState().status ?? null,
-      pageOverview: studio.pageOverviewOpenStore.getState(),
+      pageOverview:
+        !!studio.currentArena &&
+        studio.currentArena === findPageOverviewArena(studio.site),
       canvasName: studio.currentArena ? getArenaName(studio.currentArena) : null,
       projectId: studio.siteInfo.id,
       branchId: studio.dbCtx().branchInfo?.id ?? null,
@@ -3010,7 +3047,7 @@ export const COPILOT_TOOLS: Record<string, CopilotTool<any>> = {
       } else if (input.action === "forward") {
         await preview.goForward();
       } else {
-        flushSync(() => preview.refresh());
+        preview.refresh();
       }
     } else {
       if (!preview.isLive) {
@@ -3142,7 +3179,7 @@ export const COPILOT_TOOLS: Record<string, CopilotTool<any>> = {
     },
   ),
   openPageOverview: defineCopilotTool(meta.openPageOverview, async (studio) => {
-    studio.openPageOverview();
+    await studio.openPageOverview();
     return { view: "overview" as const };
   }),
   navigate: defineCopilotTool(meta.navigate, async (studio, input) => {

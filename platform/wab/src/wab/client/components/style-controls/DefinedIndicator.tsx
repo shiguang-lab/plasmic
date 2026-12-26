@@ -1,6 +1,3 @@
-import { useFocusedViewVariants } from "@/wab/client/studio-ctx/variant-state";
-import { useStudioSelection } from "@/wab/client/studio-ctx/selection-state";
-import { MenuBuilder } from "@/wab/client/components/menu-builder";
 import { resolvedBackgroundImageCss } from "@/wab/client/components/sidebar-tabs/background-utils";
 import {
   TplNodeIconWrapper,
@@ -8,55 +5,40 @@ import {
 } from "@/wab/client/components/sidebar-tabs/tpl-tree";
 import { EditMixinButton } from "@/wab/client/components/sidebar/MixinControls";
 import { ColorSwatch } from "@/wab/client/components/style-controls/ColorSwatch";
-import styles from "@/wab/client/components/style-controls/DefinedIndicator.module.sass";
 import { ImagePreview } from "@/wab/client/components/style-controls/ImageSelector";
-import { getLabelForStyleName } from "@/wab/client/components/style-controls/StyleComponent";
-import { IFrameAwareDropdownMenu } from "@/wab/client/components/widgets";
 import { useClientTokenResolver } from "@/wab/client/components/widgets/ColorPicker/client-token-resolver";
 import { Icon } from "@/wab/client/components/widgets/Icon";
 import IconButton from "@/wab/client/components/widgets/IconButton";
-import MenuButton from "@/wab/client/components/widgets/MenuButton";
 import { getUiLocale, useI18n } from "@/wab/client/i18n";
 import { translateUiLabel } from "@/wab/client/i18n/locales";
 
 import { TriggerTarget } from "@/wab/client/components/widgets/TriggerAnchor";
 import { useStudioCtx } from "@/wab/client/contexts/StudioContexts";
-import { UiLabel, UiText } from "@/wab/client/i18n/UiText";
+import { UiText } from "@/wab/client/i18n/UiText";
 import { getVisibilityIcon } from "@/wab/client/icons";
 import CloseIcon from "@/wab/client/plasmic/plasmic_kit/PlasmicIcon__Close";
 import ComponentBaseIcon from "@/wab/client/plasmic/plasmic_kit/PlasmicIcon__ComponentBase";
-import DotsVerticalIcon from "@/wab/client/plasmic/plasmic_kit/PlasmicIcon__DotsVertical";
 import GlobeIcon from "@/wab/client/plasmic/plasmic_kit/PlasmicIcon__Globe";
 import MixinIcon from "@/wab/client/plasmic/plasmic_kit/PlasmicIcon__Mixin";
 import ThemeIcon from "@/wab/client/plasmic/plasmic_kit/PlasmicIcon__Theme";
 import TokenIcon from "@/wab/client/plasmic/plasmic_kit/PlasmicIcon__Token";
 import VariantGroupIcon from "@/wab/client/plasmic/plasmic_kit/PlasmicIcon__VariantGroup";
-import { ViewCtx } from "@/wab/client/studio-ctx/view-ctx";
 import { derefTokenRefs, tryParseTokenRef } from "@/wab/commons/StyleToken";
 import { joinReactNodes } from "@/wab/commons/components/ReactUtil";
 import {
-  ANIMATIONS_CAP,
-  MIXINS_CAP,
   MIXIN_LOWER,
   SLOT_CAP,
-  VARIANTS_LOWER,
-  VARIANT_LOWER,
 } from "@/wab/shared/Labels";
-import { RSH } from "@/wab/shared/RuleSetHelpers";
 import { VariantedStylesHelper } from "@/wab/shared/VariantedStylesHelper";
 import {
   VariantCombo,
-  clearVariantSetting,
   isBaseVariant,
   isCodeComponentVariant,
-  isDefaultIgnorableStyleValue,
   isGlobalVariant,
   isPrivateStyleVariant,
   isStyleVariant,
-  unclearableBaseStyleProps,
 } from "@/wab/shared/Variants";
 import { computedProjectFlags } from "@/wab/shared/cached-selectors";
-import { arrayRemove } from "@/wab/shared/collections";
 import { cx, ensure, ensureArray, spawn, swallow } from "@/wab/shared/common";
 import { BackgroundLayer, NoneBackground } from "@/wab/shared/core/bg-styles";
 import {
@@ -75,9 +57,7 @@ import {
   sourceMatchThemeStyle,
 } from "@/wab/shared/core/styles";
 import {
-  isTplComponent,
   isTplNamable,
-  isTplTag,
   summarizeTplNamable,
   tryGetTplOwnerComponent,
 } from "@/wab/shared/core/tpls";
@@ -89,36 +69,23 @@ import {
   SlotSource,
   VariantSettingSource,
   VariantSettingSourceStack,
-  isTargetOverwritten,
 } from "@/wab/shared/defined-indicator";
 import { allMixins } from "@/wab/shared/core/sites";
 import { getEffectiveVariantSetting } from "@/wab/shared/effective-variant-setting";
 import { BASE_THEMABLE_TAG } from "@/wab/shared/html";
 import {
   Expr,
-  RawText,
   Site,
-  TplNode,
   Variant,
-  VariantSetting,
-  isKnownCustomCode,
-  isKnownExprText,
   isKnownImageAssetRef,
-  isKnownRawText,
 } from "@/wab/shared/model/classes";
 import { Chroma } from "@/wab/shared/utils/color-utils";
 import {
-  clearTplVisibility,
-  getVariantSettingVisibility,
   getVisibilityLabel,
 } from "@/wab/shared/visibility-utils";
-import { Scrollbar } from "@shiguang2/components/esm/scrollbar";
-import { Alert, Menu, Popover, Tooltip } from "antd";
-import classNames from "classnames";
-import L from "lodash";
+import { Tooltip } from "antd";
 import { useVariantModelWorld } from "@/wab/client/components/variants/variant-model-world";
-import { indicatorFields, useIndicatorInputs } from "@/wab/client/components/style-controls/defined-indicator-inputs";
-import { useCanvasComponentValue } from "@/wab/client/components/canvas/canvas-view-inputs";
+import { useIndicatorInputs } from "@/wab/client/components/style-controls/defined-indicator-inputs";
 import * as React from "react";
 
 export const variantComboName = (combo: VariantCombo) => {
@@ -709,479 +676,13 @@ export function mergedIndicatorSource(
   }
 }
 
-const PopoverContent = React.memo(function PopoverContent(props: {
-  alwaysShowPropLabel?: React.ReactNode;
-  types: DefinedIndicatorType[];
-  onShowPopup: (showing: boolean) => void;
-}) {
-  const { t: studioUiT } = useI18n();
-
-  const types = props.types.filter((type) => type.source !== "none");
-  const studioCtx = useStudioCtx();
-  const clientTokenResolver = useClientTokenResolver();
-  const sources = React.useMemo<VariantSettingSource[]>(() => props.types.flatMap((type) => "stack" in type ? type.stack : type.source === "setNonVariable" ? [{ type: "style" as const, combo: [], prop: type.prop, value: type.value }] : []), [props.types]);
-  const alive = useIndicatorInputs(studioCtx, studioCtx.site, sources);
-  if (!alive) { return null; }
-
-  const renderIndicator = (type: DefinedIndicatorType) => {
-    if (type.source === "none" || type.source === "invariantable") {
-      return null;
-    } else if (type.source === "setNonVariable") {
-      return (
-        <div className="defined-indicator__source defined-indicator__source--target">
-          <div className="defined-indicator__source-name">
-            {types.length === 1
-              ? studioUiT("Value is set")
-              : getLabelForStyleName(type.prop)}
-          </div>
-          <div className="defined-indicator__source-value">
-            {getStylePropValue(
-              clientTokenResolver,
-              studioCtx.site,
-              type.prop,
-              type.value,
-            )}
-          </div>
-        </div>
-      );
-    } else {
-      return (
-        <VariantSourceStack
-          stack={type.stack}
-          targetSource={
-            type.source !== "theme" && type.source !== "parentTplStyle"
-              ? type.targetSource
-              : undefined
-          }
-          onShowPopup={props.onShowPopup}
-        />
-      );
-    }
-  };
-
-  const prefix = isTargetOverwritten(types) && (
-    <Alert
-      className="mb-sm"
-      type="info"
-      message={
-        <>
-          <UiText
-            message={
-              "Your settings in target {part1} are overwritten by other visible {part2}."
-            }
-            values={{
-              part1: <UiLabel text={VARIANT_LOWER} />,
-              part2: <UiLabel text={VARIANTS_LOWER} />,
-            }}
-          />
-        </>
-      }
-    />
-  );
-
-  if (types.length === 0) {
-    return null;
-  } else if (types.length === 1 && !props.alwaysShowPropLabel) {
-    // If there's only one type, then just use the popover's title
-    // as the prop title, unless overridden by props.alwaysShowPropLabel
-    return (
-      <>
-        {prefix}
-        {renderIndicator(types[0])}
-      </>
-    );
-  } else {
-    return (
-      <>
-        {prefix}
-        {types.map((type, i) => {
-          if (type.source === "invariantable") {
-            return null;
-          }
-
-          if (type.source === "setNonVariable") {
-            return (
-              <div className="defined-indicator__prop" key={i}>
-                {renderIndicator(type)}
-              </div>
-            );
-          }
-          const lastSource = L.last(type.stack);
-          const sourceLabel = lastSource
-            ? ((source: VariantSettingSource) => {
-                if (source.type === "arg") {
-                  return source.value.param.variable.name;
-                } else if (source.type === "attr") {
-                  return source.attr;
-                } else if (source.type === "visibility") {
-                  return "Visibility";
-                } else if (source.type === "text") {
-                  return "Text";
-                } else if (source.type === "columnsConfig") {
-                  return "Responsive Section";
-                } else {
-                  return getLabelForStyleName(source.prop);
-                }
-              })(lastSource)
-            : undefined;
-
-          return (
-            <div className="defined-indicator__prop" key={i}>
-              {sourceLabel && (
-                <div className="defined-indicator__prop__label">
-                  {sourceLabel}
-                </div>
-              )}
-              {renderIndicator(type)}
-            </div>
-          );
-        })}
-      </>
-    );
-  }
-});
-
 export const DefinedIndicator = React.memo(DefinedIndicator_);
-function DefinedIndicator_(props: {
+function DefinedIndicator_(_props: {
   type: DefinedIndicatorType | DefinedIndicatorType[];
   label?: React.ReactNode;
   menu?: React.ReactNode | (() => React.ReactNode);
   alwaysShowPropLabel?: boolean;
   className?: string;
 }) {
-  const studioCtx = useStudioCtx();
-  useStudioSelection(studioCtx, (state) => state.view);
-
-  const isEditingNonBaseVariant = useFocusedViewVariants(studioCtx, (variantState) => variantState.isEditingNonBaseVariant);
-
-  const { type, label, menu, alwaysShowPropLabel } = props;
-  const [visible, setVisible] = React.useState(false);
-  const types = ensureArray(type);
-  if (types.every((_t) => _t.source === "none")) {
-    return null;
-  }
-  const indicatorType = types.some(
-    (_t) => _t.source === "set" || _t.source === "setNonVariable",
-  )
-    ? "set"
-    : types.some((_t) => _t.source === "derived")
-      ? "derived"
-      : types.some((_t) => _t.source === "mixin")
-        ? "mixin"
-        : types.some(
-              (_t) =>
-                _t.source === "otherVariants" && !_t.targetHasHighestPriority,
-            )
-          ? "overwritten"
-          : types.some((_t) => _t.source === "otherVariants")
-            ? "otherVariants"
-            : types.some((_t) => _t.source === "theme")
-              ? "theme"
-              : types.some((_t) => _t.source === "parentTplStyle")
-                ? "parentTplStyle"
-                : undefined;
-  return (
-    <Popover
-      overlayClassName="defined-indicator__popover group"
-      trigger="hover"
-      destroyOnHidden={false}
-      title={
-        label && (
-          <div className="flex flex-vcenter">
-            {label}
-            <div className="flex flex-vcenter flex-push-right">
-              {menu && (
-                <IFrameAwareDropdownMenu menu={menu}>
-                  <Icon
-                    icon={DotsVerticalIcon}
-                    className={`dimfg visible-on-group-hover`}
-                  />
-                </IFrameAwareDropdownMenu>
-              )}
-            </div>
-          </div>
-        )
-      }
-      content={() => (
-        <Scrollbar scrollX={false} style={{ maxHeight: 300 }}>
-          <PopoverContent
-            types={types}
-            onShowPopup={() => setVisible(false)}
-            alwaysShowPropLabel={alwaysShowPropLabel}
-          />
-        </Scrollbar>
-      )}
-      open={visible}
-      onOpenChange={(_v) => setVisible(_v)}
-    >
-      <div className={cx(styles.DefinedIndicatorContainer, props.className)}>
-        <div
-          className={classNames({
-            [styles.DefinedIndicator]: true,
-            [styles["DefinedIndicator--set"]]:
-              indicatorType === "set" && !isEditingNonBaseVariant,
-            [styles["DefinedIndicator--overriding"]]:
-              indicatorType === "set" && isEditingNonBaseVariant,
-            [styles["DefinedIndicator--derived"]]: indicatorType === "derived",
-            [styles["DefinedIndicator--inherited"]]:
-              indicatorType === "otherVariants",
-            [styles["DefinedIndicator--overwritten"]]:
-              indicatorType === "overwritten",
-            [styles["DefinedIndicator--mixin"]]: indicatorType === "mixin",
-            [styles["DefinedIndicator--theme"]]: indicatorType === "theme",
-            [styles["DefinedIndicator--parentTplStyle"]]:
-              indicatorType === "parentTplStyle",
-          })}
-        />
-      </div>
-    </Popover>
-  );
-}
-
-export const VariantSettingPopoverTitle = React.memo(
-  function VariantSettingPopoverTitle(props: {
-    vs: VariantSetting;
-    children: React.ReactNode | (() => React.ReactNode);
-    viewCtx: ViewCtx;
-  }) {
-    const { children, viewCtx, vs } = props;
-    const world = useVariantModelWorld(viewCtx.studioCtx, vs, viewCtx);
-    const sources = React.useMemo(() => [], []);
-    const alive = useIndicatorInputs(viewCtx.studioCtx, vs, sources, vs);
-    if (!alive || !world.alive) { return null; }
-    const menu = () => {
-      const builder = new MenuBuilder();
-      builder.genSection(undefined, (push) => {
-        push(
-          <Menu.Item
-            key="reset-all"
-            onClick={() =>
-              world.isCurrent() && viewCtx.change(() => {
-                clearVariantSetting(vs);
-              })
-            }
-          >
-            <UiText message={"Reset all settings"} />
-          </Menu.Item>,
-        );
-      });
-      return builder.build({
-        menuName: "defined-indicator-popover-menu",
-      });
-    };
-    return (
-      <div className="flex flex-vcenter">
-        {typeof children === "function" ? children() : children}
-        <div className="flex flex-vcenter flex-push-right">
-          <MenuButton menu={isBaseVariant(vs.variants) ? undefined : menu} />
-        </div>
-      </div>
-    );
-  },
-);
-
-export const VariantSettingPopoverContent = React.memo(
-  function VariantSettingPopoverContent(props: {
-    site: Site;
-    tpl: TplNode;
-    vs: VariantSetting;
-    viewCtx: ViewCtx;
-  }) {
-    const { t: uiT } = useI18n();
-    const { site, tpl, vs, viewCtx } = props;
-    const world = useVariantModelWorld(viewCtx.studioCtx, vs, viewCtx);
-    const sources = React.useMemo(() => [], []);
-    const alive = useIndicatorInputs(viewCtx.studioCtx, vs, sources, vs, tpl);
-    const styleFields = React.useCallback((field: Parameters<typeof indicatorFields>[0]) => indicatorFields(field, [], vs, tpl), [vs, tpl]);
-    const styleRows = useCanvasComponentValue(viewCtx.studioCtx, vs, styleFields, () => {
-      const rules = RSH(vs.rs, tpl);
-      return rules.props().filter(prop => !isBaseVariant(vs.variants) || !isDefaultIgnorableStyleValue(prop, rules.get(prop)))
-        .map(prop => ({ prop, value: rules.get(prop) }));
-    });
-    if (!alive || !world.alive) { return null; }
-    const exp = RSH(vs.rs, tpl);
-
-    return (
-      <>
-        {vs.dataCond && (
-          <SourceRow
-            key="dataCond"
-            title={uiT("Visibility")}
-            type="target"
-            onClear={() =>
-              world.isCurrent() && viewCtx.change(() => clearTplVisibility(tpl, vs.variants))
-            }
-          >
-            <SourceValue
-              site={site}
-              source={{
-                type: "visibility",
-                value: getVariantSettingVisibility(vs),
-                combo: vs.variants,
-              }}
-              editable={false}
-            />
-          </SourceRow>
-        )}
-        {vs.text && (
-          <SourceRow
-            key="text"
-            title={uiT("Text")}
-            type="target"
-            onClear={() =>
-              world.isCurrent() && viewCtx.change(
-                () =>
-                  (vs.text = new RawText({
-                    text: "",
-                    markers: [],
-                  })),
-              )
-            }
-          >
-            <SourceValue
-              site={site}
-              source={{
-                type: "text",
-                value: isKnownRawText(vs.text)
-                  ? vs.text.text
-                  : isKnownExprText(vs.text) && isKnownCustomCode(vs.text.expr)
-                    ? vs.text.expr.code
-                    : "(unknown)",
-                combo: vs.variants,
-              }}
-              editable={false}
-            />
-          </SourceRow>
-        )}
-        {isTplTag(tpl) &&
-          Object.entries(vs.attrs).map(
-            ([attr, expr]) =>
-              attr !== "type" &&
-              attr !== "size" && (
-                <SourceRow
-                  key={attr}
-                  title={getLabelForAttr(attr)}
-                  type="target"
-                  onClear={() => world.isCurrent() && viewCtx.change(() => delete vs.attrs[attr])}
-                >
-                  <SourceValue
-                    site={site}
-                    source={{
-                      type: "attr",
-                      attr,
-                      value: expr,
-                      combo: vs.variants,
-                    }}
-                    editable={false}
-                  />
-                </SourceRow>
-              ),
-          )}
-        {isTplComponent(tpl) &&
-          vs.args.map((arg) => (
-            <SourceRow
-              key={arg.uid}
-              title={arg.param.variable.name}
-              type="target"
-              onClear={() => world.isCurrent() && viewCtx.change(() => arrayRemove(vs.args, arg))}
-            >
-              <SourceValue
-                site={site}
-                source={{
-                  type: "arg",
-                  value: arg,
-                  component: tpl.component,
-                  combo: vs.variants,
-                }}
-                editable={false}
-              />
-            </SourceRow>
-          ))}
-        {vs.rs.mixins.length > 0 && (
-          <SourceRow
-            key={"mixins"}
-            title={<UiText message={MIXINS_CAP} />}
-            type="target"
-            onClear={() => world.isCurrent() && viewCtx.change(() => (vs.rs.mixins = []))}
-          >
-            <Tooltip title={vs.rs.mixins.map((mixin) => mixin.name).join(", ")}>
-              <div>
-                {vs.rs.mixins.map((mixin) => (
-                  <div className="dropdown-pill code mixin-bg">
-                    <span className="dropdown-pill__contents">
-                      {mixin.name}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </Tooltip>
-          </SourceRow>
-        )}
-        {vs.rs.animations && (
-          <SourceRow
-            key={"animations"}
-            title={<UiText message={ANIMATIONS_CAP} />}
-            type="target"
-            onClear={() => world.isCurrent() && viewCtx.change(() => (vs.rs.animations = null))}
-          >
-            {vs.rs.animations.length > 0 ? (
-              <Tooltip
-                title={vs.rs.animations
-                  .map((animation) => animation.sequence.name)
-                  .join(", ")}
-              >
-                <div>
-                  {vs.rs.animations.map((animation) => (
-                    <div className="dropdown-pill code">
-                      <span className="dropdown-pill__contents">
-                        {animation.sequence.name}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </Tooltip>
-            ) : (
-              <span>
-                <UiText message={"None"} />
-              </span>
-            )}
-          </SourceRow>
-        )}
-        {styleRows?.map(({ prop, value }) => (
-            <SourceRow
-              key={prop}
-              title={getLabelForStyleName(prop)}
-              type="target"
-              onClear={
-                !isBaseVariant(vs.variants) ||
-                !unclearableBaseStyleProps.includes(prop)
-                  ? () => world.isCurrent() && viewCtx.change(() => exp.clear(prop))
-                  : undefined
-              }
-            >
-              <SourceValue
-                site={site}
-                source={{
-                  type: "style",
-                  prop,
-                  value,
-                  combo: vs.variants,
-                }}
-                editable={false}
-              />
-            </SourceRow>
-          ))}
-      </>
-    );
-  },
-);
-
-function getLabelForAttr(attr: string) {
-  if (attr === "outerHTML") {
-    return "icon";
-  } else if (attr === "src") {
-    return "image";
-  } else {
-    return attr;
-  }
+  return null;
 }

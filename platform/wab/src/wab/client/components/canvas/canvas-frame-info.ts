@@ -111,15 +111,26 @@ export class CanvasFrameInfoOwner {
     const frame = this.viewCtx.arenaFrame();
     const viewMode = read(frame, "viewMode");
     assert(viewMode === "centered" || viewMode === "stretch", "Invalid canvas frame view mode");
-    const height = read(frame, "height");
-    const widthMode = read(frame, "widthMode");
-    const heightMode = read(frame, "heightMode");
-    const isWidthHug = widthMode === "hug";
-    const isHeightHug = heightMode === "hug";
     const container = this.models.resolve(read(frame, "container"));
     const component = this.models.resolve(read(container, "component"));
     const componentType = read(component, "type");
-    const derived = isHeightHug || componentType === "page" || (componentType === "plain" && viewMode === "stretch");
+    let sizeOwner = frame;
+    let seen: Set<typeof frame> | undefined;
+    while (true) {
+      const sourceRef = read(sizeOwner, "sourceFrame");
+      if (!sourceRef) { break; }
+      const next = this.models.resolve(sourceRef);
+      if (!seen) { seen = new Set([sizeOwner]); }
+      if (seen.has(next)) { break; }
+      seen.add(next);
+      sizeOwner = next;
+    }
+    const height = read(sizeOwner, "height");
+    const widthMode = read(sizeOwner, "widthMode");
+    const heightMode = read(sizeOwner, "heightMode");
+    const isWidthHug = widthMode === "hug";
+    const isHeightHug = heightMode === "hug";
+    const derived = isHeightHug || (componentType === "plain" && viewMode === "stretch");
     const background = read(frame, "bgColor");
     let bgColor: string | undefined = background || undefined;
     if (background && hasTokenRefs(background)) {

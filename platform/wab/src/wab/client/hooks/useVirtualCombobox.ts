@@ -50,6 +50,7 @@ export function useVirtualCombobox<I, V extends VirtualItem<I>>(opts: {
   } = opts;
 
   const [query, setQuery_] = React.useState("");
+  const deferredQuery = React.useDeferredValue(query);
   const [outsideQuery, setOutsideQuery] = React.useState("");
 
   const debouncedSetOutsideQuery = React.useMemo(() => debounce((val: string) => {
@@ -63,8 +64,8 @@ export function useVirtualCombobox<I, V extends VirtualItem<I>>(opts: {
   };
 
   const { virtualItems, virtualRows, items } = React.useMemo(
-    () => buildItems(query),
-    [buildItems, query],
+    () => buildItems(deferredQuery),
+    [buildItems, deferredQuery],
   );
 
   const itemToVirtualIndex = React.useMemo(
@@ -91,7 +92,7 @@ export function useVirtualCombobox<I, V extends VirtualItem<I>>(opts: {
         ? 0
         : undefined,
     onSelectedItemChange: ({ selectedItem: item }) => {
-      if (item) {
+      if (item && deferredQuery === query) {
         setQuery("");
         onSelect(item);
       }
@@ -106,12 +107,15 @@ export function useVirtualCombobox<I, V extends VirtualItem<I>>(opts: {
         // reset highlightedIndex to -1. We keep it at the same place.
         return {
           ...changes,
-          highlightedIndex,
+          highlightedIndex: state.highlightedIndex,
         };
       } else if (
         type === useCombobox.stateChangeTypes.InputKeyDownEnter ||
         type === useCombobox.stateChangeTypes.ItemClick
       ) {
+        if (deferredQuery !== query) {
+          return state;
+        }
         // If we just made a selection, by default, downshift will reset
         // highlightedIndex to 0. We switch it to -1, so we don't render
         // the 0th item briefly highlighted.
@@ -121,10 +125,11 @@ export function useVirtualCombobox<I, V extends VirtualItem<I>>(opts: {
         };
       }
       if (alwaysHighlight) {
-        const willHaveNoHighlight =
-          (!changes.highlightedIndex && highlightedIndex >= 0) ||
-          (changes.highlightedIndex && changes.highlightedIndex < 0);
-        if (willHaveNoHighlight && items.length > 0) {
+        const nextHighlightedIndex =
+          changes.highlightedIndex !== undefined
+            ? changes.highlightedIndex
+            : state.highlightedIndex;
+        if (nextHighlightedIndex < 0 && items.length > 0) {
           // We always want to make sure one item is highlighted.  If there will be
           // no highlight, then forcibly set the highlight to 0.  The only exception
           // is when the user presses Enter; in that case, we want to just have
@@ -161,6 +166,14 @@ export function useVirtualCombobox<I, V extends VirtualItem<I>>(opts: {
     }
   }, [highlightedIndex, virtualItems, listRef, items, virtualRows]);
 
+  React.useLayoutEffect(() => {
+    if (listRef.current && listRef.current instanceof VariableSizeList) {
+      // Item sizes are cached on the virtual list; invalidate once the
+      // deferred filtered rows actually update.
+      listRef.current.resetAfterIndex(0, true);
+    }
+  }, [deferredQuery, virtualItems, listRef]);
+
   return {
     getInputProps: (options: UseComboboxGetInputPropsOptions) => {
       return getInputProps(
@@ -173,14 +186,6 @@ export function useVirtualCombobox<I, V extends VirtualItem<I>>(opts: {
           onChange: (e: React.FormEvent<HTMLInputElement>) => {
             e.stopPropagation();
             setQuery(e.currentTarget.value);
-            if (
-              listRef.current &&
-              listRef.current instanceof VariableSizeList
-            ) {
-              // Item sizes are cached on the virtual list, but if the list changes -- by
-              // filtering -- we need to invalidate the cache.
-              listRef.current.resetAfterIndex(0, true);
-            }
           },
           onBlur: (e: React.FocusEvent<HTMLInputElement>) => {
             (e.nativeEvent as any).preventDownshiftDefault = true;

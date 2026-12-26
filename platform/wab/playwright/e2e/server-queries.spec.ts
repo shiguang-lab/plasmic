@@ -665,19 +665,15 @@ test.describe("server queries", () => {
     );
     const urlInput = urlRow.locator('[data-plasmic-prop="url"]');
     const invalidArgIcons = serverQueryModal.locator(".invalid-arg-icon");
-    const setIndicator = (row: typeof urlRow) =>
-      row.locator('[class*="DefinedIndicator--set"]');
-
     await test.step("required params are labeled; method seeded with its default", async () => {
       await expect(urlRow.locator(".required-prop")).toBeVisible();
       await expect(requestRow.locator(".required-prop")).toBeVisible();
       await expect(methodRow.locator(".required-prop")).toHaveCount(0);
 
-      // method has a registered defaultValue ("POST"), so it starts set
-      // (with a defined indicator), while url starts unset.
+      // method has a registered defaultValue ("POST"), so it starts set,
+      // while url starts unset.
       await expect(methodRow).toContainText("POST");
-      await expect(setIndicator(methodRow)).toBeVisible();
-      await expect(setIndicator(urlRow)).toHaveCount(0);
+      await expect(urlInput).toContainText("unset");
     });
 
     await test.step("executing with missing required params is blocked with validation errors", async () => {
@@ -700,7 +696,7 @@ test.describe("server queries", () => {
       await urlInput.click();
       await models.studio.page.keyboard.type(GRAPHQL_MOCK_URL);
       await models.studio.page.keyboard.press("Enter");
-      await expect(setIndicator(urlRow)).toBeVisible();
+      await expect(urlInput).toContainText(GRAPHQL_MOCK_URL);
 
       await executeButton.click();
       await expect(
@@ -722,13 +718,12 @@ test.describe("server queries", () => {
         .filter({ hasText: "Remove URL param" })
         .click();
       await expect(urlInput).toContainText("unset");
-      await expect(setIndicator(urlRow)).toHaveCount(0);
 
       // Restore it for the final execute.
       await urlInput.click();
       await models.studio.page.keyboard.type(GRAPHQL_MOCK_URL);
       await models.studio.page.keyboard.press("Enter");
-      await expect(setIndicator(urlRow)).toBeVisible();
+      await expect(urlInput).toContainText(GRAPHQL_MOCK_URL);
     });
 
     await test.step("removing a param with defaultValue resets it to the default", async () => {
@@ -744,7 +739,6 @@ test.describe("server queries", () => {
         .filter({ hasText: "Remove Method param" })
         .click();
       await expect(methodRow).toContainText("POST");
-      await expect(setIndicator(methodRow)).toBeVisible();
     });
 
     await test.step("query executes once all required params are set", async () => {
@@ -756,7 +750,7 @@ test.describe("server queries", () => {
       await models.studio.rightPanel.insertMonacoCode(
         '({ query: "query { hello }" })',
       );
-      await expect(setIndicator(requestRow)).toBeVisible();
+      await expect(requestRow).toContainText("query { hello }");
 
       await executeButton.click();
       await expect(previewResult).toContainText("statusCode: 200");

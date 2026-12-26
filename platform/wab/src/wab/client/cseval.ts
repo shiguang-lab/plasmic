@@ -124,18 +124,67 @@ export abstract class BaseCliSvrEvaluator {
   }
 
   rootNode: React.ReactNode | undefined = undefined;
+  private initialCommitPromise: Promise<void> | undefined = undefined;
 
-  private cliEval() {
+  private async cliEval() {
     const viewCtx = this.viewCtx();
+    if (!viewCtx || viewCtx.isDisposed) {
+      return;
+    }
     if (this.rootNode == null) {
       this.rootNode = this.renderRoot();
-      viewCtx.canvasCtx.Sub.ReactDOM.flushSync(() =>
-        viewCtx.canvasCtx.rerender(this.rootNode, viewCtx),
+      this.initialCommitPromise = this.commitInitialCanvas(viewCtx).catch(
+        (error) => {
+          this.rootNode = undefined;
+          this.initialCommitPromise = undefined;
+          throw error;
+        },
       );
+    }
+    if (this.initialCommitPromise) {
+      await this.initialCommitPromise;
+    }
+    if (!this._viewCtx || this._viewCtx.isDisposed) {
+      return;
     }
     this.addPostEval(() => {
       this.incrementRenderCount();
     });
+  }
+
+  private async commitInitialCanvas(viewCtx: ViewCtx) {
+    const sub = viewCtx.canvasCtx.Sub;
+    const render = () => viewCtx.canvasCtx.rerender(this.rootNode, viewCtx);
+    const waitForCommit = sub.hostUtils.waitForPlasmicRootCommit;
+    if (waitForCommit) {
+      const localAbort = new AbortController();
+      const onDispose = () => localAbort.abort();
+      if (viewCtx.disposeSignal.aborted) {
+        localAbort.abort();
+      } else {
+        viewCtx.disposeSignal.addEventListener("abort", onDispose, {
+          once: true,
+        });
+      }
+      const timeoutId = setTimeout(() => localAbort.abort(), 5000);
+      const committed = waitForCommit(localAbort.signal);
+      try {
+        if (sub.React.startTransition) {
+          sub.React.startTransition(render);
+        } else {
+          render();
+        }
+        await committed;
+      } catch (error) {
+        localAbort.abort();
+        throw error;
+      } finally {
+        clearTimeout(timeoutId);
+        viewCtx.disposeSignal.removeEventListener("abort", onDispose);
+      }
+      return;
+    }
+    sub.ReactDOM.flushSync(render);
   }
 
   getGlobalContextTpl(contextName: string) {
@@ -205,7 +254,7 @@ export abstract class BaseCliSvrEvaluator {
   }
 
   async evalAsync() {
-    return this.cliEval();
+    await this.cliEval();
   }
 
   protected abstract serverEval();

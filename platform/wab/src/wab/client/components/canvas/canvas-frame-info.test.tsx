@@ -23,8 +23,9 @@ import { createStore } from "zustand/vanilla";
 
 function fixture(configure?: (site: ReturnType<typeof createSite>, frame: ReturnType<typeof mkArenaFrame>) => void) {
   const site = createSite();
-  const component = mkComponent({ name: "Page", type: ComponentType.Page, tplTree: mkTplTagX("div") });
+  const component = mkComponent({ name: "Page", type: ComponentType.Plain, tplTree: mkTplTagX("div") });
   const frame = mkArenaFrame({ site, component, width: 800, height: 600, name: "Page" });
+  frame.viewMode = "stretch";
   configure?.(site, frame);
   const snapshots = new ModelSnapshots();
   const listeners = new Set<(event: ModelCommit) => void>();

@@ -3798,16 +3798,6 @@
           "checksum": "700cefc0332b03d2f7aa36a440bd530b"
         },
         {
-          "type": "renderModule",
-          "assetId": "JhFt3V1Imn",
-          "checksum": "ddb4a9e14ddd192a042c1dfd17e219aa"
-        },
-        {
-          "type": "cssRules",
-          "assetId": "JhFt3V1Imn",
-          "checksum": "ddb4a9e14ddd192a042c1dfd17e219aa"
-        },
-        {
           "type": "image",
           "assetId": "sq-oDPlYUT",
           "checksum": "fb63bc147667fc1f8eac910251f9d782"

@@ -34,7 +34,7 @@ it("uses native checkbox, switch and toggle indicators and retains all original 
     expect(switchIndicator()).toBeUndefined();
     expect(buttons).toHaveLength(2); expect(buttons[0]?.classList.contains(toggleStyles.rootvalueSetState_isSet)).toBe(true);
     await act(async () => { await studio.changeUnsafe(() => { exp.set("flex-direction", "column"); exp.set("opacity", "0.5"); exp.set("overflow", "hidden"); }); });
-    expect(ensure(switchIndicator(), "Native switch indicator").classList.contains(indicatorStyles["DefinedIndicator--set"])).toBe(true);
+    expect(switchIndicator()).toBeUndefined();
     expect(indicators).not.toHaveBeenCalled();
     expect(buttons[1]?.classList.contains(toggleStyles.rootvalueSetState_isSet)).toBe(true); expect(buttons[0]?.classList.contains(toggleStyles.rootvalueSetState_isSet)).toBe(false);
     await act(async () => { fireEvent.click(ensure(buttons[0], "Original row command")); }); await waitFor(() => expect(exp.get("flex-direction")).toBe("row"));

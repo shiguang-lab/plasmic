@@ -14,17 +14,24 @@ export interface CanvasObserverInput {
 export class CanvasObservedRenderSource {
   private current?: { node: React.ReactNode; pass: ReturnType<ViewCtx["canvasRenderOwner"]["beginRender"]>; input: unknown };
   private dirty = true;
-  private disposed = true;
+  private state: "pending" | "active" | "disposed";
   private stopInput?: () => void;
   private readonly listeners = new Set<() => void>();
 
-  constructor(private readonly view: ViewCtx, private readonly render: (onRenderInvalidated: () => void) => React.ReactNode, private readonly input?: CanvasObserverInput, private readonly onUpdate?: () => void) {
-    this.resume();
+  constructor(private readonly view: ViewCtx, private readonly render: (onRenderInvalidated: () => void) => React.ReactNode, private readonly input?: CanvasObserverInput, private readonly onUpdate?: () => void, lazy = false) {
+    this.state = lazy ? "pending" : "disposed";
+    if (!lazy) {
+      this.resume();
+    }
   }
-  get isDisposed() { return this.disposed; }
+  get isDisposed() { return this.state === "disposed"; }
+  private viewClosed() {
+    return this.view.isDisposed || this.view.disposeSignal.aborted || this.view.canvasRenderOwner.isDisposed;
+  }
   private resume() {
-    if (!this.disposed || this.view.isDisposed || this.view.disposeSignal.aborted || this.view.canvasRenderOwner.isDisposed) { return; }
-    this.disposed = false; this.dirty = true;
+    if (this.state === "active" || this.viewClosed()) { return; }
+    this.state = "active";
+    this.dirty = true;
     this.view.trackCanvasObserver(this);
     this.view.disposeSignal.addEventListener("abort", this.retire, { once: true });
     this.view.canvasRenderOwner.lifetime.addEventListener("abort", this.retire, { once: true });
@@ -34,16 +41,18 @@ export class CanvasObservedRenderSource {
     this.dispose();
     listeners.forEach((listener) => listener());
   };
-  private publish = () => { if (!this.disposed && this.dirty) { this.listeners.forEach((listener) => listener()); } };
+  private publish = () => { if (this.state === "active" && this.dirty) { this.listeners.forEach((listener) => listener()); } };
   private invalidate = () => {
-    if (this.disposed) { return; }
+    if (this.state !== "active") { return; }
     this.dirty = true;
     if (this.onUpdate) { this.onUpdate(); }
     else { this.view.addRerenderObserver(this.publish); }
   };
   getState = () => {
-    this.resume();
-    if (this.disposed) { return null; }
+    if (this.state === "pending") {
+      this.resume();
+    }
+    if (this.state !== "active" || this.viewClosed()) { return null; }
     const input = this.input?.getState();
     if (!this.current || this.dirty || this.current.input !== input) {
       const owner = this.view.canvasRenderOwner;
@@ -58,7 +67,7 @@ export class CanvasObservedRenderSource {
   getInitialState = this.getState;
   subscribe = (listener: () => void) => {
     this.resume();
-    if (this.disposed) { return () => undefined; }
+    if (this.state !== "active") { return () => undefined; }
     this.listeners.add(listener);
     this.stopInput ??= this.input?.subscribe(this.invalidate);
     return () => {
@@ -67,15 +76,19 @@ export class CanvasObservedRenderSource {
     };
   };
   commit() {
+    this.resume();
     void this.getState();
-    if (!this.disposed && this.current) {
+    if (this.state === "active" && this.current) {
       this.view.commitCanvasObserver(this);
       this.view.canvasRenderOwner.commitRender(this.current.pass);
     }
   }
   dispose() {
-    if (this.disposed) { return; }
-    this.disposed = true;
+    if (this.state !== "active") {
+      this.state = "disposed";
+      return;
+    }
+    this.state = "disposed";
     this.stopInput?.(); this.stopInput = undefined;
     this.listeners.clear();
     this.view.disposeSignal.removeEventListener("abort", this.retire);
@@ -86,7 +99,10 @@ export class CanvasObservedRenderSource {
 }
 
 export const mkUseCanvasObserver = canvasFactory((sub: SubDeps, view: ViewCtx, input?: CanvasObserverInput) =>
-  function renderWithCanvasInputs(render: (onRenderInvalidated: () => void) => React.ReactNode, _name = "canvas", onUpdate?: () => void) {
-    return sub.React.createElement(sub.CanvasObserver, { source: new CanvasObservedRenderSource(view, render, input, onUpdate) });
+  function renderWithCanvasInputs(render: (onRenderInvalidated: () => void) => React.ReactNode, _name = "canvas", onUpdate?: () => void, key?: React.Key) {
+    return sub.React.createElement(sub.CanvasObserver, {
+      ...(key !== undefined ? { key } : {}),
+      source: new CanvasObservedRenderSource(view, render, input, onUpdate),
+    });
   },
 );

@@ -3,7 +3,6 @@ import {
   FullRow,
   LabeledStyleItem,
 } from "@/wab/client/components/sidebar/sidebar-helpers";
-import { DefinedIndicator } from "@/wab/client/components/style-controls/DefinedIndicator";
 import {
   ExpsProvider,
   TplExpsProvider,
@@ -11,7 +10,7 @@ import {
 import DimTokenSpinner from "@/wab/client/components/widgets/DimTokenSelector";
 import { useI18n } from "@/wab/client/i18n";
 import { UiText } from "@/wab/client/i18n/UiText";
-import { useStyleCells, useStyleIndicators } from "@/wab/client/studio-ctx/style-inputs-react";
+import { useStyleCells } from "@/wab/client/studio-ctx/style-inputs-react";
 import { spawn } from "@/wab/shared/common";
 import { NUMBER_UNITS } from "@/wab/shared/css/types";
 import { parseGridChildCssProps } from "@/wab/shared/grid-utils";
@@ -30,7 +29,6 @@ export function GridChildSection(props: {
     expsProvider instanceof TplExpsProvider ? expsProvider.tpl : undefined;
   const keys = childTpl ? gridChildStyleProps : [];
   const [rowStart, rowEnd, columnStart, columnEnd] = useStyleCells(expsProvider, keys);
-  const definedIndicators = useStyleIndicators(expsProvider, keys);
 
   if (!childTpl) {
     return null;
@@ -70,9 +68,6 @@ export function GridChildSection(props: {
     <SidebarSection
       title={uiT("Grid Child")}
       isHeaderActive={true}
-      definedIndicator={
-        <DefinedIndicator label={uiT("GridChild")} type={[...definedIndicators]} />
-      }
     >
       <FullRow>
         <LabeledStyleItem

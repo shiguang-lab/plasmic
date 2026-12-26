@@ -1,5 +1,5 @@
 import { computedNodeNamer } from "@/wab/shared/cached-selectors";
-import { flattenTpls } from "@/wab/shared/core/tpls";
+import { tryGetBaseVariantSetting } from "@/wab/shared/Variants";
 import { isKnownTplTag, isKnownTplSlot, isKnownTplComponent } from "@/wab/shared/model/classes";
 import { ModelFieldStore, ModelSnapshots } from "@/wab/client/studio-ctx/model-snapshots";
 import { assert, switchType } from "@/wab/shared/common";
@@ -131,7 +131,9 @@ interface Projection {
 export class CanvasModelInputs {
   private readonly nodes = new WeakMap<TplNode, Projection>();
   private readonly components = new WeakMap<Component, Projection>();
+  private readonly namers = new WeakMap<Component, Projection>();
   private readonly resources = new Set<Projection>();
+  private readonly dirtyResources = new Set<Projection>();
   private readonly publications = new Set<Projection>();
   private disposed = false;
 
@@ -145,10 +147,18 @@ export class CanvasModelInputs {
     return this.resource(component, this.components).store;
   }
 
+  componentNamer(component: Component) {
+    return this.namerResource(component).store;
+  }
+
   /** Capture every dirty input before publishing any derived render source. */
   prepareCommit() {
-    if (!this.disposed) {
-      this.resources.forEach((resource) => resource.capture());
+    while (!this.disposed && this.dirtyResources.size > 0) {
+      const pending = [...this.dirtyResources];
+      this.dirtyResources.clear();
+      for (const resource of pending) {
+        resource.capture();
+      }
     }
   }
 
@@ -172,6 +182,7 @@ export class CanvasModelInputs {
       return;
     }
     resource.dirty = true;
+    this.dirtyResources.add(resource);
     resource.dependents.forEach((dependent) => this.markDirty(dependent));
   }
 
@@ -185,6 +196,9 @@ export class CanvasModelInputs {
     const state = createStore<InputSnapshot>(() => Object.freeze([]));
     const subscriptions = new Map<ModelFieldStore<unknown>, () => void>();
     let dependencies = new Set<Projection>();
+    let sources: (() => unknown)[] = [];
+    let dirtyTopology = true;
+    const topologyFields = new Set<ModelFieldStore<unknown>>();
     const projection: Projection = {
       current: state.getState(),
       dirty: true,
@@ -199,14 +213,21 @@ export class CanvasModelInputs {
           return;
         }
         projection.dirty = false;
+        this.dirtyResources.delete(projection);
+        if (dirtyTopology) {
+        dirtyTopology = false;
         const fields = new Set<ModelFieldStore<unknown>>();
+        topologyFields.clear();
         const nextDependencies = new Set<Projection>();
-        const sources: (() => unknown)[] = [];
+        const nextSources: (() => unknown)[] = [];
         const visited = new Set<ObjInst>();
-        const addField = (field: ModelFieldStore<unknown>) => {
+        const addField = (field: ModelFieldStore<unknown>, affectsTopology = true) => {
           if (!fields.has(field)) {
             fields.add(field);
-            sources.push(field.getState);
+            nextSources.push(field.getState);
+          }
+          if (affectsTopology) {
+            topologyFields.add(field);
           }
         };
         const followValue = (value: unknown) => {
@@ -219,7 +240,7 @@ export class CanvasModelInputs {
                 const dependency = this.resource(value, this.components);
                 if (!nextDependencies.has(dependency)) {
                   nextDependencies.add(dependency);
-                  sources.push(() => {
+                  nextSources.push(() => {
                     dependency.capture();
                     return dependency.current;
                   });
@@ -246,64 +267,30 @@ export class CanvasModelInputs {
           const type = instUtil.getInstClassName(current);
           const declaration = renderFields[type];
           assert(declaration, () => `Missing canvas input declaration for ${type}`);
+          const followKeys = declaration.follow;
           for (const key of declaration.fields) {
-            addField(this.models.declaredField(current, key));
+            addField(
+              this.models.declaredField(current, key),
+              followKeys.includes(key) ||
+                key === "children" ||
+                key === "defaultContents" ||
+                key === "parent" ||
+                key === "subComps",
+            );
           }
           if (isKnownComponent(current)) {
             // Plume wrappers choose their concrete child implementations by
             // subtype; the child's own mounted contract owns its other fields.
             current.subComps.forEach((child) => {
               addField(this.models.declaredField(child, "plumeInfo"));
-              if (child.plumeInfo) { addField(this.models.declaredField(child.plumeInfo, "type")); }
+              if (child.plumeInfo) { addField(this.models.declaredField(child.plumeInfo, "type"), false); }
             });
           }
-          for (const key of declaration.follow) {
+          for (const key of followKeys) {
             followValue(Reflect.get(current, key));
           }
         };
         visit(model);
-        const namingComponent: Component | TplNode = model;
-        if (isKnownComponent<Component | TplNode>(namingComponent)) {
-          // Contexts retain one namer for the owning component. Observe its
-          // explicit naming/topology inputs, but publish only the derived namer
-          // identity, so a CSS edit cannot invalidate every sibling contract.
-          const watched = new Set<ObjInst>();
-          const nameField = (value: ObjInst, ...keys: string[]) => keys.forEach((key) => fields.add(this.models.declaredField(value, key)));
-          const nameValue = (value: unknown) => {
-            if (Array.isArray(value)) { value.forEach(nameValue); }
-            else if (value && instUtil.isObjInst(value)) { nameModel(value); }
-            else if (value && typeof value === "object") { Object.values(value).forEach(nameValue); }
-          };
-          const nameModel = (value: ObjInst) => {
-            if (watched.has(value) || isKnownTplNode(value)) { return; } watched.add(value);
-            if (isKnownComponent(value)) {
-              nameField(value, "name", "type", "codeComponentMeta");
-              if (value.codeComponentMeta) { nameField(value.codeComponentMeta, "displayName"); }
-              return;
-            }
-            const declaration = renderFields[instUtil.getInstClassName(value)];
-            assert(declaration, () => `Missing canvas name declaration for ${instUtil.getInstClassName(value)}`);
-            declaration.fields.forEach((key) => nameField(value, key));
-            declaration.follow.forEach((key) => nameValue(Reflect.get(value, key)));
-          };
-          flattenTpls(namingComponent.tplTree).forEach((tpl) => {
-            nameField(tpl, "parent");
-            if (isKnownTplTag(tpl)) {
-              nameField(tpl, "name", "tag", "type", "children", "codeGenType");
-              if (tpl.tag === "input" || (tpl.type === "text" && isKnownTplComponent(tpl.parent))) {
-                nameField(tpl, "vsettings"); tpl.vsettings.forEach(nameModel);
-              }
-            } else if (isKnownTplComponent(tpl)) {
-              nameField(tpl, "name", "component", "vsettings"); nameModel(tpl.component);
-              tpl.vsettings.forEach((setting) => {
-                nameField(setting, "args"); setting.args.forEach((arg) => { nameField(arg, "expr"); nameValue(arg.expr); });
-              });
-            } else if (isKnownTplSlot(tpl)) {
-              nameField(tpl, "param", "defaultContents"); nameField(tpl.param, "variable"); nameField(tpl.param.variable, "name");
-            }
-          });
-          sources.push(() => computedNodeNamer(namingComponent));
-        }
         for (const [field, stop] of subscriptions) {
           if (!fields.has(field)) {
             stop();
@@ -312,7 +299,10 @@ export class CanvasModelInputs {
         }
         for (const field of fields) {
           if (!subscriptions.has(field)) {
-            subscriptions.set(field, this.models.subscribePreparedField(field, () => this.markDirty(projection)));
+            subscriptions.set(field, this.models.subscribePreparedField(field, () => {
+              if (topologyFields.has(field)) { dirtyTopology = true; }
+              this.markDirty(projection);
+            }));
           }
         }
         dependencies.forEach((dependency) => {
@@ -322,6 +312,8 @@ export class CanvasModelInputs {
         });
         nextDependencies.forEach((dependency) => dependency.dependents.add(projection));
         dependencies = nextDependencies;
+        sources = nextSources;
+        }
         const next = sources.map((read) => read());
         const before = projection.current;
         if (next.length !== before.length || next.some((value, index) => !Object.is(value, before[index]))) {
@@ -348,8 +340,169 @@ export class CanvasModelInputs {
     return projection;
   }
 
+  private namerResource(namingComponent: Component): Projection {
+    assert(!this.disposed, "Cannot read disposed canvas model inputs");
+    const retained = this.namers.get(namingComponent);
+    if (retained) {
+      return retained;
+    }
+    const state = createStore<InputSnapshot>(() => Object.freeze([]));
+    const subscriptions = new Map<ModelFieldStore<unknown>, () => void>();
+    let dirtyTopology = true;
+    const topologyFields = new Set<ModelFieldStore<unknown>>();
+    const projection: Projection = {
+      current: state.getState(),
+      dirty: true,
+      dependents: new Set(),
+      store: {
+        getState: () => projection.current,
+        getInitialState: () => initial,
+        subscribe: state.subscribe,
+      },
+      capture: () => {
+        if (!projection.dirty || this.disposed) {
+          return;
+        }
+        projection.dirty = false;
+        this.dirtyResources.delete(projection);
+        if (dirtyTopology) {
+          dirtyTopology = false;
+          const fields = new Set<ModelFieldStore<unknown>>();
+          topologyFields.clear();
+          const watched = new Set<ObjInst>();
+          const addTopology = (value: ObjInst, key: string) => {
+            const field = this.models.declaredField(value, key);
+            fields.add(field);
+            topologyFields.add(field);
+          };
+          const addLeaf = (value: ObjInst, key: string) => {
+            fields.add(this.models.declaredField(value, key));
+          };
+          const nameValue = (value: unknown) => {
+            if (Array.isArray(value)) { value.forEach(nameValue); }
+            else if (value && instUtil.isObjInst(value)) { nameModel(value); }
+            else if (value && typeof value === "object") { Object.values(value).forEach(nameValue); }
+          };
+          const nameModel = (value: ObjInst) => {
+            if (watched.has(value) || isKnownTplNode(value)) { return; }
+            watched.add(value);
+            if (isKnownComponent(value)) {
+              addLeaf(value, "name");
+              addLeaf(value, "type");
+              addTopology(value, "codeComponentMeta");
+              if (value.codeComponentMeta) { addLeaf(value.codeComponentMeta, "displayName"); }
+              return;
+            }
+            const declaration = renderFields[instUtil.getInstClassName(value)];
+            assert(declaration, () => `Missing canvas name declaration for ${instUtil.getInstClassName(value)}`);
+            for (const key of declaration.fields) {
+              if (declaration.follow.includes(key)) { addTopology(value, key); }
+              else { addLeaf(value, key); }
+            }
+            for (const key of declaration.follow) { nameValue(Reflect.get(value, key)); }
+          };
+          // Track component tree root changes as topology too.
+          addTopology(namingComponent, "tplTree");
+          const seenTpls = new Set<TplNode>();
+          const queue: TplNode[] = [namingComponent.tplTree];
+          for (let i = 0; i < queue.length; i++) {
+            const tpl = queue[i];
+            if (!tpl || seenTpls.has(tpl)) { continue; }
+            seenTpls.add(tpl);
+            addTopology(tpl, "parent");
+            if (isKnownTplTag(tpl)) {
+              addLeaf(tpl, "name");
+              addTopology(tpl, "tag");
+              addTopology(tpl, "type");
+              addLeaf(tpl, "codeGenType");
+              addTopology(tpl, "children");
+              for (let c = 0; c < tpl.children.length; c++) { queue.push(tpl.children[c]); }
+              if (tpl.tag === "input") {
+                addTopology(tpl, "vsettings");
+                for (const vs of tpl.vsettings) {
+                  addTopology(vs, "variants");
+                }
+                const baseVs = tryGetBaseVariantSetting(tpl);
+                if (baseVs) {
+                  addTopology(baseVs, "attrs");
+                  if (baseVs.attrs.type) {
+                    nameValue(baseVs.attrs.type);
+                  }
+                }
+              } else if (tpl.type === "text" && isKnownTplComponent(tpl.parent)) {
+                addTopology(tpl, "vsettings");
+                tpl.vsettings.forEach(nameModel);
+              }
+            } else if (isKnownTplComponent(tpl)) {
+              addLeaf(tpl, "name");
+              addTopology(tpl, "component");
+              addTopology(tpl, "vsettings");
+              addTopology(tpl.component, "params");
+              for (const param of tpl.component.params) {
+                addTopology(param, "type");
+              }
+              nameModel(tpl.component);
+              for (const setting of tpl.vsettings) {
+                addTopology(setting, "variants");
+                addTopology(setting, "args");
+                for (const arg of setting.args) {
+                  addTopology(arg, "param");
+                  addTopology(arg, "expr");
+                  if (arg.expr && "tpl" in arg.expr && Array.isArray((arg.expr as any).tpl)) {
+                    addTopology(arg.expr, "tpl");
+                    for (const child of (arg.expr as any).tpl) { queue.push(child); }
+                  }
+                }
+              }
+            } else if (isKnownTplSlot(tpl)) {
+              addTopology(tpl, "param");
+              addTopology(tpl, "defaultContents");
+              addTopology(tpl.param, "variable");
+              addLeaf(tpl.param.variable, "name");
+              for (let c = 0; c < tpl.defaultContents.length; c++) { queue.push(tpl.defaultContents[c]); }
+            }
+          }
+          for (const [field, stop] of subscriptions) {
+            if (!fields.has(field)) {
+              stop();
+              subscriptions.delete(field);
+            }
+          }
+          for (const field of fields) {
+            if (!subscriptions.has(field)) {
+              subscriptions.set(field, this.models.subscribePreparedField(field, () => {
+                if (topologyFields.has(field)) { dirtyTopology = true; }
+                this.markDirty(projection);
+              }));
+            }
+          }
+        }
+        const nextNamer = computedNodeNamer(namingComponent);
+        const before = projection.current;
+        if (before.length !== 1 || !Object.is(before[0], nextNamer)) {
+          projection.current = Object.freeze([nextNamer]);
+          this.publications.add(projection);
+        }
+      },
+      publish: () => state.setState(() => projection.current, true),
+      dispose: () => {
+        subscriptions.forEach((stop) => stop());
+        subscriptions.clear();
+        projection.dependents.clear();
+      },
+    };
+    this.namers.set(namingComponent, projection);
+    this.resources.add(projection);
+    projection.capture();
+    const initial = projection.current;
+    state.setState(() => projection.current, true);
+    this.publications.delete(projection);
+    return projection;
+  }
+
   dispose() {
     this.disposed = true;
+    this.dirtyResources.clear();
     this.resources.forEach((resource) => resource.dispose());
     this.resources.clear();
     this.publications.clear();

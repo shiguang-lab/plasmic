@@ -486,14 +486,14 @@ describe("tryZoomToFitArena", () => {
         height: 932,
       });
       const expectedScale = Math.min(
-        (1440 - 40 - 40) / 880,
+        (1440 - 40 - 268) / 880,
         (900 - 40 - 80) / 932,
         1,
       );
       await waitFor(() => {
         expect(viewport.scale()).toBeCloseTo(expectedScale, 5);
         const renderedCenter = viewport.scalerToClient(expectedBounds.midpt());
-        expect(renderedCenter.x).toBeCloseTo(1440 / 2, 3);
+        expect(renderedCenter.x).toBeCloseTo(40 + (1440 - 40 - 268) / 2, 3);
         expect(renderedCenter.y).toBeCloseTo(40 + (900 - 40 - 80) / 2, 3);
       });
     } finally {

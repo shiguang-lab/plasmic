@@ -28,3 +28,18 @@ it("debounces across rerenders and cancels work when its delay or owner changes"
   view.unmount();
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it("rebuilds filtered items from the deferred query", () => {
+  const buildItems = vi.fn((query: string) => ({
+    items: query ? [query] : [],
+    virtualItems: query ? [{ item: query, itemIndex: 0 }] : [],
+  }));
+  const view = renderHook(() => useVirtualCombobox({
+    buildItems,
+    listRef: { current: null },
+    onSelect: vi.fn(),
+  }));
+  act(() => view.result.current.setQuery("button"));
+  expect(buildItems).toHaveBeenCalledWith("button");
+  expect(view.result.current.items).toEqual(["button"]);
+});

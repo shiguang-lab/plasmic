@@ -19,7 +19,6 @@ import {
   SidebarSectionHandle,
 } from "@/wab/client/components/sidebar/SidebarSection";
 import { ColorSwatch } from "@/wab/client/components/style-controls/ColorSwatch";
-import { DefinedIndicator } from "@/wab/client/components/style-controls/DefinedIndicator";
 import { Tab, Tabs } from "@/wab/client/components/widgets";
 import { TriggerTarget } from "@/wab/client/components/widgets/TriggerAnchor";
 import { getUiLocale } from "@/wab/client/i18n";
@@ -866,18 +865,6 @@ function StylePanelSection_(
       headerMenuOnRightClickOnly={headerMenuOnRightClickOnly}
       isHeaderActive={getValueSetState(...definedIndicators) === "isSet"}
       onHeaderClick={onHeaderClick}
-      definedIndicator={
-        definedIndicators &&
-        definedIndicators.length > 0 && (
-          <DefinedIndicator
-            label={title}
-            type={definedIndicators}
-            menu={headerMenuOnRightClickOnly ? undefined : headerOverlay}
-            alwaysShowPropLabel
-            className="absolute"
-          />
-        )
-      }
       controls={controls}
       emptyBody={emptyBody}
       {...otherProps}

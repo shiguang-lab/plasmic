@@ -8,6 +8,7 @@ import {
   ensureFrameSizeForTargetScreenVariant,
   getArenaFrames,
   getFrameHeight,
+  getFrameWidth,
   isComponentArena,
   isMixedArena,
   mkArenaFrame,
@@ -1078,11 +1079,13 @@ export class TplMgr {
       viewMode,
       width = 800,
       height = 800,
+      sourceFrame = null,
       insertPt,
     }: {
       viewMode?: FrameViewMode;
       width?: number;
       height?: number;
+      sourceFrame?: ArenaFrame | null;
       insertPt: Pt;
     },
   ) {
@@ -1102,6 +1105,7 @@ export class TplMgr {
       top,
       left,
       viewMode,
+      sourceFrame,
     });
 
     // Pin matching screen variants.
@@ -1142,7 +1146,7 @@ export class TplMgr {
 
     const { top, left } = this.computeFrameInsertLoc(
       arena,
-      frame.width,
+      getFrameWidth(frame),
       getFrameHeight(frame),
       insertPt,
     );
@@ -1254,12 +1258,19 @@ export class TplMgr {
       removeWhere(this.site().componentArenas, (it) => it.component === comp);
       removeWhere(this.site().pageArenas, (it) => it.component === comp);
 
-      // Remove frames in mixed arenas for this component
-      for (const arena of this.site().arenas) {
+      // Remove frames in mixed arenas for this component. Drop a mixed
+      // arena that this deletion emptied so the editor does not keep a
+      // blank artboard group around.
+      for (const arena of [...this.site().arenas]) {
+        let removedFrame = false;
         for (const frame of [...getArenaFrames(arena)]) {
           if (frame.container.component === comp) {
             arrayRemove(arena.children, frame);
+            removedFrame = true;
           }
+        }
+        if (removedFrame && getArenaFrames(arena).length === 0) {
+          remove(this.site().arenas, arena);
         }
       }
 

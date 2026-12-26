@@ -138,6 +138,7 @@ class DimSpinnerInteraction {
   shouldSaveBlur() { return !this.skipBlur; }
   suppressBlur() { this.skipBlur = true; }
   focus() { this.skipBlur = false; this.selectClick = true; }
+  edit() { this.skipBlur = false; }
   consumeClickSelection() { const select = this.selectClick; this.selectClick = false; return select; }
 }
 
@@ -412,7 +413,18 @@ const DimTokenSpinnerContent = React.forwardRef(function DimTokenSpinner(
 
     const handleBlur = () => {
       if (interaction.shouldSaveBlur() && typedInputValue !== undefined) {
-        tryOnChange(typedInputValue, "raw");
+        interaction.suppressBlur();
+        const trimmed = typedInputValue.trim();
+        if (
+          trimmed === "" &&
+          !extraOptions.some((it) => it.value === trimmed)
+        ) {
+          if (!noClear) {
+            tryOnChange(undefined, "raw");
+          }
+        } else {
+          tryOnChange(typedInputValue, "raw");
+        }
       }
       resetState();
       if (isOpen) {
@@ -694,6 +706,7 @@ const DimTokenSpinnerContent = React.forwardRef(function DimTokenSpinner(
                   }
                 },
                 onChange: (e) => {
+                  interaction.edit();
                   setTypedInputValue(e.currentTarget.value);
                   if (list) {
                     // Item sizes are cached on the virtual list, so if list members change,

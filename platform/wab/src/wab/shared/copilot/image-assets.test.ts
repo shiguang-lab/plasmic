@@ -8,6 +8,7 @@ import { ImageAssetType } from "@/wab/shared/core/image-asset-type";
 import { mkImageAsset, mkImageAssetRef } from "@/wab/shared/core/image-assets";
 import { createSite } from "@/wab/shared/core/sites";
 import { mkTplTagX } from "@/wab/shared/core/tpls";
+import { isKnownTplTag } from "@/wab/shared/model/classes";
 import { ensureVariantSetting } from "@/wab/shared/Variants";
 import { TplMgr } from "@/wab/shared/TplMgr";
 
@@ -46,6 +47,9 @@ describe("copilot image-assets helpers", () => {
       name: "AccountPage",
       type: ComponentType.Page,
     });
+    if (!isKnownTplTag(page.tplTree)) {
+      throw new Error("Expected page root to be a TplTag");
+    }
     page.tplTree.children.push(bgNode, maskNode);
     const bgVs = ensureVariantSetting(bgNode, [page.variants[0]]);
     bgVs.rs.values["background"] = `${mkImageAssetRef(pic)} center center / contain no-repeat`;

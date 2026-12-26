@@ -383,8 +383,8 @@ stripping, rejected redirects and missing-asset 404 responses. No GitHub credent
 
 Studio and Desktop share the gradient and paths in
 `platform/wab/src/wab/shared/branding.json`. Run
-`node scripts/generate-brand-assets.mjs` to regenerate the favicon, Desktop
-icons, window marks, and starter template logo. Studio's `BrandLogo` and
+`node scripts/generate-brand-assets.mjs` to regenerate the Studio and preview
+favicon, Desktop icons, window marks, and starter template logo. Studio's `BrandLogo` and
 `BrandLoading` use the same definition. The loading mark is about 80px wide
 inside a 192px construction grid, with a 2.8-second animation and a static
 gradient for reduced motion.

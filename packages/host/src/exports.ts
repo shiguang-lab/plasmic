@@ -4,6 +4,7 @@ export {
   PlasmicCanvasProps,
   usePlasmicCanvasComponentInfo,
   usePlasmicCanvasContext,
+  waitForPlasmicRootCommit,
 } from "./canvas-host";
 export * from "./data";
 export { PlasmicElement } from "./element-types";

@@ -1,4 +1,4 @@
-import styles from "./frame-tab.module.less";
+import styles from "@/wab/client/components/sidebar-tabs/frame-tab.module.less";
 import { useFrameHeight } from "@/wab/client/studio-ctx/frame-heights";
 import { useFrameWidth } from "@/wab/client/studio-ctx/frame-width";
 import { useViewVariants } from "@/wab/client/studio-ctx/variant-state";
@@ -22,8 +22,15 @@ import { isTokenRef } from "@/wab/commons/StyleToken";
 import {
   FrameViewMode,
   getFrameHeight,
+  getFrameHeightMode,
+  getFrameSizeOwner,
   getFrameWidth,
+  getFrameWidthMode,
   isHeightAutoDerived,
+  setFrameAuthoredHeight,
+  setFrameAuthoredWidth,
+  setFrameHeightMode,
+  setFrameWidthMode,
 } from "@/wab/shared/Arenas";
 import { cx } from "@/wab/shared/common";
 import { FRAME_CAP } from "@/wab/shared/Labels";
@@ -200,10 +207,12 @@ const FrameSizeSection = React.memo(function FrameSizeSection(
   const frameHeight = useFrameHeight(viewCtx.studioCtx, frame);
   const frameWidth = useFrameWidth(viewCtx.studioCtx, frame);
   const models = React.useMemo(() => viewCtx.studioCtx.modelSnapshots, [viewCtx, frame]);
-  const width = useStore(models.field(frame, "width"));
-  const height = useStore(models.field(frame, "height"));
-  const widthMode = useStore(models.field(frame, "widthMode"));
-  const heightMode = useStore(models.field(frame, "heightMode"));
+  useStore(models.field(frame, "sourceFrame"));
+  const sizeOwner = getFrameSizeOwner(frame);
+  const width = useStore(models.field(sizeOwner, "width"));
+  const height = useStore(models.field(sizeOwner, "height"));
+  const widthMode = useStore(models.field(sizeOwner, "widthMode"));
+  const heightMode = useStore(models.field(sizeOwner, "heightMode"));
   const isWidthHug = widthMode === "hug";
   const isHeightHug = heightMode === "hug";
   const viewMode = useStore(models.field(frame, "viewMode"));
@@ -236,20 +245,20 @@ const FrameSizeSection = React.memo(function FrameSizeSection(
     viewCtx.change(() => {
       if (!inputs.isActive()) { return; }
       if (prop === "width") {
-        if (frame.widthMode === "hug") {
+        if (getFrameWidthMode(frame) === "hug") {
           // Latch the current hug width when turning hug off so the user edits
           // from the size currently shown on canvas instead of snapping back.
-          frame.width = getFrameWidth(frame);
-          frame.widthMode = "fixed";
+          setFrameAuthoredWidth(frame, getFrameWidth(frame));
+          setFrameWidthMode(frame, "fixed");
         } else {
-          frame.widthMode = "hug";
+          setFrameWidthMode(frame, "hug");
         }
       } else {
-        if (frame.heightMode === "hug") {
-          frame.height = getFrameHeight(frame);
-          frame.heightMode = "fixed";
+        if (getFrameHeightMode(frame) === "hug") {
+          setFrameAuthoredHeight(frame, getFrameHeight(frame));
+          setFrameHeightMode(frame, "fixed");
         } else {
-          frame.heightMode = "hug";
+          setFrameHeightMode(frame, "hug");
         }
       }
       viewCtx.studioCtx.spreadNewFrameSize(frame);
@@ -266,9 +275,9 @@ const FrameSizeSection = React.memo(function FrameSizeSection(
                 studioCtx: viewCtx.studioCtx,
                 onClick: (size) =>
                   viewCtx.change(() => {
-      if (!inputs.isActive()) { return; }
-                    frame.widthMode = "fixed";
-                    frame.heightMode = "fixed";
+                    if (!inputs.isActive()) { return; }
+                    setFrameWidthMode(frame, "fixed");
+                    setFrameHeightMode(frame, "fixed");
                     viewCtx.studioCtx.changeFrameSize({
                       frame,
                       dim: "width",

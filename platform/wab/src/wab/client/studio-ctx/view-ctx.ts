@@ -222,6 +222,7 @@ export class ViewCtx extends WithDbCtx {
   }
 
   private disposals: (() => void)[] = [];
+  private pendingUrgentCanvasRender = false;
   private readonly _initialRenderReady = createStore<boolean>(() => false);
   private readonly readySubscriptions = new Set<() => void>();
   readonly initialRenderReadyStore: ModelFieldStore<boolean> = {
@@ -476,6 +477,7 @@ export class ViewCtx extends WithDbCtx {
   private _canvasExporting = false;
   get canvasExporting() { return this._canvasExporting; }
   setCanvasExporting(value: boolean) {
+    this.pendingUrgentCanvasRender = true;
     this.studioCtx.renderPolicy.deferPublication(() => (() => {
       this._canvasExporting = value;
       this.studioCtx.prepareRenderPolicyInputs();
@@ -772,6 +774,9 @@ export class ViewCtx extends WithDbCtx {
       this.csEvaluator.renderStatusStore.subscribe(() => { this.styleInputs.prepareCommit(); this.styleInputs.publishCommit(); }),
       this.selectionStore.subscribe((state, previous) => {
         const focusChanged = state.tpls !== previous.tpls || state.targets !== previous.targets || state.cloneKeys !== previous.cloneKeys || state.context !== previous.context || state.disabledAutoOpenUuid !== previous.disabledAutoOpenUuid;
+        if (focusChanged) {
+          this.pendingUrgentCanvasRender = true;
+        }
         if (!this.isDisposed && state.tpls !== previous.tpls) {
           const frame = this.currentComponentStackFrame();
           if (frame.hasPrivateVariants()) { this.change(() => frame.clearPrivateVariants()); }
@@ -1491,12 +1496,35 @@ export class ViewCtx extends WithDbCtx {
       (() => this.updateCtxPostChange())();
     });
   }
-  flushRerenderQueue() {
+  flushRerenderQueue(forceUrgent = false) {
     const rerenderFns = [...this._canvasRerenderQueue, ...this.canvasErrorObservers];
     this._canvasRerenderQueue.clear();
-    this.canvasCtx.Sub.ReactDOM.unstable_batchedUpdates(() => {
+    if (!rerenderFns.length) {
+      return;
+    }
+    const needsSyncBarrier =
+      forceUrgent || this._canvasExporting || this.syncWaiters > 0;
+    const urgent =
+      needsSyncBarrier ||
+      this.pendingUrgentCanvasRender ||
+      this.canvasErrorObservers.size > 0;
+    this.pendingUrgentCanvasRender = false;
+    const run = () => {
       rerenderFns.forEach((f) => f());
-    });
+    };
+    if (
+      needsSyncBarrier &&
+      typeof this.canvasCtx.Sub.ReactDOM.flushSync === "function"
+    ) {
+      this.canvasCtx.Sub.ReactDOM.flushSync(run);
+      return;
+    }
+    const startTransition = this.canvasCtx.Sub.React.startTransition;
+    if (!urgent && startTransition) {
+      startTransition(run);
+      return;
+    }
+    this.canvasCtx.Sub.ReactDOM.unstable_batchedUpdates(run);
   }
 
   private async syncInternal(optss: ViewCtxSyncArgs[]) {
@@ -1534,7 +1562,7 @@ export class ViewCtx extends WithDbCtx {
         }
         this.canvasCtx.syncFrameInfo(this);
         await this.csEvaluator.evalAsync();
-        this.flushRerenderQueue();
+        this.flushRerenderQueue(!!opts.asap);
         // Cross the same task boundary as evaluation without detaching the
         // post-eval promise: failures must release the sync queue too.
         await new Promise<void>((resolve) => defer(resolve));
@@ -1658,7 +1686,7 @@ export class ViewCtx extends WithDbCtx {
       this.updateSyncQueue();
     }
     if (!this._isDisposed && this._canvasRerenderQueue.size) {
-      this.flushRerenderQueue();
+      this.flushRerenderQueue(true);
       (() => this.updateCtxPostChange())();
     }
     this.refreshRenderReadyAttr();

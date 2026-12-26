@@ -1,8 +1,8 @@
-import styles from "./PublishModal.module.less";
 import { Modal } from "@/wab/client/components/widgets/Modal";
 import { useI18n } from "@/wab/client/i18n";
 import { Scrollbar } from "@shiguang2/components/esm/scrollbar";
 import * as React from "react";
+import styles from "@/wab/client/components/TopFrame/TopBar/PublishModal.module.less";
 
 export function PublishModal({
   open,
@@ -27,7 +27,7 @@ export function PublishModal({
       onCancel={onClose}
       title={t("Publish")}
       footer={footer}
-      width={900}
+      width={560}
       style={{ maxWidth: "calc(100vw - 32px)", top: 64 }}
       closable
       mask={{ closable: !busy }}

@@ -16,6 +16,8 @@ import type { ViewCtx } from "@/wab/client/studio-ctx/view-ctx";
 import { CanvasModelInputs } from "@/wab/client/components/canvas/canvas-model-inputs";
 import { canvasSessionInstanceKey, CanvasSessionState } from "@/wab/client/components/canvas/canvas-session-state";
 import { DeepMap } from "@/wab/commons/deep-map";
+import { computedNodeNamer } from "@/wab/shared/cached-selectors";
+import { NodeNamer } from "@/wab/shared/codegen/react-p/serialize-utils";
 import { ReactHookSpec } from "@/wab/shared/codegen/react-p/react-hook-spec";
 import {
   Full,
@@ -27,7 +29,7 @@ import {
 } from "@/wab/shared/common";
 import { StatefulQueryResult } from "@/wab/shared/core/custom-functions";
 import { CanvasEnv } from "@/wab/shared/eval";
-import { Component, TplNode, isKnownComponent, isKnownTplComponent, isKnownTplSlot } from "@/wab/shared/model/classes";
+import { Component, TplNode, TplTag, isKnownComponent, isKnownTplComponent, isKnownTplSlot } from "@/wab/shared/model/classes";
 import { isEqual, uniq } from "lodash";
 import type { CanvasObserverInput } from "@/wab/client/components/canvas/canvas-observer";
 
@@ -52,7 +54,7 @@ function computeHashFromStableFields(node: TplNode, ctx: RenderingCtx) {
     JSON.stringify(ctx.ownersStack),
     ctx.rootClassName,
     ctx.ownerComponent,
-    ctx.nodeNamer,
+    ctx.nodeNamer?.(node),
     ctx.projectFlags,
     ctx.dataTokenDefinitions,
     isKnownTplComponent(node) && isCodeComponent(node.component) ? ctx.viewCtx.contentEditor.isExpanded(computeFullKey(ctx)) : undefined,
@@ -326,7 +328,7 @@ export interface CanvasRenderPass {
   readonly listener: () => void;
   readonly instances: Set<string>;
   readonly environments: Set<string>;
-  readonly reused: Map<string | undefined, Set<string>>;
+  readonly reused: Map<string | undefined, Map<string, Set<() => void>>>;
   readonly previous: CanvasRenderPass | undefined;
 }
 interface InstanceCache {
@@ -343,6 +345,7 @@ interface InstanceCache {
   contentEditingExpanded: boolean;
   exporting: boolean | undefined;
   visibilityUsesExport: boolean;
+  contentVisibilityUsesExport: boolean;
 }
 
 /** One artboard's retained renders. Session changes invalidate only their tree path. */
@@ -369,6 +372,7 @@ export class CanvasRenderOwner {
   private readonly modelSubscriptions = new Map<string, {
     readonly model: ReturnType<CanvasModelInputs["node"]>;
     readonly owner: ReturnType<CanvasModelInputs["component"]> | undefined;
+    readonly ownerNamer: ReturnType<CanvasModelInputs["componentNamer"]> | undefined;
     readonly selection: ReturnType<CanvasSelectionInputs["node"]>;
     readonly registration: ReturnType<CanvasRegistrations["component"]> | undefined;
     readonly loading: CanvasRegistrations["loadingStore"] | undefined;
@@ -381,8 +385,24 @@ export class CanvasRenderOwner {
   private stopModelCommits: (() => void) | undefined;
   private inputNotifications: Set<() => void> | undefined;
   private readonly activeRenderPasses = new Map<() => void, CanvasRenderPass>();
-  private readonly environments = new Map<string, { readonly listener: (() => void) | undefined; readonly value: { env: CanvasEnv; wrappingEnv: CanvasEnv } }>();
+  private readonly renderingInstances = new Map<string, InstanceCache>();
+  private activeRenderResource: InstanceCache | undefined;
+  private readonly environments = new Map<string, { readonly listeners: Set<() => void>; value: { env: CanvasEnv; wrappingEnv: CanvasEnv } }>();
   private readonly observerSources = new WeakMap<Component | TplNode, Map<string, { ctx?: RenderingCtx; input: CanvasObserverInput }>>();
+  private readonly splitContainerDecisions = new WeakMap<TplTag, boolean>();
+  private readonly liveNodeNamers = new WeakMap<Component, NodeNamer>();
+
+  shouldSplitContainer(node: TplTag, meetsThreshold: boolean, forceDisable = false): boolean {
+    if (forceDisable) {
+      return false;
+    }
+    const existing = this.splitContainerDecisions.get(node);
+    if (existing !== undefined) {
+      return existing;
+    }
+    this.splitContainerDecisions.set(node, meetsThreshold);
+    return meetsThreshold;
+  }
 
   constructor(session: CanvasSessionState) {
     this.stopSession = session.subscribeToChanges((instance) =>
@@ -405,15 +425,58 @@ export class CanvasRenderOwner {
     const callbacks = new Set<() => void>();
     for (const target of targets) {
       const parts = target.fullKey.split(".");
-      let prefix = "";
-      for (const part of parts) {
-        prefix = prefix ? `${prefix}.${part}` : part;
+      const targetListeners = new Set<() => void>();
+      const selfKey = canvasSessionInstanceKey(target.fullKey, target.renderSlotInstance);
+      const selfListeners =
+        this.instances.get(selfKey)?.listeners ??
+        this.modelSubscriptions.get(selfKey)?.listeners;
+      selfListeners?.forEach((listener) => {
+        targetListeners.add(listener);
+        callbacks.add(listener);
+      });
+
+      // Walk bottom-up from the changed node and stop at the nearest
+      // CanvasObserver boundary (an ancestor that shares no listener with the
+      // target). Ancestors outside that boundary only rendered a memoized
+      // <CanvasSubtreeObserver /> placeholder whose output is unchanged.
+      for (let len = parts.length; len >= 1; len--) {
+        const prefix = parts.slice(0, len).join(".");
+        let matched = false;
+        let matchedSelf = false;
+        const seeded = targetListeners.size > 0;
+        const levelListeners: (() => void)[] = [];
         for (const key of [prefix, canvasSessionInstanceKey(prefix, target.renderSlotInstance)]) {
           const resource = this.instances.get(key);
-          if (resource) {
-            this.instances.delete(key);
-            resource.listeners.forEach((listener) => callbacks.add(listener));
+          if (!resource) {
+            continue;
           }
+          matched = true;
+          let sharesOwner = !seeded;
+          if (!sharesOwner) {
+            for (const listener of resource.listeners) {
+              if (targetListeners.has(listener)) {
+                sharesOwner = true;
+                break;
+              }
+            }
+          }
+          if (!sharesOwner) {
+            continue;
+          }
+          matchedSelf = true;
+          this.instances.delete(key);
+          resource.listeners.forEach((listener) => {
+            callbacks.add(listener);
+            if (!seeded) {
+              levelListeners.push(listener);
+            }
+          });
+        }
+        if (!seeded && levelListeners.length > 0) {
+          levelListeners.forEach((listener) => targetListeners.add(listener));
+        }
+        if (matched && !matchedSelf) {
+          break;
         }
       }
     }
@@ -473,7 +536,6 @@ export class CanvasRenderOwner {
           this.functions?.prepareCommit();
           this.dataTokens?.prepareCommit();
           this.variants?.prepareCommit();
-          this.modelInputs?.prepareCommit();
           this.selectionInputs?.prepareCommit();
           const publishContext = this.prepareContextInputs();
           this.modelInputs?.publishCommit();
@@ -491,6 +553,25 @@ export class CanvasRenderOwner {
         }
       } else { this.dispose(); }
     });
+  }
+
+  componentNodeNamer(view: ViewCtx, component: Component): NodeNamer {
+    let delegate = this.liveNodeNamers.get(component);
+    if (!delegate) {
+      delegate = (tpl: TplNode) => {
+        if (this.inputModels && this.inputModels !== view.studioCtx.modelSnapshots) {
+          this.dispose();
+        }
+        if (!this.disposed && !view.isDisposed && !view.disposeSignal?.aborted) {
+          this.bindInputs(view);
+          const namer = this.modelInputs?.componentNamer(component).getState()[0] as NodeNamer | undefined;
+          if (namer) { return namer(tpl); }
+        }
+        return computedNodeNamer(component)(tpl);
+      };
+      this.liveNodeNamers.set(component, delegate);
+    }
+    return delegate;
   }
 
   globalContextInputs(view: ViewCtx) {
@@ -566,7 +647,9 @@ export class CanvasRenderOwner {
     for (const [instance, resource] of this.instances) {
       const next = canvasNodePolicy(resource.node, resource.ctx, policy);
       const usesExport = (isKnownTplComponent(resource.node) && isCodeComponent(resource.node.component)) ||
-        resource.visibilityUsesExport || resource.ctx.viewCtx.canvasSessionState.has(instance, "$visibility");
+        resource.visibilityUsesExport ||
+        resource.contentVisibilityUsesExport ||
+        resource.ctx.viewCtx.canvasSessionState.has(instance, "$visibility");
       const exporting = usesExport ? resource.ctx.viewCtx.canvasCtx.frameInfo(resource.ctx.viewCtx).getState().exporting : undefined;
       if (!objsEq(resource.policy, next) || (resource.exporting !== exporting && usesExport)) { changed.push(resource); }
       resource.policy = next; resource.exporting = exporting;
@@ -576,11 +659,29 @@ export class CanvasRenderOwner {
 
   /** Native visibility evaluation declares this finite cache input explicitly. */
   setExportVisibilityInput(ctx: RenderingCtx, usesExport: boolean) {
-    const resource = this.instances.get(computeCanvasSessionKey(ctx));
+    const key = computeCanvasSessionKey(ctx);
+    const rendering = this.renderingInstances.get(key) ?? this.activeRenderResource;
+    const resource = this.instances.get(key) ?? rendering;
     if (resource) {
-      resource.visibilityUsesExport = usesExport;
+      resource.visibilityUsesExport = rendering ? (resource.visibilityUsesExport || usesExport) : usesExport;
       const code = isKnownTplComponent(resource.node) && isCodeComponent(resource.node.component);
-      resource.exporting = usesExport || code ? ctx.viewCtx.canvasCtx.frameInfo(ctx.viewCtx).getState().exporting : undefined;
+      resource.exporting = resource.visibilityUsesExport || code || resource.contentVisibilityUsesExport
+        ? ctx.viewCtx.canvasCtx.frameInfo?.(ctx.viewCtx)?.getState().exporting
+        : undefined;
+    }
+  }
+
+  /** content-visibility:auto suppression depends on exporting for eligible containers. */
+  setExportContentVisibilityInput(ctx: RenderingCtx, usesExport: boolean) {
+    const key = computeCanvasSessionKey(ctx);
+    const rendering = this.renderingInstances.get(key) ?? this.activeRenderResource;
+    const resource = this.instances.get(key) ?? rendering;
+    if (resource) {
+      resource.contentVisibilityUsesExport = rendering ? (resource.contentVisibilityUsesExport || usesExport) : usesExport;
+      const code = isKnownTplComponent(resource.node) && isCodeComponent(resource.node.component);
+      resource.exporting = resource.contentVisibilityUsesExport || code || resource.visibilityUsesExport
+        ? ctx.viewCtx.canvasCtx.frameInfo?.(ctx.viewCtx)?.getState().exporting
+        : undefined;
     }
   }
 
@@ -619,6 +720,35 @@ export class CanvasRenderOwner {
     return ensure(this.selectionInputs, "Canvas selection inputs must be initialized").subscribeAncestryBeforePublish(check);
   }
 
+  /** Pure component contract store without whole-tree naming updates, so
+   * outline rebinding ignores single-node tag/name changes. */
+  componentContractInput(view: ViewCtx, component: Component): CanvasObserverInput {
+    if (this.inputModels && this.inputModels !== view.studioCtx.modelSnapshots) { this.dispose(); }
+    if (this.disposed || view.disposeSignal.aborted || view.isDisposed) { return inactiveObserverInput; }
+    this.bindInputs(view);
+    const models = ensure(this.inputModels, "Canvas original model scope");
+    const contractInput = ensure(this.modelInputs, "Canvas model owner").component(component);
+    let sources = this.observerSources.get(component);
+    if (!sources) { sources = new Map(); this.observerSources.set(component, sources); }
+    const key = "component-contract";
+    const retained = sources.get(key);
+    if (retained) { return retained.input; }
+    const closed = () => this.disposed || view.disposeSignal.aborted || view.isDisposed || view.studioCtx.modelSnapshots !== models;
+    const input: CanvasObserverInput = {
+      getState: () => (closed() ? emptyObserverSnapshot : contractInput.getState()),
+      subscribe: (listener) => {
+        if (closed()) { return () => undefined; }
+        let previous = contractInput.getState();
+        return contractInput.subscribe(() => {
+          const next = contractInput.getState();
+          if (next !== previous) { previous = next; listener(); }
+        });
+      },
+    };
+    sources.set(key, { input });
+    return input;
+  }
+
   observerInput(view: ViewCtx, model: Component | TplNode, ctx?: RenderingCtx): CanvasObserverInput {
     if (this.inputModels && this.inputModels !== view.studioCtx.modelSnapshots) { this.dispose(); }
     if (this.disposed || view.disposeSignal.aborted || view.isDisposed) { return inactiveObserverInput; }
@@ -627,8 +757,9 @@ export class CanvasRenderOwner {
     const models = ensure(this.inputModels, "Canvas original model scope");
     const component = isKnownComponent(model);
     const modelInput = component ? ensure(this.modelInputs, "Canvas model owner").component(model) : ensure(this.modelInputs, "Canvas model owner").node(model);
+    const componentNamerInput = component ? ensure(this.modelInputs, "Canvas model owner").componentNamer(model) : undefined;
     const selected = !component && ctx ? this.selectionInput(view, model, ctx.valKey) : undefined;
-    const key = ctx ? JSON.stringify([ctx.valKey, ctx.ownerKey, ctx.renderSlotInstance, ctx.ownerComponent?.uid]) : "component";
+    const key = ctx ? JSON.stringify([computeFullKey(ctx), ctx.ownerKey, ctx.renderSlotInstance, ctx.ownerComponent?.uid]) : "component";
     let sources = this.observerSources.get(model);
     if (!sources) { sources = new Map(); this.observerSources.set(model, sources); }
     const retained = sources.get(key);
@@ -639,7 +770,7 @@ export class CanvasRenderOwner {
     const capture = () => {
       if (closed()) { return emptyObserverSnapshot; }
       const context = !component && entry.ctx ? Object.values(contextInputs(model, entry.ctx, observerContext.read())) : [observerContext.read().current === model];
-      const values = [modelInput.getState(), selected?.getState(), ...context];
+      const values = [modelInput.getState(), componentNamerInput?.getState(), selected?.getState(), ...context];
       if (!arrayEq(current, values)) { current = Object.freeze(values); }
       return current;
     };
@@ -650,6 +781,7 @@ export class CanvasRenderOwner {
         let previous = capture();
         const changed = () => { const next = capture(); if (next !== previous) { previous = next; listener(); } };
         const stops = [modelInput.subscribe(changed), observerContext.subscribe(changed)];
+        if (componentNamerInput) { stops.push(componentNamerInput.subscribe(changed)); }
         if (selected) { stops.push(selected.subscribe(changed)); }
         return () => stops.forEach((stop) => stop());
       },
@@ -719,7 +851,7 @@ export class CanvasRenderOwner {
     // belong to this render candidate.
     for (const [instance, subscription] of this.modelSubscriptions) {
       const prefixes = pass.reused.get(subscription.renderSlotInstance);
-      if (!prefixes || !subscription.listeners.has(pass.listener)) { continue; }
+      if (!prefixes) { continue; }
       const fullKey = subscription.fullKey;
       let prefix = fullKey;
       while (!prefixes.has(prefix)) {
@@ -727,22 +859,46 @@ export class CanvasRenderOwner {
         if (separator < 0) { break; }
         prefix = prefix.slice(0, separator);
       }
-      if (prefixes.has(prefix)) {
+      const owners = prefixes.get(prefix);
+      if (!owners) { continue; }
+      let owned = subscription.listeners.has(pass.listener);
+      if (!owned) {
+        for (const prev of owners) {
+          if (subscription.listeners.has(prev)) { owned = true; break; }
+        }
+      }
+      if (owned) {
         pass.instances.add(instance);
         this.instances.get(instance)?.environmentIds.forEach((id) => pass.environments.add(id));
       }
     }
   }
   commitRender(pass: CanvasRenderPass) {
+    for (const instance of pass.instances) {
+      this.modelSubscriptions.get(instance)?.listeners.add(pass.listener);
+    }
     this.releaseUnusedRenderInputs(pass.listener, pass.instances);
     for (const [id, environment] of this.environments) {
-      if (environment.listener === pass.listener && !pass.environments.has(id)) { this.environments.delete(id); }
+      if (pass.environments.has(id)) {
+        environment.listeners.add(pass.listener);
+      } else if (environment.listeners.delete(pass.listener) && !environment.listeners.size) {
+        this.environments.delete(id);
+      }
     }
   }
   retainEnvironment(ctx: RenderingCtx, id: string, value: { env: CanvasEnv; wrappingEnv: CanvasEnv }) {
     assert(!this.disposed, "Cannot retain an environment on a disposed canvas owner");
-    this.environments.set(id, { listener: ctx.onRenderInvalidated, value });
-    this.instances.get(computeCanvasSessionKey(ctx))?.environmentIds.add(id);
+    const existing = this.environments.get(id);
+    if (existing) {
+      existing.value = value;
+      if (ctx.onRenderInvalidated) { existing.listeners.add(ctx.onRenderInvalidated); }
+    } else {
+      const listeners = new Set<() => void>();
+      if (ctx.onRenderInvalidated) { listeners.add(ctx.onRenderInvalidated); }
+      this.environments.set(id, { listeners, value });
+    }
+    const key = computeCanvasSessionKey(ctx);
+    (this.instances.get(key) ?? this.renderingInstances.get(key) ?? this.activeRenderResource)?.environmentIds.add(id);
     if (ctx.onRenderInvalidated) { this.activeRenderPasses.get(ctx.onRenderInvalidated)?.environments.add(id); }
   }
   private releaseUnusedRenderInputs(listener: () => void, retained?: ReadonlySet<string>) {
@@ -757,7 +913,11 @@ export class CanvasRenderOwner {
    * listener, so abandoned/StrictMode cleanup also releases native node leases. */
   releaseRenderListener(listener: () => void) {
     this.releaseUnusedRenderInputs(listener);
-    for (const [id, environment] of this.environments) { if (environment.listener === listener) { this.environments.delete(id); } }
+    for (const [id, environment] of this.environments) {
+      if (environment.listeners.delete(listener) && !environment.listeners.size) {
+        this.environments.delete(id);
+      }
+    }
   }
 
   render<R>(node: TplNode, ctx: RenderingCtx, doRenderNode: () => R): R {
@@ -766,6 +926,7 @@ export class CanvasRenderOwner {
     this.bindInputs(ctx.viewCtx);
     const modelInput = ensure(this.modelInputs, "Canvas model inputs must be initialized").node(node);
     const ownerInput = ctx.ownerComponent ? ensure(this.modelInputs, "Canvas model inputs must be initialized").component(ctx.ownerComponent) : undefined;
+    const ownerNamerInput = ctx.ownerComponent ? ensure(this.modelInputs, "Canvas model inputs must be initialized").componentNamer(ctx.ownerComponent) : undefined;
     const selectionInput = this.selectionInput(ctx.viewCtx, node, ctx.valKey);
     const registrationInput = isKnownTplComponent(node) && node.component.codeComponentMeta
       ? ctx.viewCtx.canvasCtx.registrations.component(node.component.name) : undefined;
@@ -773,16 +934,28 @@ export class CanvasRenderOwner {
       ? ctx.viewCtx.canvasCtx.registrations.loadingStore : undefined;
     const slotInput = isKnownTplSlot(node) && ctx.ownerKey ? this.variants?.slotStore(ctx.ownerKey) : undefined;
     let subscription = this.modelSubscriptions.get(instance);
-    if (!subscription || subscription.model !== modelInput || subscription.owner !== ownerInput || subscription.selection !== selectionInput ||
+    if (!subscription || subscription.model !== modelInput || subscription.owner !== ownerInput || subscription.ownerNamer !== ownerNamerInput || subscription.selection !== selectionInput ||
         subscription.registration !== registrationInput || subscription.loading !== loadingInput || subscription.slot !== slotInput) {
       const listeners = subscription?.listeners ?? new Set<() => void>();
       subscription?.stop();
       const changed = () => { this.invalidateInstance(instance); };
       const stopModel = modelInput.subscribe(changed);
       const stopOwner = ownerInput?.subscribe(changed);
+      const readNodeName = () => {
+        const namer = ownerNamerInput?.getState()[0] as ((tpl: TplNode) => string | undefined) | undefined;
+        return namer?.(node);
+      };
+      let lastNodeName = readNodeName();
+      const stopOwnerNamer = ownerNamerInput?.subscribe(() => {
+        const nextName = readNodeName();
+        if (nextName !== lastNodeName) {
+          lastNodeName = nextName;
+          this.invalidateInstance(instance);
+        }
+      });
       const stopRegistration = registrationInput?.subscribe(changed), stopLoading = loadingInput?.subscribe(changed);
-      subscription = { model: modelInput, owner: ownerInput, selection: selectionInput, registration: registrationInput, loading: loadingInput, slot: slotInput, listeners, fullKey: computeFullKey(ctx), renderSlotInstance: ctx.renderSlotInstance,
-        stop: () => { stopModel(); stopOwner?.(); stopRegistration?.(); stopLoading?.(); } };
+      subscription = { model: modelInput, owner: ownerInput, ownerNamer: ownerNamerInput, selection: selectionInput, registration: registrationInput, loading: loadingInput, slot: slotInput, listeners, fullKey: computeFullKey(ctx), renderSlotInstance: ctx.renderSlotInstance,
+        stop: () => { stopModel(); stopOwner?.(); stopOwnerNamer?.(); stopRegistration?.(); stopLoading?.(); } };
       this.modelSubscriptions.set(instance, subscription);
     }
     let resource = this.instances.get(instance);
@@ -795,6 +968,7 @@ export class CanvasRenderOwner {
         contentEditingExpanded: isKnownTplComponent(node) && isCodeComponent(node.component) && ctx.viewCtx.contentEditor.isExpanded(computeFullKey(ctx)),
         exporting: isKnownTplComponent(node) && isCodeComponent(node.component) ? ctx.viewCtx.canvasCtx.frameInfo(ctx.viewCtx).getState().exporting : undefined,
         visibilityUsesExport: false,
+        contentVisibilityUsesExport: false,
       };
       this.instances.set(instance, resource);
     }
@@ -807,7 +981,8 @@ export class CanvasRenderOwner {
     if (ctx.onRenderInvalidated) {
       resource.listeners.add(ctx.onRenderInvalidated);
     }
-    const hash = [...computeHashFromStableFields(node, ctx), modelInput.getState(), ownerInput?.getState(), selectionInput.getState(),
+    const ownerNodeName = (ownerNamerInput?.getState()[0] as ((tpl: TplNode) => string | undefined) | undefined)?.(node);
+    const hash = [...computeHashFromStableFields(node, ctx), modelInput.getState(), ownerInput?.getState(), ownerNodeName, selectionInput.getState(),
       registrationInput?.getState(), loadingInput?.getState(), slotInput?.getState(), ...Object.values(contextInputs(node, ctx)), ...Object.values(resource.policy)];
     const rest = computeNonStableFields(ctx);
     const mapEntry = resource.cache.entry(hash);
@@ -819,20 +994,47 @@ export class CanvasRenderOwner {
       if (hit) {
         resource.environmentIds.forEach((id) => pass.environments.add(id));
         let reused = pass.reused.get(ctx.renderSlotInstance);
-        if (!reused) { reused = new Set(); pass.reused.set(ctx.renderSlotInstance, reused); }
-        reused.add(resource.fullKey);
+        if (!reused) { reused = new Map(); pass.reused.set(ctx.renderSlotInstance, reused); }
+        let owners = reused.get(resource.fullKey);
+        if (!owners) { owners = new Set(); reused.set(resource.fullKey, owners); }
+        for (const owner of resource.listeners) {
+          if (owner !== pass.listener) { owners.add(owner); }
+        }
       }
     }
     if (hit) { return hit[1].value as R; }
     // React retains previous elements itself. Keep only this instance's latest
     // successful native-input result; invalidation evicts its retained ancestors.
     const previousEnvironments = [...resource.environmentIds];
+    const previousVisibilityUsesExport = resource.visibilityUsesExport;
+    const previousContentVisibilityUsesExport = resource.contentVisibilityUsesExport;
+    const previousExporting = resource.exporting;
     resource.environmentIds.clear();
+    resource.visibilityUsesExport = false;
+    resource.contentVisibilityUsesExport = false;
+    resource.exporting =
+      isKnownTplComponent(node) && isCodeComponent(node.component)
+        ? ctx.viewCtx.canvasCtx.frameInfo?.(ctx.viewCtx)?.getState().exporting
+        : undefined;
+    const previousRendering = this.renderingInstances.get(instance);
+    const previousActiveResource = this.activeRenderResource;
+    this.renderingInstances.set(instance, resource);
+    this.activeRenderResource = resource;
     let result: R;
     try { result = doRenderNode(); }
     catch (error) {
       resource.environmentIds.clear(); previousEnvironments.forEach((id) => resource.environmentIds.add(id));
+      resource.visibilityUsesExport = previousVisibilityUsesExport;
+      resource.contentVisibilityUsesExport = previousContentVisibilityUsesExport;
+      resource.exporting = previousExporting;
       throw error;
+    } finally {
+      this.activeRenderResource = previousActiveResource;
+      if (previousRendering) { this.renderingInstances.set(instance, previousRendering); }
+      else { this.renderingInstances.delete(instance); }
+    }
+    if (!this.disposed && !this.instances.has(instance) && this.modelSubscriptions.has(instance)) {
+      this.instances.set(instance, resource);
     }
     resource.cache = new DeepMap<RenderEntries>();
     resource.cache.entry(hash).set([[rest, { value: result }]]);
@@ -844,7 +1046,7 @@ export class CanvasRenderOwner {
     this.disposed = true; this.lifetimeController.abort();
     this.stopSession();
     this.releaseInputs();
-    this.instances.clear(); this.environments.clear(); this.activeRenderPasses.clear();
+    this.instances.clear(); this.renderingInstances.clear(); this.activeRenderResource = undefined; this.environments.clear(); this.activeRenderPasses.clear();
   }
 }
 

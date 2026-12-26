@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -82,13 +82,17 @@ async function icns(source) {
   return Buffer.concat([header, ...chunks]);
 }
 
+const faviconIco = await ico(svg, [16, 32, 48, 64]);
+await mkdir(path.join(root, "platform/preview/public"), { recursive: true });
 await Promise.all([
   write("platform/wab/public/favicon.svg", svg),
+  write("platform/preview/public/favicon.svg", svg),
   write(
     "platform/wab/src/wab/client/plasmic/plasmic_kit_design_system/images/image4.svg",
     svg,
   ),
-  write("platform/wab/public/favicon.ico", await ico(svg, [16, 32, 48, 64])),
+  write("platform/wab/public/favicon.ico", faviconIco),
+  write("platform/preview/public/favicon.ico", faviconIco),
   write("platform/wab/public/static/img/plasmic-mark.png", await png(svg, 512)),
   write("platform/wab/public/static/img/logo.png", await png(svg, 32)),
   write("desktop/assets/icon.svg", icon),
@@ -137,5 +141,5 @@ await write(
     welcome.slice(welcome.indexOf("export function WELCOME_PAGE")),
 );
 console.log(
-  "Generated Studio, Desktop, favicon and starter template brand assets.",
+  "Generated Studio, preview, Desktop, favicon and starter template brand assets.",
 );

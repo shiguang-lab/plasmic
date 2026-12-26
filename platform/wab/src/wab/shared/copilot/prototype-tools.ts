@@ -889,7 +889,7 @@ const EDIT_TOOL_META = {
   openPageOverview: {
     toolName: "openPageOverview",
     title: "Open the project page overview",
-    description: "Open the project directory's gallery of visible pages.",
+    description: "Open or create the shared Pages overview canvas with artboard references to all project pages.",
     inputSchema: z.object({}).strict(),
     outputSchema: z.object({ view: z.literal("overview") }),
   },

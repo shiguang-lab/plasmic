@@ -369,7 +369,7 @@ function subscribeMeasureInputs(studio: StudioCtx, notify: () => void) {
     const stopOwner = subscribeStudioSelection(studio, (state) => state.view, watchOwner);
     const stopDoms = subscribeFocusedViewSelection(studio, (state) => state.doms, watchGeometry);
     const stopMeasure = subscribeFocusedViewSelection(studio, (state) => state.measure, watchGeometry);
-    const stopViewport = subscribeViewport(studio, (state) => state, update);
+    const stopViewport = subscribeViewport(studio, (state) => state.scale, update);
     const stopScope = subscribeContentEditorScope(studio, update);
     const stopResize = subscribeStudioOverlayState(studio, (state) => state.resizeDragging, update);
     watchOwner();

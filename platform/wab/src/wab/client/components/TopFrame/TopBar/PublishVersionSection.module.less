@@ -1,0 +1,36 @@
+@value badge as refVersionBadge,
+  description as refVersionDescription,
+  current as refVersionCurrent,
+  next as refVersionNext from "@/wab/client/components/TopFrame/TopBar/PublishVersionSection.module.scss";
+
+.root {
+  color: var(--ant-color-text);
+
+  & :global(.refVersionBadge) {
+    background: var(--ant-color-fill-secondary);
+    color: var(--ant-color-text-secondary);
+  }
+
+  & :global(.refVersionDescription),
+  & :global(.refVersionNext) {
+    color: var(--ant-color-text-secondary);
+  }
+
+  & :global(.refVersionCurrent) {
+    color: var(--ant-color-text);
+  }
+}
+
+.pending {
+  & :global(.refVersionBadge) {
+    background: var(--ant-color-warning-bg);
+    color: var(--ant-color-warning-text);
+  }
+}
+
+.ready {
+  & :global(.refVersionBadge) {
+    background: var(--ant-color-success-bg);
+    color: var(--ant-color-success-text);
+  }
+}

@@ -61,7 +61,6 @@ import {
   componentToElementNames,
   componentToNonVariantParamNames,
   componentToVariantParamNames,
-  computedNodeNamer,
   computedProjectFlags,
 } from "@/wab/shared/cached-selectors";
 import {
@@ -269,9 +268,12 @@ import {
   isKnownDefaultStylesPropType,
   isKnownEventHandler,
   isKnownNamedState,
+  isKnownRenderExpr,
   isKnownStateParam,
   isKnownStyleExpr,
   isKnownStyleScopeClassNamePropType,
+  isKnownTplComponent,
+  isKnownTplSlot,
   isKnownTplTag,
 } from "@/wab/shared/model/classes";
 import { isRenderFuncType, typeFactory } from "@/wab/shared/model/model-util";
@@ -805,7 +807,7 @@ function prepareCanvasComponent(
   const sub = canvasCtx.Sub;
   const functionEnvironment = input.functions;
 
-  const nodeNamer = computedNodeNamer(component);
+  const nodeNamer = viewCtx.canvasRenderOwner.componentNodeNamer(viewCtx, component);
 
   const root = ensureInstance(component.tplTree, TplComponent, TplTag);
   const rootName = ensure(nodeNamer(root), () => "Expected root name to exist");
@@ -2247,6 +2249,7 @@ function renderTplTag(
       .filter(Boolean)
       .join(" "),
   );
+  const cvStyle = getContentVisibilityStyle(node, ctx, effectiveVs, evaledAttrs["style"]);
   const attrs = {
     ...evaledAttrs,
     onAuxClick: (e: MouseEvent) => {
@@ -2335,10 +2338,16 @@ function renderTplTag(
     );
   }
 
-  if (style) {
+  if (style || cvStyle) {
+    const attrStyle = attrs["style"];
+    const baseStyle =
+      attrStyle && Object.prototype.toString.call(attrStyle) === "[object Object]"
+        ? attrStyle
+        : {};
     attrs["style"] = {
-      ...(attrs["style"] ?? {}),
-      ...style,
+      ...(cvStyle ?? {}),
+      ...baseStyle,
+      ...(style ?? {}),
     };
   }
 
@@ -2664,6 +2673,237 @@ function determineAutoOpenState(
   };
 }
 
+function hasAnyDataRep(tpl: TplTag): boolean {
+  return tpl.vsettings.some((vs) => !!vs.dataRep);
+}
+
+/** Splits shallow large-container subtrees (e.g. section boards and screens)
+ * into nested `CanvasObserver` fibers so React 19 `startTransition` can yield
+ * between screens without adding DOM wrappers or detaching pass tracking. */
+function canSplitContainerObservers(node: TplTag, ctx: RenderingCtx): boolean {
+  let dots = 0;
+  for (let i = 0; i < ctx.valKey.length; i++) {
+    if (ctx.valKey.charCodeAt(i) === 46 && ++dots > 3) {
+      return false;
+    }
+  }
+  const hasRep = hasAnyDataRep(node);
+  return ctx.viewCtx.canvasRenderOwner.shouldSplitContainer(
+    node,
+    node.children.length >= 4 && !hasRep,
+    hasRep,
+  );
+}
+
+function canObserveChildSubtree(child: TplTag): boolean {
+  return (
+    child.children.length > 0 &&
+    !isTplImage(child) &&
+    !isTplTextBlock(child) &&
+    !hasAnyDataRep(child)
+  );
+}
+
+interface CanvasSubtreeObserverProps {
+  viewCtx: ViewCtx;
+  node: TplTag;
+  ctx: RenderingCtx;
+}
+
+function sameSubtreeCtx(prev: RenderingCtx, next: RenderingCtx): boolean {
+  if (prev === next) {
+    return true;
+  }
+  const prevKeys = Object.keys(prev) as (keyof RenderingCtx)[];
+  const nextKeys = Object.keys(next) as (keyof RenderingCtx)[];
+  if (prevKeys.length !== nextKeys.length) {
+    return false;
+  }
+  for (let i = 0; i < prevKeys.length; i++) {
+    const key = prevKeys[i];
+    if (key === "onRenderInvalidated" || key === "stateInitializers") {
+      continue;
+    }
+    if (!(key in next) || !Object.is(prev[key], next[key])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+const subtreeObserverCache = new WeakMap<
+  SubDeps,
+  React.ComponentType<CanvasSubtreeObserverProps>
+>();
+
+function getCanvasSubtreeObserver(
+  sub: SubDeps,
+): React.ComponentType<CanvasSubtreeObserverProps> {
+  const cached = subtreeObserverCache.get(sub);
+  if (cached) {
+    return cached;
+  }
+  const CanvasSubtreeObserver: React.FC<CanvasSubtreeObserverProps> = ({
+    viewCtx,
+    node,
+    ctx,
+  }) => {
+    const input = viewCtx.canvasRenderOwner.observerInput(viewCtx, node, ctx);
+    const retainedRef = sub.React.useRef<{
+      viewCtx: ViewCtx;
+      node: TplTag;
+      ctx: RenderingCtx;
+      input: ReturnType<typeof viewCtx.canvasRenderOwner.observerInput>;
+      source: CanvasObservedRenderSource;
+    } | null>(null);
+    const retained = retainedRef.current;
+    const source =
+      retained &&
+      !retained.source.isDisposed &&
+      retained.viewCtx === viewCtx &&
+      retained.node === node &&
+      retained.input === input &&
+      sameSubtreeCtx(retained.ctx, ctx)
+        ? retained.source
+        : new CanvasObservedRenderSource(
+            viewCtx,
+            (onRenderInvalidated) =>
+              renderWithStateInitializers(
+                { ...ctx, onRenderInvalidated },
+                (scope) => renderTplNode(node, scope),
+              ),
+            input,
+            undefined,
+            true,
+          );
+    sub.React.useLayoutEffect(() => {
+      retainedRef.current = { viewCtx, node, ctx, input, source };
+    }, [viewCtx, node, ctx, input, source]);
+    return sub.React.createElement(sub.CanvasObserver, { source });
+  };
+  const MemoSubtreeObserver = sub.React.memo(
+    CanvasSubtreeObserver,
+    (prev, next) =>
+      prev.viewCtx === next.viewCtx &&
+      prev.node === next.node &&
+      sameSubtreeCtx(prev.ctx, next.ctx),
+  );
+  MemoSubtreeObserver.displayName = "CanvasSubtreeObserver";
+  subtreeObserverCache.set(sub, MemoSubtreeObserver);
+  return MemoSubtreeObserver;
+}
+
+const pxDimensionRe = /^\d+(?:\.\d+)?px$/;
+
+function hasFixedPositionRule(
+  rs: VariantSetting["rs"],
+  seen: Set<VariantSetting["rs"]>,
+): boolean {
+  if (seen.has(rs)) {
+    return false;
+  }
+  seen.add(rs);
+  if (rs.values["position"] === "fixed") {
+    return true;
+  }
+  return rs.mixins.some((mixin) => hasFixedPositionRule(mixin.rs, seen));
+}
+
+function hasFixedPositionDescendant(root: TplTag): boolean {
+  const seen = new Set<TplNode>();
+  const seenRules = new Set<VariantSetting["rs"]>();
+  const queue: TplNode[] = [...root.children];
+  for (let i = 0; i < queue.length; i++) {
+    const cur = queue[i];
+    if (!cur || seen.has(cur)) {
+      continue;
+    }
+    seen.add(cur);
+    if (isKnownTplTag(cur) || isKnownTplComponent(cur)) {
+      for (const vs of cur.vsettings) {
+        if (hasFixedPositionRule(vs.rs, seenRules)) {
+          return true;
+        }
+      }
+    }
+    if (isKnownTplTag(cur)) {
+      queue.push(...cur.children);
+    } else if (isKnownTplSlot(cur)) {
+      queue.push(...cur.defaultContents);
+    } else if (isKnownTplComponent(cur)) {
+      for (const vs of cur.vsettings) {
+        for (const arg of vs.args) {
+          if (isKnownRenderExpr(arg.expr)) {
+            queue.push(...arg.expr.tpl);
+          }
+        }
+      }
+      if (cur.component.tplTree) {
+        queue.push(cur.component.tplTree);
+      }
+    }
+  }
+  return false;
+}
+
+function getContentVisibilityStyle(
+  node: TplTag,
+  ctx: RenderingCtx,
+  effectiveVs: EffectiveVariantSetting,
+  existingStyle: Record<string, any> | undefined,
+): { contentVisibility: "auto"; containIntrinsicSize: string } | undefined {
+  const clearExportDep = () => {
+    ctx.viewCtx.canvasRenderOwner.setExportContentVisibilityInput?.(ctx, false);
+    return undefined;
+  };
+  if (!canObserveChildSubtree(node)) {
+    return clearExportDep();
+  }
+  let dots = 0;
+  for (let i = 0; i < ctx.valKey.length; i++) {
+    if (ctx.valKey.charCodeAt(i) === 46 && ++dots > 4) {
+      return clearExportDep();
+    }
+  }
+  const rsh = effectiveVs.rsh();
+  const overflow = rsh.getRaw("overflow");
+  if (overflow !== "hidden" && overflow !== "clip") {
+    return clearExportDep();
+  }
+  const position = rsh.getRaw("position");
+  if (position === "fixed" || position === "sticky") {
+    return clearExportDep();
+  }
+  const width = rsh.getRaw("width");
+  const height = rsh.getRaw("height");
+  if (!width || !height || !pxDimensionRe.test(width) || !pxDimensionRe.test(height)) {
+    return clearExportDep();
+  }
+  if (
+    existingStyle != null &&
+    (Object.prototype.toString.call(existingStyle) !== "[object Object]" ||
+      "contentVisibility" in existingStyle ||
+      "content-visibility" in existingStyle)
+  ) {
+    return clearExportDep();
+  }
+  // content-visibility: auto establishes contain: layout style paint, which
+  // would trap position: fixed descendants inside the container box instead of
+  // letting them position relative to the viewport like exported renders.
+  if (hasFixedPositionDescendant(node)) {
+    return clearExportDep();
+  }
+  const frameInfo = ctx.viewCtx.canvasCtx.frameInfo?.(ctx.viewCtx);
+  ctx.viewCtx.canvasRenderOwner.setExportContentVisibilityInput?.(ctx, !!frameInfo);
+  if (frameInfo?.getState().exporting) {
+    return undefined;
+  }
+  return {
+    contentVisibility: "auto",
+    containIntrinsicSize: `${width} ${height}`,
+  };
+}
+
 function deriveTplTagChildren(
   node: TplTag,
   ctx: RenderingCtx,
@@ -2704,12 +2944,25 @@ function deriveTplTagChildren(
   } else if (evaledAttrs.children) {
     return evaledAttrs.children;
   } else if (node.children.length > 0) {
-    const children = node.children.flatMap((child) =>
-      renderTplNode(child, {
+    const splitObservers = canSplitContainerObservers(node, ctx);
+    const SubtreeObserver = splitObservers
+      ? getCanvasSubtreeObserver(ctx.sub)
+      : undefined;
+    const children = node.children.flatMap((child) => {
+      const childCtx: RenderingCtx = {
         ...ctx,
         valKey: ctx.valKey + "." + child.uuid,
-      }),
-    );
+      };
+      if (SubtreeObserver && isTplTag(child) && canObserveChildSubtree(child)) {
+        return r(SubtreeObserver, {
+          key: child.uuid,
+          viewCtx: ctx.viewCtx,
+          node: child,
+          ctx: childCtx,
+        });
+      }
+      return renderTplNode(child, childCtx);
+    });
     if (children.length === 1) {
       return children[0];
     }

@@ -8,7 +8,8 @@ import { isKnownArenaFrame, isKnownTplComponent, isKnownTplTag, isKnownTplSlot, 
 /** Authored chrome inputs; themed/resolved CSS stays with the native style owner. */
 export function hoverBoxModelFields(view: ViewCtx, target: HoverBoxTarget, field: Parameters<CanvasViewFieldRecipe>[0]) {
   const frame = isKnownArenaFrame(target) ? target : view.arenaFrame();
-  field(frame, "name", "width", "height", "viewMode", "top", "left", "container", "targetVariants", "pinnedVariants", "targetGlobalVariants", "pinnedGlobalVariants");
+  field(frame, "name", "width", "height", "viewMode", "top", "left", "sourceFrame", "container", "targetVariants", "pinnedVariants", "targetGlobalVariants", "pinnedGlobalVariants");
+  if (frame.sourceFrame) { field(frame.sourceFrame, "width", "height", "widthMode", "heightMode"); }
   field(frame.container, "component"); field(frame.container.component, "name", "type", "tplTree");
   const tpl = isKnownArenaFrame(target) ? view.valState().maybeValUserRoot()?.tpl : target.focusObj.tpl;
   canvasVariantChromeFields(view.site, view.currentComponent(), tpl, field);

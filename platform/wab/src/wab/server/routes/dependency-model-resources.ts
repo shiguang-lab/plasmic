@@ -1,3 +1,7 @@
+import {
+  sendJsonWithOptionalBrotli,
+  sendRawJsonWithOptionalBrotli,
+} from "@/wab/server/routes/brotli-json";
 import { getMigratedBundle } from "@/wab/server/db/BundleMigrator";
 import { loadDepPackages } from "@/wab/server/db/DbBundleLoader";
 import { ForbiddenError } from "@/wab/server/db/DbMgr";
@@ -89,8 +93,9 @@ export function withDependencyModelResources(handler: (req: Request, res: Respon
     try {
       if (!pending) { finish?.(); return; } // Send bodyless 304 only after commit.
       const payload = await dependencyModelResources(req, pending.payload);
+      pending = undefined;
       res.setHeader("Cache-Control", "private, no-store");
-      res.json(payload);
+      await sendJsonWithOptionalBrotli(req, res, payload, (body) => json.call(res, body));
     } catch (error) { next(error); }
   };
 }
@@ -126,9 +131,8 @@ export async function getDependencyModelResource(req: Request, res: Response) {
     }
   }
   const body = ensure(await repository.findOne(resource.id, { select: ["model"] }), "Dependency model resource disappeared").model;
-  res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
   res.setHeader("X-Plasmic-Model-Resource", JSON.stringify({ id: resource.id, digest: resource.digest }));
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.send(body);
+  await sendRawJsonWithOptionalBrotli(req, res, body);
 }

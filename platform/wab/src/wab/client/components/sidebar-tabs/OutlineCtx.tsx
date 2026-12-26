@@ -137,11 +137,53 @@ export class OutlineCtx {
       ? initial
       : undefined;
   };
+  private readExpansionState = () => ({
+    expandAll: this.hasQuery(),
+    isExpanded: (key: string) => this.isExpanded(key as OutlineNodeKey),
+  });
+  private subscribeExpansionState = (onChange: () => void) =>
+    this.stateStore.subscribe((next, prev) => {
+      if (next.expanded !== prev.expanded || next.query !== prev.query) {
+        onChange();
+      }
+    });
+  private boundExpansion?: { view: ViewCtx; unbind: () => void };
+  bindExpansionForView = (view = this.viewCtx()) => {
+    if (!this.connected || !view) {
+      this.boundExpansion?.unbind();
+      this.boundExpansion = undefined;
+      return;
+    }
+    if (this.boundExpansion?.view === view) {
+      return;
+    }
+    this.boundExpansion?.unbind();
+    this.boundExpansion = undefined;
+    const modelInput = getOutlineModelInput(view);
+    if (modelInput.bindExpansion) {
+      const unbind = modelInput.bindExpansion(
+        this.readExpansionState,
+        this.subscribeExpansionState,
+      );
+      this.boundExpansion = { view, unbind };
+    }
+  };
   private rootTree: { view: ViewCtx; input: readonly unknown[]; node: OutlineNode | undefined } | undefined;
   rootTreeNode = () => {
+    if (!this.connected) {
+      this.bindExpansionForView(undefined);
+      this.rootTree = undefined;
+      return null;
+    }
     const view = this.viewCtx();
-    if (!view) { this.rootTree = undefined; return null; }
-    const input = getOutlineModelInput(view).getTreeState();
+    if (!view) {
+      this.bindExpansionForView(undefined);
+      this.rootTree = undefined;
+      return null;
+    }
+    this.bindExpansionForView(view);
+    const modelInput = getOutlineModelInput(view);
+    const input = modelInput.getTreeState();
     if (!input.length) { this.rootTree = undefined; return null; }
     // Expansion and focus choose visible rows; they do not change the tree's
     // model/variant/runtime metadata.
@@ -169,16 +211,50 @@ export class OutlineCtx {
   };
 
   private disposals: (() => void)[] = [];
+  private connected = false;
+  get isConnected() {
+    return this.connected;
+  }
 
   constructor(
     private studioCtx: StudioCtx,
     query: string,
     private artboardFrame?: ArenaFrame,
+    autoConnect = true,
   ) {
     this.stateStore = createOutlineStateStore(new Matcher(query));
-    patchOutlineState(this.stateStore, { query });
+    patchOutlineState(this.stateStore, { query, connected: false });
     this.fillVisibleSet();
+    this.lastFocusedKey = this.focusedNodeKeyPath()[0];
+    if (autoConnect) {
+      this.connect();
+    }
+  }
 
+  connect() {
+    if (this.connected) {
+      return;
+    }
+    this.connected = true;
+    const { studioCtx } = this;
+    const pruneDepartedFrames = (frames: readonly (ArenaFrame | undefined)[]) => {
+      const current = new Set(frames);
+      const departed = [...this.frameOutlines].filter(([frame]) => !current.has(frame));
+      const staleExpanded = [...this.expandedFrames.keys()].filter((frame) => !current.has(frame));
+      if (!departed.length && !staleExpanded.length) { return; }
+      const expandedFrames = new Map(this.expandedFrames);
+      for (const [frame] of departed) {
+        this.frameOutlines.delete(frame);
+        expandedFrames.delete(frame);
+      }
+      for (const frame of staleExpanded) {
+        expandedFrames.delete(frame);
+      }
+      // Subscribers may synchronously read their previous arena. Publish only
+      // after the entire old roster is detached, never while iterating it.
+      try { patchOutlineState(this.stateStore, { expandedFrames }); }
+      finally { departed.forEach(([, outline]) => outline.dispose()); }
+    };
     this.disposals.push(
       studioCtx.commentsCtx.store.subscribe((state, previous) => {
         if (
@@ -187,20 +263,6 @@ export class OutlineCtx {
         ) {
           this.updateVisible();
         }
-      }),
-      subscribeStudioArena(studioCtx, (state) => state.frames, (frames) => {
-        const current = new Set(frames.map((ref) => studioCtx.modelSnapshots.resolve(ref)));
-        const departed = [...this.frameOutlines].filter(([frame]) => !current.has(frame));
-        if (!departed.length) { return; }
-        const expandedFrames = new Map(this.expandedFrames);
-        for (const [frame] of departed) {
-          this.frameOutlines.delete(frame);
-          expandedFrames.delete(frame);
-        }
-        // Subscribers may synchronously read their previous arena. Publish only
-        // after the entire old roster is detached, never while iterating it.
-        try { patchOutlineState(this.stateStore, { expandedFrames }); }
-        finally { departed.forEach(([, outline]) => outline.dispose()); }
       }),
       subscribeStudioSelection(studioCtx, (state) => state.view, () => this.syncSelection()),
       subscribeFocusedViewSelection(studioCtx, (state) => state.targets[0] ?? state.tpls[0] ?? null, () => this.syncSelection()),
@@ -213,7 +275,15 @@ export class OutlineCtx {
         }
       }),
     );
-    this.lastFocusedKey = this.focusedNodeKeyPath()[0];
+    if (!this.artboardFrame) {
+      this.disposals.push(
+        subscribeStudioArena(studioCtx, (state) => state.frames, (frames) => {
+          pruneDepartedFrames(frames.map((ref) => studioCtx.modelSnapshots.resolve(ref)));
+        }),
+      );
+      pruneDepartedFrames(getArenaFrames(studioCtx.currentArena));
+      this.frameOutlines.forEach((outline) => outline.connect());
+    }
     this.syncSelection();
   }
 
@@ -226,7 +296,7 @@ export class OutlineCtx {
       let lastViewedArtboard = state.lastViewedArtboard;
       let expandedFrames = state.expandedFrames;
       let expanded = state.expanded;
-      if (arena && view && getArenaFrames(arena).includes(view.arenaFrame())) {
+      if (!this.artboardFrame && arena && view && getArenaFrames(arena).includes(view.arenaFrame())) {
         const previous = lastViewedArtboard;
         if (previous?.arena !== arena || previous.frame !== view.arenaFrame()) {
           lastViewedArtboard = { arena, frame: view.arenaFrame() };
@@ -236,7 +306,7 @@ export class OutlineCtx {
       if (path.length && (revealSelection || !arrayEq(path, this.lastFocusedPath))) {
         const ancestors = path.slice(1);
         const frame = view?.arenaFrame();
-        if (frame && (ancestors.length || revealSelection) && expandedFrames.get(frame) !== true) {
+        if (!this.artboardFrame && frame && (ancestors.length || revealSelection) && expandedFrames.get(frame) !== true) {
           expandedFrames = new Map(expandedFrames).set(frame, true);
         }
         if (ancestors.some((key) => expanded.get(key) !== true)) {
@@ -249,22 +319,32 @@ export class OutlineCtx {
       const focusedKey = path[0];
       const focusChanged = focusedKey !== this.lastFocusedKey;
       this.lastFocusedKey = focusedKey;
-      patchOutlineState(this.stateStore, { lastViewedArtboard, expandedFrames, expanded });
+      patchOutlineState(this.stateStore, {
+        lastViewedArtboard,
+        expandedFrames,
+        expanded,
+        connected: this.connected,
+      });
       if ((focusChanged || revealSelection) && this.hasQuery() && focusedKey && !this.isVisible(focusedKey)) { this.clearQuery(); }
   }
 
   dispose() {
+    this.connected = false;
     this.rootTree = undefined;
     this.updateVisible.cancel();
-    this.disposals.forEach((d) => d());
+    this.boundExpansion?.unbind();
+    this.boundExpansion = undefined;
+    const disposals = this.disposals;
+    this.disposals = [];
+    disposals.forEach((d) => d());
     this.frameOutlines.forEach((outline) => outline.dispose());
-    this.frameOutlines.clear();
+    patchOutlineState(this.stateStore, { connected: false });
   }
 
   getFrameOutline(frame: ArenaFrame) {
     let outline = this.frameOutlines.get(frame);
     if (!outline) {
-      outline = new OutlineCtx(this.studioCtx, "", frame);
+      outline = new OutlineCtx(this.studioCtx, "", frame, this.connected);
       this.frameOutlines.set(frame, outline);
     }
     return outline;

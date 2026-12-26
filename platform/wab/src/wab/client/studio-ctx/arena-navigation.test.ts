@@ -7,7 +7,7 @@ import { ComponentType } from "@/wab/shared/core/components";
 import { getDedicatedArena } from "@/wab/shared/core/sites";
 import { Box, Pt } from "@/wab/shared/geom";
 import { SEARCH_PARAM_COMMENT } from "@/wab/shared/route/app-routes";
-import { mkArenaFrame, mkMixedArena } from "@/wab/shared/Arenas";
+import { mkArenaFrame, mkMixedArena, updateAutoDerivedFrameWidth } from "@/wab/shared/Arenas";
 import { TplMgr } from "@/wab/shared/TplMgr";
 import { createSite } from "@/wab/shared/core/sites";
 import { waitFor } from "@testing-library/react";
@@ -157,5 +157,47 @@ it("keeps comment navigation and explicit stop-watching behavior on the same are
     expect(sc.watchPlayerId).toBeNull();
   } finally {
     await dispose();
+  }
+});
+
+it("fits a mixed arena synchronously on first switch from an empty arena using live hug width", async () => {
+  vi.spyOn(ViewCtx.prototype, "isVisible").mockReturnValue(false);
+  const site = createSite();
+  const component = new TplMgr({ site }).addComponent({ name: "WidePage", type: ComponentType.Plain });
+  const cover = mkMixedArena("Cover");
+  const wide = mkMixedArena("Wide");
+  const frame = mkArenaFrame({ site, component, name: "WidePage", width: 800, height: 6480, left: 0, top: 0 });
+  frame.widthMode = "hug";
+  wide.children.push(frame);
+  site.arenas.push(cover, wide);
+  updateAutoDerivedFrameWidth(frame, 11565);
+
+  const { studioCtx: sc } = fakeStudioCtx({ site, initialUrl: "/projects/test?arena_type=custom&arena=Cover" });
+  const dom = mock<DomActions>();
+  const viewport = new ViewportCtx({
+    dom, initialArena: cover,
+    initialClipperBox: new Box(0, 0, 1440, 900),
+    initialClipperScroll: Pt.zero(),
+  });
+  sc.viewportCtx = viewport;
+  const closedRightPane = document.createElement("div");
+  closedRightPane.className = "canvas-editor__right-pane";
+  closedRightPane.getBoundingClientRect = () => ({ left: 1448, right: 1688, top: 58, bottom: 848, width: 240, height: 790, x: 1448, y: 58, toJSON: () => ({}) });
+  document.body.appendChild(closedRightPane);
+  try {
+    await waitFor(() => expect(sc.initialRouteReady).toBe(true));
+    expect(viewport.scale()).toBe(1);
+    dom.scaleTo.mockClear();
+
+    sc.switchToArena(wide);
+
+    const expectedScale = Math.min((1440 - 40 - 268) / 11565, (900 - 40 - 80) / 6480, 1);
+    expect(sc.currentArena).toBe(wide);
+    expect(viewport.scale()).toBeCloseTo(expectedScale, 5);
+    expect(dom.scaleTo).toHaveBeenCalledWith(expect.closeTo(expectedScale, 5), false);
+  } finally {
+    closedRightPane.remove();
+    viewport.dispose();
+    sc.dispose();
   }
 });

@@ -3,6 +3,7 @@ import { ModelSnapshots } from "@/wab/client/studio-ctx/model-snapshots";
 import { StudioArenaState } from "@/wab/client/studio-ctx/studio-arena-state";
 import { StudioRenderPolicy } from "@/wab/client/studio-ctx/studio-render-policy";
 import type { StudioCtx, ModelCommit } from "@/wab/client/studio-ctx/StudioCtx";
+import { RSH } from "@/wab/shared/RuleSetHelpers";
 import { TplMgr } from "@/wab/shared/TplMgr";
 import { mkVar } from "@/wab/shared/core/lang";
 import type { ModelChange } from "@/wab/shared/core/observable-model";
@@ -26,8 +27,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 it("updates iframe scalar consumers and the committed native URL across real model and mode changes", async () => {
   const site = createSite();
-  const component = mkComponent({ name: "Owner", type: ComponentType.Plain, tplTree: mkTplTagX("div") });
-  site.components.push(component);
+  const component = new TplMgr({ site }).addComponent({ name: "Owner", type: ComponentType.Plain });
   const frame = mkArenaFrame({ site, component, name: "Target", width: 100, height: 100 });
   const target = mkMixedArena("Target", [frame]); site.arenas.push(mkMixedArena("Empty"), target);
   const { studioCtx: studio } = fakeStudioCtx({ site, initialUrl: "/projects/test?arena_type=custom&arena=Empty" });
@@ -78,9 +78,9 @@ it("updates iframe scalar consumers and the committed native URL across real mod
 
 it("installs final policy and full-content output before actual Studio model field subscribers", async () => {
   const site = createSite();
-  const component = mkComponent({ name: "Owner", type: ComponentType.Plain, tplTree: mkTplTagX("div") });
-  site.components.push(component);
+  const component = new TplMgr({ site }).addComponent({ name: "Owner", type: ComponentType.Plain });
   const frame = mkArenaFrame({ site, component, name: "Target", width: 100, height: 100 });
+  frame.viewMode = "centered";
   const empty = mkMixedArena("Empty"), target = mkMixedArena("Target", [frame]); site.arenas.push(empty, target);
   const { studioCtx: studio } = fakeStudioCtx({ site, initialUrl: "/projects/test?arena_type=custom&arena=Empty" });
   await waitFor(() => expect(studio.initialRouteReady).toBe(true));
@@ -90,7 +90,7 @@ it("installs final policy and full-content output before actual Studio model fie
   vi.mocked(view.canvasCtx.prepareFrameInfo).mockImplementation(() => frameInfo.prepare());
   vi.mocked(view.canvasCtx.frameInfo).mockReturnValue(frameInfo.store);
   const observations: boolean[] = [];
-  const off = studio.modelSnapshots.field(component, "type").subscribe(() => {
+  const off = studio.modelSnapshots.field(frame, "viewMode").subscribe(() => {
     observations.push(frameInfo.store.getState().fullPageHeight);
     expect(studio.renderPolicy.store.getState().interactive).toBe(false);
     expect(frameInfo.store.getState().isHeightAutoDerived).toBe(true);
@@ -99,7 +99,12 @@ it("installs final policy and full-content output before actual Studio model fie
     studio.setFullPageHeightOverride(true);
     studio.isInteractiveMode = true;
     expect(frameInfo.store.getState().fullPageHeight).toBe(false);
-    await studio.changeUnsafe(() => { component.type = ComponentType.Page; frame.viewMode = "stretch"; studio.isInteractiveMode = false; });
+    await studio.changeUnsafe(() => {
+      component.type = ComponentType.Plain;
+      frame.viewMode = "stretch";
+      RSH(ensure(component.tplTree.vsettings[0], "Base root settings").rs, component.tplTree).set("width", "stretch");
+      studio.isInteractiveMode = false;
+    });
     expect(observations).toEqual([true]);
     expect(frameInfo.store.getState().fullPageHeight).toBe(true);
   } finally { off(); frameInfo.dispose(); studio.dispose(); }

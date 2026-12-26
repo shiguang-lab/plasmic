@@ -1,4 +1,4 @@
-import { useCanvasGeometry } from "@/wab/client/studio-ctx/viewport-state";
+import { useCanvasZoom } from "@/wab/client/studio-ctx/viewport-state";
 import { useFreestyleState } from "@/wab/client/studio-ctx/canvas-insert-state";
 import { NodeTargeter } from "@/wab/client/Dnd";
 import { resizeRect } from "@/wab/client/FreestyleManipulator";
@@ -27,13 +27,28 @@ import $ from "jquery";
 import React, { useState } from "react";
 
 export function FreestyleBoxContent() {
-  const [targeter, setTargeter] = useState<NodeTargeter | undefined>(undefined);
   const studioCtx = useStudioCtx();
-  const { scale: viewportZoom } = useCanvasGeometry(studioCtx);
   const freestyleState = useFreestyleState(studioCtx);
   if (!freestyleState) {
     return null;
   }
+  return (
+    <FreestyleBoxActive
+      studioCtx={studioCtx}
+      freestyleState={freestyleState}
+    />
+  );
+}
+
+function FreestyleBoxActive({
+  studioCtx,
+  freestyleState,
+}: {
+  studioCtx: ReturnType<typeof useStudioCtx>;
+  freestyleState: NonNullable<ReturnType<typeof useFreestyleState>>;
+}) {
+  const [targeter, setTargeter] = useState<NodeTargeter | undefined>(undefined);
+  const viewportZoom = useCanvasZoom(studioCtx);
 
   function getClientRect(e: XDraggableEvent) {
     // Maintain proportion.

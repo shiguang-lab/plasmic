@@ -38,6 +38,7 @@ async function fixture() {
     getArenaFrames(studioCtx.currentArena)[0],
     "Frame missing",
   );
+  frame.heightMode = "hug";
   // Replace the fake environment's canvas, which never finishes rendering.
   for (const view of studioCtx.viewCtxs) { studioCtx.disposeViewCtx(view); }
   const { view: vc } = fakeRegistryViewCtx(studioCtx, frame);

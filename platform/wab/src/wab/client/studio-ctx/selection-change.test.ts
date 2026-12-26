@@ -296,7 +296,7 @@ it("coalesces canvas observers and refreshes selection DOM without an evaluation
     studioCtx: { hasPendingModelChanges: () => false },
     syncQueue: { idle: () => true },
     canvasCtx: {
-      Sub: { ReactDOM: { unstable_batchedUpdates: (f: () => void) => f() } },
+      Sub: { React: {}, ReactDOM: { unstable_batchedUpdates: (f: () => void) => f() } },
     },
     updateCtxPostChange: update,
   });
@@ -321,7 +321,7 @@ it("leaves queued observers to an in-progress evaluation instead of polling paus
     studioCtx: { hasPendingModelChanges: () => false },
     syncQueue: { idle: () => false },
     canvasCtx: {
-      Sub: { ReactDOM: { unstable_batchedUpdates: (f: () => void) => f() } },
+      Sub: { React: {}, ReactDOM: { unstable_batchedUpdates: (f: () => void) => f() } },
     },
   });
   try {
@@ -334,6 +334,32 @@ it("leaves queued observers to an in-progress evaluation instead of polling paus
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("sends model canvas redraws through startTransition and keeps selection redraws urgent", () => {
+  const render = vi.fn();
+  const startTransition = vi.fn((fn: () => void) => fn());
+  const batched = vi.fn((fn: () => void) => fn());
+  const view: ViewCtx = Object.assign(Object.create(ViewCtx.prototype), {
+    _canvasRerenderQueue: new Set(),
+    canvasErrorObservers: new Set(),
+    pendingUrgentCanvasRender: false,
+    canvasCtx: {
+      Sub: { React: { startTransition }, ReactDOM: { unstable_batchedUpdates: batched } },
+    },
+  });
+  view.addRerenderObserver(render);
+  view.flushRerenderQueue();
+  expect(startTransition).toHaveBeenCalledOnce();
+  expect(batched).not.toHaveBeenCalled();
+  expect(render).toHaveBeenCalledOnce();
+
+  Object.assign(view, { pendingUrgentCanvasRender: true });
+  view.addRerenderObserver(render);
+  view.flushRerenderQueue();
+  expect(startTransition).toHaveBeenCalledOnce();
+  expect(batched).toHaveBeenCalledOnce();
+  expect(render).toHaveBeenCalledTimes(2);
 });
 
 it("resolves a selected tpl to its ValNode and DOM when hidden content mounts later", async () => {

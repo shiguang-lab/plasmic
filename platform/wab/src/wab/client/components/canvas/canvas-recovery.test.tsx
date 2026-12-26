@@ -79,6 +79,23 @@ it("latches a persistent component error, cleans abandoned observers and recover
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it("commits observer updates scheduled through startTransition", async () => {
+  const value = createStore(() => "初始");
+  const { view, useObserver } = fixture(value);
+  function Observer() { return useObserver(() => <span>{value.getState()}</span>); }
+  const result = render(<Observer />);
+  expect(result.getByText("初始")).toBeTruthy();
+  await act(() => {
+    React.startTransition(() => {
+      value.setState("过渡更新", true);
+      view.flushRerenderQueue();
+    });
+  });
+  expect(result.getByText("过渡更新")).toBeTruthy();
+  result.unmount();
+  expect(view.canvasObservers.size).toBe(0);
+});
+
 it("keeps committed observers reactive through StrictMode and cleans them on unmount", async () => {
   const value = createStore(() => "初始");
   const { view, useObserver } = fixture(value);

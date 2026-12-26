@@ -28631,7 +28631,7 @@
         }
       },
       "deps": [],
-      "version": "258-add-page-href-encode"
+      "version": "261-add-arena-frame-source-frame"
     }
   ],
   [
@@ -29164,7 +29164,8 @@
         "-qCAxcztGIpT": {
           "name": "Custom arena 1",
           "children": [{ "__ref": "2wyRRsMWxMmv" }],
-          "__type": "Arena"
+          "__type": "Arena",
+          "metadata": {}
         },
         "wBKcNC-CYQgY": {
           "uuid": "wz4dcMinLV-c",
@@ -29733,7 +29734,10 @@
           "name": "",
           "top": 0,
           "left": 0,
-          "__type": "ArenaFrame"
+          "__type": "ArenaFrame",
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": { "__ref": "u8qOpdIbrd0t" }
         },
         "PqB6vjWzWP5n": {
           "tag": "div",
@@ -29868,12 +29872,15 @@
           "name": "",
           "top": null,
           "left": null,
-          "__type": "ArenaFrame"
+          "__type": "ArenaFrame",
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "u8qOpdIbrd0t": {
           "uuid": "Pa7f9vC1JyKN",
-          "width": 414,
-          "height": 736,
+          "width": 800,
+          "height": 800,
           "container": { "__ref": "hne1zrOdJ1G1" },
           "lang": "English",
           "pinnedVariants": {},
@@ -29885,7 +29892,10 @@
           "name": "",
           "top": null,
           "left": null,
-          "__type": "ArenaFrame"
+          "__type": "ArenaFrame",
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "RTaW1NL4YcSU": {
           "name": null,
@@ -30991,7 +31001,10 @@
           "name": "",
           "top": null,
           "left": null,
-          "__type": "ArenaFrame"
+          "__type": "ArenaFrame",
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "N92SOrazl1KK": {
           "uuid": "NakeRVnmBzPR",
@@ -31008,7 +31021,10 @@
           "name": "",
           "top": null,
           "left": null,
-          "__type": "ArenaFrame"
+          "__type": "ArenaFrame",
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "z1VikJBkhKQ-": {
           "name": null,
@@ -31496,7 +31512,7 @@
         }
       },
       "deps": ["bbf34eb7-5aa4-44fe-af7b-9f0012f91a1f"],
-      "version": "258-add-page-href-encode"
+      "version": "261-add-arena-frame-source-frame"
     }
   ]
 ]

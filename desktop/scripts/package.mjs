@@ -127,6 +127,8 @@ const outputs = await build({
     publish: { provider: "generic", channel: "latest", url: `${config.updateUrl}/${platform}/${arch}/`, useMultipleRangeRequest: false },
     releaseInfo: releaseNotes ? { releaseNotes } : undefined,
     mac: { target: ["dmg", "zip"], icon: "assets/icon.icns", identity: signingCertificate ? signingCertificate.fingerprint.replaceAll(":", "") : "-", type: "development", hardenedRuntime: false, notarize: false,
+      // Local dev builds skip remote TSA calls so signing doesn't stall on every locale.pak.
+      ...(manifest.build?.kind === "local" || process.env.PLASMIC_MAC_SKIP_TIMESTAMP === "1" ? { timestamp: "none" } : {}),
       // Match the released signature layout on both macOS ARM build runners.
       additionalArguments: ["--pagesize", "4096"],
       // Start without a Dock identity before JavaScript can distinguish --mcp.

@@ -1638,7 +1638,8 @@
       "name": "",
       "top": null,
       "left": null,
-      "__type": "ArenaFrame"
+      "__type": "ArenaFrame",
+      "sourceFrame": null
     },
     "SZ8Sc30SR_Uc": {
       "name": null,
@@ -1710,7 +1711,8 @@
       "name": "",
       "top": null,
       "left": null,
-      "__type": "ArenaFrame"
+      "__type": "ArenaFrame",
+      "sourceFrame": null
     },
     "ynvOMSAhxoW3": {
       "name": null,
@@ -1800,7 +1802,8 @@
       "name": "",
       "top": null,
       "left": null,
-      "__type": "ArenaFrame"
+      "__type": "ArenaFrame",
+      "sourceFrame": null
     },
     "ayKIAhk9TqrT": {
       "name": null,
@@ -1877,7 +1880,8 @@
       "name": "",
       "top": null,
       "left": null,
-      "__type": "ArenaFrame"
+      "__type": "ArenaFrame",
+      "sourceFrame": null
     },
     "RAZ0nf3Wu0xC": {
       "name": null,
@@ -1982,5 +1986,5 @@
     }
   },
   "deps": [],
-  "version": "260-add-arena-frame-size-modes"
+  "version": "261-add-arena-frame-source-frame"
 }

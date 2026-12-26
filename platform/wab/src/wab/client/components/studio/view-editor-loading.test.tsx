@@ -33,6 +33,7 @@ vi.mock("@/wab/client/components/canvas/CanvasDndOverlay", () => ({ CanvasDndOve
 vi.mock("@/wab/client/components/canvas/RichText/RichTextToolbar", () => ({ default: () => null }));
 vi.mock("@/wab/client/components/canvas/CanvasContentEditorControls", () => ({ CanvasContentEditorControls: () => null }));
 vi.mock("@/wab/client/components/studio/CanvasViewControls", () => ({ CanvasViewControls: () => null }));
+vi.mock("@/wab/client/components/studio/PageOverview", () => ({ PageOverview: () => <section aria-label="Pages overview" /> }));
 vi.mock("@/wab/client/components/studio/FocusedModeToolbar/FocusedModeToolbar", () => ({ FocusedModeToolbar: () => null }));
 vi.mock("@/wab/client/components/studio/GlobalCssVariables", () => ({ GlobalCssVariables: () => null }));
 vi.mock("@/wab/client/components/top-bar/TopBar", () => ({ TopBar: () => null }));
@@ -75,6 +76,22 @@ it("keeps the global mask and top-frame readiness closed until both target rende
     check(false);
     target.mockReturnValue(true); mounted.rerender(view(studioCtx)); check(false);
     act(() => studioCtx.startupStore.setState({viewportLoaded: true})); check(true);
+  } finally { mounted.unmount(); studioCtx.dispose(); }
+});
+
+it("reveals editor chrome while the canvas is still rendering, without marking editing ready", async () => {
+  const { studioCtx } = fakeStudioCtx();
+  await waitFor(() => expect(studioCtx.initialRouteReady).toBe(true));
+  vi.spyOn(studioCtx, "activeCanvasReady", "get").mockReturnValue(false);
+  vi.spyOn(studioCtx, "hasInitialEditorView", "get").mockReturnValue(false);
+  studioCtx.startupStore.setState({ viewportLoaded: true });
+  const mounted = render(view(studioCtx));
+  try {
+    expect(screen.getByTestId("studio-ready").dataset.showEditor).toBe("true");
+    expect(screen.getByTestId("studio-ready").textContent).toBe("false");
+    expect(screen.getByTestId("studio-loading")).toBeTruthy();
+    expect(screen.getByTestId("right-sidebar").dataset.loading).toBe("true");
+    expect(screen.getByTestId("left-sidebar")).toBeTruthy();
   } finally { mounted.unmount(); studioCtx.dispose(); }
 });
 

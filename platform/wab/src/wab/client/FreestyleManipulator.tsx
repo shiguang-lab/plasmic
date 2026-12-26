@@ -6,8 +6,14 @@ import { lazyDerefTokenRefsWithDeps } from "@/wab/commons/StyleToken";
 import {
   ensureActivatedScreenVariantsForFrameByWidth,
   getFrameHeight,
+  getFrameHeightMode,
   getFrameWidth,
+  getFrameWidthMode,
   isComponentArena,
+  setFrameAuthoredHeight,
+  setFrameAuthoredWidth,
+  setFrameHeightMode,
+  setFrameWidthMode,
 } from "@/wab/shared/Arenas";
 import {
   absmax,
@@ -153,21 +159,31 @@ export function mkFreestyleManipForFocusedFrame(
     set: (prop, val) => {
       if (validDimProps.includes(prop)) {
         const parsedVal = parsePx(val);
-        if (prop === "width" && focusedFrame.widthMode === "hug") {
-          focusedFrame.widthMode = "fixed";
+        if (prop === "width" && getFrameWidthMode(focusedFrame) === "hug") {
+          setFrameWidthMode(focusedFrame, "fixed");
         }
-        if (prop === "height" && focusedFrame.heightMode === "hug") {
-          focusedFrame.heightMode = "fixed";
+        if (prop === "height" && getFrameHeightMode(focusedFrame) === "hug") {
+          setFrameHeightMode(focusedFrame, "fixed");
         }
         if (isComponentArena(arena)) {
           // screen variants are explicitly managed in component arenas
-          focusedFrame[prop] = parsedVal;
+          if (prop === "width") {
+            setFrameAuthoredWidth(focusedFrame, parsedVal);
+          } else if (prop === "height") {
+            setFrameAuthoredHeight(focusedFrame, parsedVal);
+          } else {
+            focusedFrame[prop] = parsedVal;
+          }
           if (arena._focusedFrame === focusedFrame) {
             // We only want to activate screen variants in focus mode
             ensureActivatedScreenVariantsForFrameByWidth(sc.site, focusedFrame);
           }
         } else if (vc && (prop === "width" || prop === "height")) {
           vc.studioCtx.changeFrameSize({ dim: prop, amount: parsedVal });
+        } else if (prop === "width") {
+          setFrameAuthoredWidth(focusedFrame, parsedVal);
+        } else if (prop === "height") {
+          setFrameAuthoredHeight(focusedFrame, parsedVal);
         } else {
           focusedFrame[prop] = parsedVal;
         }

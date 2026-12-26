@@ -34,7 +34,6 @@ import { PlayerCursors } from "@/wab/client/components/canvas/Multiplayer/Player
 import RichTextToolbar from "@/wab/client/components/canvas/RichText/RichTextToolbar";
 import { Spotlight } from "@/wab/client/components/canvas/Spotlight";
 import { VariantsBar } from "@/wab/client/components/canvas/VariantsBar";
-import { PageOverview } from "@/wab/client/components/studio/PageOverview";
 import { CanvasArenaShell } from "@/wab/client/components/canvas/canvas-arena";
 import { CanvasClickTracker } from "@/wab/client/components/canvas/canvas-clicks";
 import { isCanvasModifierPressed } from "@/wab/client/components/canvas/canvas-interactions";
@@ -200,6 +199,15 @@ export class ViewEditorController {
       this.focusResetListener = undefined;
     }
 
+    if (this.panRafId !== undefined) {
+      cancelAnimationFrame(this.panRafId);
+      this.panRafId = undefined;
+    }
+    this.pendingPanEvent = undefined;
+    if (this.scrollRafId !== undefined) {
+      cancelAnimationFrame(this.scrollRafId);
+      this.scrollRafId = undefined;
+    }
     if (this.onClipperScrollListener) {
       canvasClipper?.removeEventListener(
         "scroll",
@@ -219,6 +227,32 @@ private initialFitFrameUuid?: string;
 private canvas = createRef<HTMLDivElement>();
 private canvasScaler = createRef<HTMLDivElement>();
 private onClipperScrollListener: (() => void) | null = null;
+private pendingPanEvent?: MouseEvent;
+private panRafId?: number;
+private scrollRafId?: number;
+private flushPendingScroll = () => {
+    if (this.scrollRafId !== undefined) {
+      cancelAnimationFrame(this.scrollRafId);
+      this.scrollRafId = undefined;
+      const viewportCtx = this.props.studioCtx.viewportCtx;
+      if (!this.disposed && this.canvasClipper && viewportCtx) {
+        viewportCtx.setScroll(
+          new Pt(this.canvasClipper.scrollLeft, this.canvasClipper.scrollTop),
+        );
+      }
+    }
+  };
+private flushPendingPan = () => {
+    if (this.panRafId !== undefined) {
+      cancelAnimationFrame(this.panRafId);
+      this.panRafId = undefined;
+    }
+    const pending = this.pendingPanEvent;
+    this.pendingPanEvent = undefined;
+    if (!this.disposed && pending && this.props.studioCtx.isPanning()) {
+      this.props.studioCtx.tryPanning(pending);
+    }
+  };
 private _dragState?: DragState;
   private get dragState() { return this._dragState; }
   private set dragState(value: DragState | undefined) { this._dragState = value; this.store.setState((previous) => previous.hasDrag === !!value ? previous : { hasDrag: !!value }); }
@@ -381,6 +415,7 @@ private cancelCanvasGesture = () => {
     this.stopGlobalInputs?.(); this.stopGlobalInputs = undefined;
     this.cancelMarquee();
     if (this.dragState) { this.endDrag(true); }
+    this.flushPendingPan();
     if (this.props.studioCtx.isPanning()) { this.props.studioCtx.endPanning(); }
     if (this.props.studioCtx.dragInsertState()) { this.props.studioCtx.setDragInsertState(undefined); }
   };
@@ -452,7 +487,12 @@ initializeCanvas = (canvasClipper: HTMLElement | null) => {
     // We need to make sure the wheel handler uses {passive: false} so that we
     // can call preventDefault / stopPropagation on it, to prevent the
     // browser from handling the wheel event
-    this.registerListener("wheel", this.props.studioCtx.handleCanvasWheel, {
+    this.registerListener("wheel", (e) => {
+      if (e.ctrlKey || e.metaKey) {
+        this.flushPendingScroll();
+      }
+      this.props.studioCtx.handleCanvasWheel(e);
+    }, {
       passive: false,
     }, canvasClipper);
 
@@ -567,11 +607,16 @@ initializeCanvas = (canvasClipper: HTMLElement | null) => {
             : "";
         },
         scrollTo: (scroll, smooth) => {
-          canvasClipper.scrollTo({
-            left: scroll.x,
-            top: scroll.y,
-            behavior: smooth ? "smooth" : "auto",
-          });
+          if (smooth) {
+            canvasClipper.scrollTo({
+              left: scroll.x,
+              top: scroll.y,
+              behavior: "smooth",
+            });
+          } else {
+            canvasClipper.scrollLeft = scroll.x;
+            canvasClipper.scrollTop = scroll.y;
+          }
         },
         scrollBy: (scroll, smooth) => {
           canvasClipper.scrollBy({
@@ -632,11 +677,21 @@ initializeCanvas = (canvasClipper: HTMLElement | null) => {
     this.focusResetListener = this.props.studioCtx.focusReset.add(this.resetInput);
 
     this.onClipperScrollListener = () => {
-      viewportCtx.setScroll(
-        new Pt(canvasClipper.scrollLeft, canvasClipper.scrollTop),
-      );
+      if (this.scrollRafId !== undefined) {
+        return;
+      }
+      this.scrollRafId = requestAnimationFrame(() => {
+        this.scrollRafId = undefined;
+        if (!this.disposed && this.canvasClipper === canvasClipper) {
+          viewportCtx.setScroll(
+            new Pt(canvasClipper.scrollLeft, canvasClipper.scrollTop),
+          );
+        }
+      });
     };
-    canvasClipper.addEventListener("scroll", this.onClipperScrollListener);
+    canvasClipper.addEventListener("scroll", this.onClipperScrollListener, {
+      passive: true,
+    });
 
     const shortcutHandlers = {
       SELECT_ALL: (e: KeyboardEvent) => {
@@ -1159,6 +1214,7 @@ private async handleMouseDown(
     // Panning has a higher precedence than anything else.
     if (e.button === 1 || this.props.studioCtx.isPanMode()) {
       if (getArenaFrames(this.props.studioCtx.currentArena).length) {
+        this.flushPendingScroll();
         this.props.studioCtx.startPanning(e);
       }
       e.preventDefault();
@@ -1500,6 +1556,13 @@ private async handleMouseMove(e: MouseEvent, vc: ViewCtx | undefined | null) {
     // Sometimes, especially in debug mode, your ctrl/meta key up event may be
     // lost due to focused in debug panel. Here we update the key status.
     this.props.studioCtx.tryUpdateKeyboardStatus(e);
+    if (this.props.studioCtx.isPanning()) {
+      this.pendingPanEvent = e;
+      if (this.panRafId === undefined) {
+        this.panRafId = requestAnimationFrame(this.flushPendingPan);
+      }
+      return;
+    }
     if (this.props.studioCtx.tryPanning(e)) {
       return;
     }
@@ -1904,6 +1967,7 @@ private async handleMouseUp(e: MouseEvent, vc: ViewCtx | undefined | null) {
       return;
     }
     if (this.props.studioCtx.isPanning()) {
+      this.flushPendingPan();
       this.props.studioCtx.endPanning();
       e.preventDefault(); // avoid generating a paste event on Linux
     }
@@ -2259,7 +2323,6 @@ export function ViewEditor_(props: ViewEditorProps) {
   React.useLayoutEffect(() => { dbg.viewEditor = controller; return () => { if (dbg.viewEditor === controller) { delete dbg.viewEditor; } controller.dispose(); }; }, [controller]);
   const {marqueeBox, hasDrag} = useStore(controller.store);
   const arenaInputs = useStore(studioCtx.arenaState.store);
-  const overview = useStore(studioCtx.pageOverviewOpenStore);
   const startup = useStore(studioCtx.startupStore);
   React.useLayoutEffect(() => {
     controller.applyInitialViewportLayout();
@@ -2272,8 +2335,8 @@ export function ViewEditor_(props: ViewEditorProps) {
   const readReady = React.useCallback(() => studioCtx.activeCanvasReady, [studioCtx]);
   const activeCanvasReady = React.useSyncExternalStore(subscribeReady, readReady, readReady);
   const canvasLoading = props.canvasLoading || !activeCanvasReady;
-  const showEditor = !props.canvasLoading && startup.routeLoaded && startup.viewportLoaded &&
-    (activeCanvasReady || studioCtx.hasInitialEditorView);
+  const chromeReady = !props.canvasLoading && startup.routeLoaded && startup.viewportLoaded;
+  const showEditor = chromeReady;
   const panelsHidden = props.panelsHidden;
   const world = useCurrentModelWorld(studioCtx);
   const mixed = useStore(world.models.field<Site, "arenas">(world.site, "arenas"));
@@ -2427,8 +2490,7 @@ export function ViewEditor_(props: ViewEditorProps) {
                   </StudioErrorBoundary>
                 )}
               </Scrollbar>
-              {overview && <PageOverview studio={studioCtx} />}
-              {!overview && !showEditor && (
+              {(!chromeReady || (!activeCanvasReady && !studioCtx.hasInitialEditorView)) && (
                 <StudioLoading />
               )}
               <CanvasDndOverlay container={canvasContainer} />
@@ -2453,16 +2515,14 @@ export function ViewEditor_(props: ViewEditorProps) {
                 </>
               )}
             </div>
-            {!overview && (
-              <StudioErrorBoundary
-                studioCtx={studioCtx}
-                resetKeys={[arenaInputs.current?.uid, viewCtx && !viewCtx.isDisposed ? viewCtx.arenaFrame().uid : undefined]}
-                fallbackWrapperClassName="canvas-editor__right-pane-viewport"
-                fallbackClassName="canvas-editor__right-pane flex flex-col items-center justify-center p-md gap-sm"
-              >
-                <RightPane studioCtx={studioCtx} canvasLoading={canvasLoading} />
-              </StudioErrorBoundary>
-            )}
+            <StudioErrorBoundary
+              studioCtx={studioCtx}
+              resetKeys={[arenaInputs.current?.uid, viewCtx && !viewCtx.isDisposed ? viewCtx.arenaFrame().uid : undefined]}
+              fallbackWrapperClassName="canvas-editor__right-pane-viewport"
+              fallbackClassName="canvas-editor__right-pane flex flex-col items-center justify-center p-md gap-sm"
+            >
+              <RightPane studioCtx={studioCtx} canvasLoading={canvasLoading} />
+            </StudioErrorBoundary>
           </div>
 
           <DevContainer

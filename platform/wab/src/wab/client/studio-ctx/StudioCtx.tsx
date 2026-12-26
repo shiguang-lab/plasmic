@@ -3,6 +3,10 @@ import { CanvasContentEditorIndex } from "@/wab/client/studio-ctx/canvas-content
 import { SingleRsStyleInputs } from "@/wab/client/studio-ctx/style-inputs";
 import { FrameHeights } from "@/wab/client/studio-ctx/frame-heights";
 import { StudioSaveState } from "@/wab/client/studio-ctx/save-state";
+import {
+  readArenaViewport,
+  writeArenaViewport,
+} from "@/wab/client/studio-ctx/arena-viewport-storage";
 import { StudioArenaState, type ArenaStatus, type StudioViewportSnapshot } from "@/wab/client/studio-ctx/studio-arena-state";
 import { subscribeStudioSelection, subscribeFocusedViewSelection } from "@/wab/client/studio-ctx/selection-state";
 import { StudioSelection } from "@/wab/client/studio-ctx/studio-selection";
@@ -185,6 +189,10 @@ import {
   getArenaType,
   getArenaUuidOrName,
   getFrameHeight,
+  getFrameHeightMode,
+  getFrameSizeOwner,
+  getFrameWidth,
+  getFrameWidthMode,
   getGridRowLabels,
   isComponentArena,
   isDedicatedArena,
@@ -192,6 +200,10 @@ import {
   isMixedArena,
   isPageArena,
   setFocusedFrame,
+  setFrameAuthoredHeight,
+  setFrameAuthoredWidth,
+  setFrameHeightMode,
+  setFrameWidthMode,
   syncArenaFrameSize,
   updateAutoDerivedFrameHeight,
 } from "@/wab/shared/Arenas";
@@ -428,6 +440,10 @@ import {
   summarizeChanges,
 } from "@/wab/shared/model/model-change-util";
 import { reorderPageArenaCols } from "@/wab/shared/page-arenas";
+import {
+  ensurePageOverviewArena,
+  findPageOverviewArena,
+} from "@/wab/shared/page-overview";
 import { getAccessLevelToResource, getUniqueUsersFromApiPermissions } from "@/wab/shared/perms";
 import {
   APP_ROUTES,
@@ -441,7 +457,9 @@ import {
   updateSummaryFromDeletedInstances,
 } from "@/wab/shared/server-updates-utils";
 import {
+  ChangeLogEntry,
   INITIAL_VERSION_NUMBER,
+  SemVerReleaseType,
   calculateSemVer,
   compareSites,
   extractSplitStatusDiff,
@@ -948,6 +966,19 @@ export class StudioCtx extends WithDbCtx {
       });
     }
 
+    const handlePageHide = () => {
+      if (this.currentArena && this.viewportCtx && this.focusedViewCtx()) {
+        this.persistArenaViewport(
+          this.currentArena,
+          this.getCurrentStudioViewportSnapshot(),
+        );
+      }
+    };
+    window.addEventListener("pagehide", handlePageHide);
+    this.disposals.push(() => {
+      window.removeEventListener("pagehide", handlePageHide);
+    });
+
     this.disposals.push(
       this.appCtx.history.listen(({ location }) => {
         spawn(this.handleRouteChange(location));
@@ -1330,20 +1361,24 @@ export class StudioCtx extends WithDbCtx {
 
   /** Default arena to use (e.g. arena not specified in URL, current arena deleted). */
   private firstArena(): AnyArena | undefined {
-    const overview = this.site.arenas.find(
-      (arena) => !this.siteInfo.publishedTemplateVersion || getArenaFrames(arena).length > 0,
+    const mixedWithFrames = this.site.arenas.find(
+      (arena) => getArenaFrames(arena).length > 0,
     );
-    if (overview) {
-      return overview;
+    if (mixedWithFrames) {
+      return mixedWithFrames;
     }
 
     const firstPageOrComponent =
       this.site.components.find((comp) => comp.pageMeta?.path === "/") ||
       this.site.components.find((comp) => isPageComponent(comp)) ||
       this.site.components.find((comp) => isPlainComponent(comp));
-    return firstPageOrComponent
-      ? this.getDedicatedArena(firstPageOrComponent)
-      : undefined;
+    if (firstPageOrComponent) {
+      return this.getDedicatedArena(firstPageOrComponent);
+    }
+
+    return this.siteInfo.publishedTemplateVersion
+      ? undefined
+      : this.site.arenas[0];
   }
 
   switchToFirstArena() {
@@ -1417,11 +1452,10 @@ export class StudioCtx extends WithDbCtx {
     amount: number;
     frame?: ArenaFrame;
   }) {
-    frame[dim] = amount;
-
     if (dim === "width") {
-      if (frame.widthMode === "hug") {
-        frame.widthMode = "fixed";
+      setFrameAuthoredWidth(frame, amount);
+      if (getFrameWidthMode(frame) === "hug") {
+        setFrameWidthMode(frame, "fixed");
       }
       if (isComponentArena(this.currentArena) && !this.focusedMode) {
         ensureActivatedScreenVariantsForComponentArenaFrame(
@@ -1433,8 +1467,9 @@ export class StudioCtx extends WithDbCtx {
         ensureActivatedScreenVariantsForFrameByWidth(this.site, frame);
       }
     } else {
-      if (frame.heightMode === "hug") {
-        frame.heightMode = "fixed";
+      setFrameAuthoredHeight(frame, amount);
+      if (getFrameHeightMode(frame) === "hug") {
+        setFrameHeightMode(frame, "fixed");
       }
       if (isHeightAutoDerived(frame)) {
         updateAutoDerivedFrameHeight(frame, amount);
@@ -1448,6 +1483,27 @@ export class StudioCtx extends WithDbCtx {
       ensure(this.currentArena, "current arena must exist"),
       frame,
     );
+    const owner = getFrameSizeOwner(frame);
+    for (const arena of this.site.arenas) {
+      for (const candidate of arena.children) {
+        if (
+          candidate !== frame &&
+          (candidate === owner || getFrameSizeOwner(candidate) === owner)
+        ) {
+          ensureActivatedScreenVariantsForFrameByWidth(this.site, candidate);
+        }
+      }
+    }
+    for (const pageArena of this.site.pageArenas) {
+      for (const candidate of getArenaFrames(pageArena, true)) {
+        if (
+          candidate !== frame &&
+          (candidate === owner || getFrameSizeOwner(candidate) === owner)
+        ) {
+          ensureActivatedScreenVariantsForFrameByWidth(this.site, candidate);
+        }
+      }
+    }
     reorderPageArenaCols(this.site);
 
     // When we update frame sizes on a component arena,
@@ -2538,6 +2594,12 @@ export class StudioCtx extends WithDbCtx {
 
   dispose() {
     if (this.canvasLoadingDisposed) { return; }
+    if (this.currentArena && this.viewportCtx && this.focusedViewCtx()) {
+      this.persistArenaViewport(
+        this.currentArena,
+        this.getCurrentStudioViewportSnapshot(),
+      );
+    }
     if (this.selectionPaintFrame !== undefined) {
       cancelAnimationFrame(this.selectionPaintFrame);
     }
@@ -2674,6 +2736,28 @@ export class StudioCtx extends WithDbCtx {
     1,
     (run: () => Promise<unknown>) => run(),
   );
+
+  private persistArenaViewport(
+    arena: AnyArena,
+    snapshot: StudioViewportSnapshot,
+    now = Date.now(),
+  ) {
+    if (
+      !this.initialRouteReady ||
+      this.hasInitialEditorView ||
+      !this.siteInfo.id ||
+      this.siteInfo.publishedTemplateVersion
+    ) {
+      return;
+    }
+    writeArenaViewport(
+      this.siteInfo.id,
+      this.dbCtx().branchInfo?.id,
+      arena,
+      snapshot,
+      now,
+    );
+  }
 
   getCurrentStudioViewportSnapshot(): StudioViewportSnapshot {
     return {
@@ -2879,7 +2963,6 @@ export class StudioCtx extends WithDbCtx {
       return;
     }
 
-    this.pageOverviewOpenStore.setState(false);
     if (this.currentArena !== (arena ?? null) || this.watchPlayerId !== null || !this.arenaState.isArenaResolved()) {
       if (this.watchPlayerId !== null && this.isInteractiveMode) {
         this.isInteractiveMode = false;
@@ -2979,7 +3062,6 @@ export class StudioCtx extends WithDbCtx {
     arenaUuidOrName,
     threadId,
     slug,
-    pageOverview,
     replace = false,
     stopWatching = true,
   }: {
@@ -2990,7 +3072,6 @@ export class StudioCtx extends WithDbCtx {
     arenaUuidOrName: string | undefined;
     threadId: string | undefined;
     slug: string | undefined;
-    pageOverview?: boolean;
     replace?: boolean;
     stopWatching?: boolean;
   }) {
@@ -3007,7 +3088,6 @@ export class StudioCtx extends WithDbCtx {
       branchRevision,
       arenaType,
       arenaUuidOrNameOrPath: arenaUuidOrName,
-      pageOverview,
       threadId,
     });
 
@@ -3103,7 +3183,7 @@ export class StudioCtx extends WithDbCtx {
     }
     const returningFromPreview = this.routeWasPreview && !match?.isPreview;
     this.routeWasPreview = !!match?.isPreview;
-    if (match?.isPreview || match?.pageOverview) { this.pendingInitialFocus = undefined; }
+    if (match?.isPreview) { this.pendingInitialFocus = undefined; }
     if (match) {
       const {
         branchName,
@@ -3119,11 +3199,10 @@ export class StudioCtx extends WithDbCtx {
       }
       if (this.canvasLoadingDisposed) { return; }
       if (match.pageOverview) {
-        this.showPageOverview();
+        void this.openPageOverview();
         return;
       }
       if (!isPreview) {
-        this.pageOverviewOpenStore.setState(false);
         // We don't want to render the arenas in preview mode, for performance
         // and to avoid setting the zoom level when the arena is not rendered.
         // Preview hides the editor without changing its panel preferences.
@@ -3327,7 +3406,6 @@ export class StudioCtx extends WithDbCtx {
     },
   ) {
     try {
-      this.pageOverviewOpenStore.setState(false);
       // Stop any active animation previews before switching arenas
       this.styleMgr.stopAllAnimationPreviews();
 
@@ -3335,7 +3413,10 @@ export class StudioCtx extends WithDbCtx {
       const prevArena = this.currentArena;
 
       if (prevFocusedViewCtx && prevArena) {
-        this.arenaState.rememberViewport(prevArena, this.getCurrentStudioViewportSnapshot(), Date.now());
+        const now = Date.now();
+        const snapshot = this.getCurrentStudioViewportSnapshot();
+        this.arenaState.rememberViewport(prevArena, snapshot, now);
+        this.persistArenaViewport(prevArena, snapshot, now);
       }
       if (prevArena !== arena) { this.commentsCtx.resetViewSessions(); }
       this.currentArena = arena;
@@ -3347,8 +3428,19 @@ export class StudioCtx extends WithDbCtx {
       const viewState = this.arenaState.activate(arena, Date.now());
 
       if (!this.watchPlayerId) {
-        if (viewState.lastViewSnapshot) {
-          this.restoreStudioViewportSnapshot(viewState.lastViewSnapshot, true);
+        const savedViewport =
+          viewState.lastViewSnapshot ??
+          (!this.hasInitialEditorView &&
+          this.siteInfo.id &&
+          !this.siteInfo.publishedTemplateVersion
+            ? readArenaViewport(
+                this.siteInfo.id,
+                this.dbCtx().branchInfo?.id,
+                arena,
+              )
+            : undefined);
+        if (savedViewport) {
+          this.restoreStudioViewportSnapshot(savedViewport, true);
 
           // We dispatch a framesChanged event, as new frames are now rendered,
           // so that hoverbox can position itself properly
@@ -3378,9 +3470,19 @@ export class StudioCtx extends WithDbCtx {
           if (this.initialRouteReady || !this.hasInitialEditorView) {
             this.setStudioFocusOnFrame({ frame: getArenaFrames(arena)[0], autoZoom: false });
             const lifetime = this.arenaState.lifetime();
-            defer(() => {
-              if (this.arenaState.isCurrentLifetime(lifetime) && this.currentArena === arena) { this.tryZoomToFitArena(); }
-            });
+            if (
+              this.viewportCtx &&
+              this.viewportCtx.clipperBox().width() > 0 &&
+              this.viewportCtx.clipperBox().height() > 0 &&
+              isMixedArena(arena) &&
+              arena.children.length > 0
+            ) {
+              this.tryZoomToFitArena();
+            } else {
+              defer(() => {
+                if (this.arenaState.isCurrentLifetime(lifetime) && this.currentArena === arena) { this.tryZoomToFitArena(); }
+              });
+            }
           }
         }
       }
@@ -4086,28 +4188,49 @@ export class StudioCtx extends WithDbCtx {
     this.leftPanelState.togglePanels();
   });
 
-  readonly pageOverviewOpenStore = createStore<boolean>(() => false);
+  private nextPublishVersionCache:
+    | {
+        key: string;
+        site: Site;
+        value:
+          | {
+              version: string;
+              changeLog: ChangeLogEntry[];
+              releaseType: SemVerReleaseType | undefined;
+            }
+          | undefined;
+      }
+    | undefined;
 
-  private showPageOverview() {
-    if (!this.pageOverviewOpenStore.getState()) {
-      this.changeArena(null);
-      this.pageOverviewOpenStore.setState(true);
+  get canOpenPageOverview() {
+    if (this.contentEditorMode) {
+      return false;
     }
+    const pages = this.site.components.filter(isPageComponent);
+    if (pages.length === 0) {
+      return false;
+    }
+    const existing = findPageOverviewArena(this.site);
+    return (
+      this.canSave() ||
+      (!!existing &&
+        pages.every((page) =>
+          existing.children.some((frame) => frame.container.component === page),
+        ))
+    );
   }
 
-  openPageOverview = () => {
-    this.showPageOverview();
-    const db = this.dbCtx();
-    this.switchRouteRaw({
-      branchName: db.branchInfo?.name ?? MainBranchId,
-      branchVersion: db.pkgVersionInfoMeta?.version ?? latestTag,
-      branchRevision: db.revisionInfo?.id,
-      arenaType: undefined,
-      arenaUuidOrName: undefined,
-      threadId: undefined,
-      slug: undefined,
-      pageOverview: true,
-    });
+  openPageOverview = async () => {
+    if (!this.canOpenPageOverview) {
+      return;
+    }
+    const arena = this.canSave()
+      ? await this.changeUnsafe(() => ensurePageOverviewArena(this.tplMgr()))
+      : findPageOverviewArena(this.site);
+    if (arena) {
+      this.switchToArena(arena);
+      defer(() => this.tryZoomToFitArena());
+    }
   };
 
   get leftPaneWidth() {
@@ -4935,6 +5058,9 @@ export class StudioCtx extends WithDbCtx {
   }
 
   private adjustDevEnv = (scale: number) => {
+    if (this.isTransforming()) {
+      return;
+    }
     const $devEnv = $(".canvas-editor__hoverbox-scroller");
     // const $hoverbox = $devEnv.find(".hoverbox");
     // if ($hoverbox.length > 0) {
@@ -4991,37 +5117,20 @@ export class StudioCtx extends WithDbCtx {
     return s !== undefined;
   };
 
-  showPanningCursor = (e: MouseEvent) => {
-    // Because it is expensive in recalculating style when we add a class
-    // to the root of all artboards right when we start panning, we do
-    // so only to the body of whatever received the click event
-    const doc = (e.target as HTMLElement).ownerDocument;
-    if (doc === document) {
-      this.canvasClipper().classList.add("panning-grabbing");
-    } else {
-      doc.body.classList.add("panning-grabbing");
-    }
+  showPanningCursor = (_e: MouseEvent) => {
+    // Apply only on the outer clipper: toggling classes on iframe bodies
+    // triggers full-tree style recalculation inside large artboards.
+    this.maybeCanvasClipper()?.classList.add("panning-grabbing");
   };
   hidePanningCursor = () => {
-    // After panning, we remove panning-grabbing from all possible
-    // bodys that we may have added to 😅
-    this.canvasClipper().classList.remove("panning-grabbing");
-    for (const vc of this.viewCtxs) {
-      vc.canvasCtx.$body()[0].classList.remove("panning-grabbing");
-    }
+    this.maybeCanvasClipper()?.classList.remove("panning-grabbing");
   };
 
   showPannableCursor = () => {
-    this.canvasClipper().classList.add("panning-grabbable");
-    for (const vc of this.viewCtxs) {
-      vc.canvasCtx.$body()[0].classList.add("panning-grabbable");
-    }
+    this.maybeCanvasClipper()?.classList.add("panning-grabbable");
   };
   hidePannableCursor = () => {
-    this.canvasClipper().classList.remove("panning-grabbable");
-    for (const vc of this.viewCtxs) {
-      vc.canvasCtx.$body()[0].classList.remove("panning-grabbable");
-    }
+    this.maybeCanvasClipper()?.classList.remove("panning-grabbable");
   };
 
   private _ccRegistry = new CodeComponentsRegistry(
@@ -5355,7 +5464,7 @@ export class StudioCtx extends WithDbCtx {
       return {
         top: frame.top,
         left: frame.left,
-        width: frame.width,
+        width: getFrameWidth(frame),
         height: getFrameHeight(frame),
       };
     }
@@ -5421,15 +5530,28 @@ export class StudioCtx extends WithDbCtx {
     const controls = document
       .querySelector<HTMLElement>("[data-test-id=canvas-view-controls]")
       ?.getBoundingClientRect();
+    const rightVisible =
+      right?.width && right.left < clipper.right ? right : undefined;
+    const willShowRightPane =
+      !rightVisible &&
+      this.isDevMode &&
+      !this.panelsHidden &&
+      !this.rightPanelStore.getState().collapsed &&
+      (this.showComments() ||
+        !!this.focusedFrame() ||
+        !!this.focusedViewCtx() ||
+        this.focusedFrames().length > 1);
     return {
       left: Math.max(
         DEFAULT_ZOOM_PADDING,
         left?.width ? left.right - clipper.left + 20 : 0,
         rail?.width ? rail.right - clipper.left + 20 : 0,
       ),
-      right: right?.width
-        ? Math.max(DEFAULT_ZOOM_PADDING, clipper.right - right.left + 20)
-        : DEFAULT_ZOOM_PADDING,
+      right: rightVisible
+        ? Math.max(DEFAULT_ZOOM_PADDING, clipper.right - rightVisible.left + 20)
+        : willShowRightPane
+          ? 240 + 8 + 20
+          : DEFAULT_ZOOM_PADDING,
       top: topBar?.height
         ? Math.max(DEFAULT_ZOOM_PADDING, topBar.bottom - clipper.top + 20)
         : DEFAULT_ZOOM_PADDING,
@@ -5450,7 +5572,7 @@ export class StudioCtx extends WithDbCtx {
         arena.children.map((frame) => ({
           top: frame.top ?? 0,
           left: frame.left ?? 0,
-          width: frame.width,
+          width: getFrameWidth(frame),
           height: getFrameHeight(frame),
         })),
       );
@@ -8204,14 +8326,50 @@ export class StudioCtx extends WithDbCtx {
    **/
   async calculateNextPublishVersion() {
     const releases = await this.getProjectReleases();
+    const snapshotRevision = this.dbCtx().revisionNum;
+    const snapshotChangeCounter = this._changeCounter;
+    const snapshotBranchId = this.dbCtx().branchInfo?.id ?? "";
+    const snapshotSite = this.site;
+    const cacheKey = [
+      snapshotRevision,
+      snapshotChangeCounter,
+      snapshotBranchId,
+      releases[0]?.id ?? "",
+      releases[0]?.version ?? "",
+      releases[0]?.branchId ?? "",
+      releases[0]?.revisionId ?? "",
+      releases[0]?.pkgId ?? "",
+    ].join(":");
+    if (
+      this.nextPublishVersionCache?.key === cacheKey &&
+      this.nextPublishVersionCache.site === snapshotSite
+    ) {
+      return this.nextPublishVersionCache.value;
+    }
+    const storeCache = <T,>(value: T): T => {
+      if (
+        this.dbCtx().revisionNum === snapshotRevision &&
+        this._changeCounter === snapshotChangeCounter &&
+        (this.dbCtx().branchInfo?.id ?? "") === snapshotBranchId &&
+        this.site === snapshotSite
+      ) {
+        this.nextPublishVersionCache = {
+          key: cacheKey,
+          site: snapshotSite,
+          value: value as any,
+        };
+      }
+      return value;
+    };
 
     // Defaulting to 0.0.1 as the initial version
     if (releases.length <= 0) {
-      return {
+      const initial = {
         version: INITIAL_VERSION_NUMBER,
         changeLog: extractSplitStatusDiff(this.site, () => SplitStatus.New),
         releaseType: undefined,
       };
+      return storeCache(initial);
     }
 
     // Get the latest release
@@ -8226,16 +8384,20 @@ export class StudioCtx extends WithDbCtx {
         latestRelease.branchId ?? undefined,
       );
     if (latestPublishedRev.revision === this.dbCtx().revisionNum) {
-      return undefined;
+      return storeCache(undefined);
     }
 
     if (
       this.appCtx.appConfig.serverPublishProjectIds.includes(this.siteInfo.id)
     ) {
-      return this.appCtx.api.computeNextProjectVersion(this.siteInfo.id, {
-        revisionNum: this.dbCtx().revisionNum,
-        branchId: this.dbCtx().branchInfo?.id,
-      });
+      const computed = await this.appCtx.api.computeNextProjectVersion(
+        this.siteInfo.id,
+        {
+          revisionNum: this.dbCtx().revisionNum,
+          branchId: this.dbCtx().branchInfo?.id,
+        },
+      );
+      return storeCache(computed);
     }
 
     const latestPublishedPkg = await this.appCtx.api.getPkgVersion(
@@ -8243,6 +8405,30 @@ export class StudioCtx extends WithDbCtx {
       undefined,
       latestRelease.branchId ?? undefined,
     );
+
+    // Let the publish dialog paint before unbundling and comparing sites.
+    // Fallback timer prevents hanging when the tab is hidden/throttled.
+    await new Promise<void>((resolve) => {
+      if (typeof requestAnimationFrame === "function") {
+        let settled = false;
+        let rafId = 0;
+        const done = () => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          clearTimeout(timer);
+          if (rafId && typeof cancelAnimationFrame === "function") {
+            cancelAnimationFrame(rafId);
+          }
+          resolve();
+        };
+        const timer = setTimeout(done, 50);
+        rafId = requestAnimationFrame(done);
+      } else {
+        resolve();
+      }
+    });
 
     const bundler = new FastBundler();
     const prevSite = unbundleProjectDependency(
@@ -8258,7 +8444,8 @@ export class StudioCtx extends WithDbCtx {
     if (!version) {
       throw new Error("Invalid version number found: " + latestRelease.version);
     }
-    return { version, changeLog, releaseType };
+    const next = { version, changeLog, releaseType };
+    return storeCache(next);
   }
 
   async branchHasUnpublishedChanges({

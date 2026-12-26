@@ -51,7 +51,8 @@
           "36067002": {
             "name": "Custom arena 1",
             "children": [{ "__ref": "53903050" }],
-            "__type": "Arena"
+            "__type": "Arena",
+            "metadata": {}
           },
           "36067003": {
             "type": "global-screen",
@@ -1054,7 +1055,10 @@
             "name": "mainFrame",
             "top": 31,
             "left": 826,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "53903051": {
             "tag": "div",
@@ -1292,7 +1296,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "53903104": {
             "name": null,
@@ -2044,7 +2051,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "53903256": {
             "name": null,
@@ -2371,7 +2381,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "53903333": {
             "name": null,
@@ -2513,7 +2526,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "53903360": {
             "name": null,
@@ -2669,7 +2685,7 @@
           }
         },
         "deps": [],
-        "version": "258-add-page-href-encode"
+        "version": "261-add-arena-frame-source-frame"
       },
       "projectId": "2YAtuqUruz4SscKrr5g25x",
       "version": "0.0.1",
@@ -2739,7 +2755,8 @@
           "36067002": {
             "name": "Custom arena 1",
             "children": [{ "__ref": "53903050" }],
-            "__type": "Arena"
+            "__type": "Arena",
+            "metadata": {}
           },
           "36067003": {
             "type": "global-screen",
@@ -3742,7 +3759,10 @@
             "name": "mainFrame",
             "top": 31,
             "left": 826,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "53903051": {
             "tag": "div",
@@ -3980,7 +4000,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "53903104": {
             "name": null,
@@ -4656,7 +4679,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "53903256": {
             "name": null,
@@ -4979,7 +5005,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "53903360": {
             "name": null,
@@ -5009,7 +5038,7 @@
           }
         },
         "deps": [],
-        "version": "258-add-page-href-encode"
+        "version": "261-add-arena-frame-source-frame"
       }
     },
     {
@@ -5062,7 +5091,8 @@
           "36067002": {
             "name": "Custom arena 1",
             "children": [{ "__ref": "53903050" }],
-            "__type": "Arena"
+            "__type": "Arena",
+            "metadata": {}
           },
           "36067003": {
             "type": "global-screen",
@@ -6065,7 +6095,10 @@
             "name": "mainFrame",
             "top": 31,
             "left": 826,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "53903051": {
             "tag": "div",
@@ -6303,7 +6336,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "53903104": {
             "name": null,
@@ -7051,7 +7087,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "53903256": {
             "name": null,
@@ -7374,7 +7413,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "53903333": {
             "name": null,
@@ -7516,7 +7558,10 @@
             "name": "",
             "top": null,
             "left": null,
-            "__type": "ArenaFrame"
+            "__type": "ArenaFrame",
+            "widthMode": null,
+            "heightMode": null,
+            "sourceFrame": null
           },
           "53903360": {
             "name": null,
@@ -7851,7 +7896,7 @@
           }
         },
         "deps": [],
-        "version": "258-add-page-href-encode"
+        "version": "261-add-arena-frame-source-frame"
       }
     }
   ]

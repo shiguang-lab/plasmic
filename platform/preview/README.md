@@ -27,7 +27,8 @@ GET returns metadata to viewers and DELETE unpublishes for editors.
 
 The shared Next.js runtime reads `preview_publication`, including the pinned
 browser Loader bundle. It never reads project revisions or evaluates published
-code on the server. Hostless libraries are resolved recursively from the published Project dependency
+code on the server. Published pages use the product favicon from
+`platform/preview/public`. Hostless libraries are resolved recursively from the published Project dependency
 versions. Each version must have an immutable code artifact; a missing version
 fails publication without changing the previously published website. Artifacts
 include resolved source modules, transitive dependencies, CSS/assets, a checksum,

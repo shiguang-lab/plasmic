@@ -1,5 +1,5 @@
 import { createViewportFixture } from "@/wab/client/__testonly__/viewport";
-import { PageOverview } from "@/wab/client/components/studio/PageOverview";
+import { findPageOverviewArena } from "@/wab/shared/page-overview";
 import { createStudioUiEnvironmentFixture } from "@/wab/client/__testonly__/studio-ui-environment";
 import { ModelSnapshots } from "@/wab/client/studio-ctx/model-snapshots";
 import { StudioArenaState } from "@/wab/client/studio-ctx/studio-arena-state";
@@ -157,7 +157,7 @@ beforeEach(async () => {
     get currentArena() { return arenaState.currentArena(); },
     contentEditorMode: false,
     navigationPanelStore,
-    pageOverviewOpenStore: createStore(() => false),
+    canOpenPageOverview: true,
     openPageOverview: vi.fn(),
     get navigationPanel() {
       return navigationPanelStore.getState();
@@ -317,36 +317,40 @@ async function actualStudio() {
   return studioCtx;
 }
 
-it("opens the fixed overview above groups, includes ungrouped pages once, and returns with Back", async () => {
+it("opens the Pages overview mixed arena above groups and keeps ungrouped pages shared", async () => {
   const site = createSite();
   const mgr = new TplMgr({ site });
   const group = mgr.addArena("Fitness");
   const plan = mgr.addComponent({ name: "Training plan", type: ComponentType.Page, pageMeta: { path: "/plan" } });
-  mgr.addComponent({ name: "Activity", type: ComponentType.Page, pageMeta: { path: "/activity" } });
+  const activity = mgr.addComponent({ name: "Activity", type: ComponentType.Page, pageMeta: { path: "/activity" } });
   for (let i = 0; i < 2; i++) {
     mgr.addNewMixedArenaFrame(group, plan.name, plan, { insertPt: Pt.zero() });
   }
-  const { studioCtx, history } = fakeStudioCtx({ site, initialUrl: "/projects/test?view=pages" });
+  const { studioCtx } = fakeStudioCtx({ site, initialUrl: "/projects/test" });
   studioCtx.viewportCtx = createViewportFixture().viewportCtx;
   try {
     fixture.ctx = studioCtx;
     await waitFor(() => expect(studioCtx.initialRouteReady).toBe(true));
-    expect(studioCtx.pageOverviewOpenStore.getState()).toBe(true);
-    render(<><Directory /><PageOverview studio={studioCtx} /></>);
+    render(<Directory />);
     const entry = screen.getByRole("button", { name: /Pages overview.*2/ });
     expect(entry.compareDocumentPosition(screen.getByRole("button", { name: "Fitness" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const gallery = within(screen.getByRole("region", { name: "Pages overview" }));
-    expect(gallery.getAllByRole("button")).toHaveLength(2);
-    fireEvent.click(gallery.getByRole("button", { name: "Training plan" }));
-    await waitFor(() => expect(studioCtx.currentArena === studioCtx.getDedicatedArena(plan)).toBe(true));
-    expect(entry).toHaveAttribute("aria-pressed", "false");
-    act(() => history.back());
-    await waitFor(() => expect(entry).toHaveAttribute("aria-pressed", "true"));
+    fireEvent.click(entry);
+    await waitFor(() => {
+      const overviewArena = findPageOverviewArena(site);
+      expect(overviewArena).toBeTruthy();
+      expect(studioCtx.currentArena).toBe(overviewArena);
+    });
+    const overviewArena = findPageOverviewArena(site)!;
+    expect(overviewArena).not.toBe(group);
+    expect(overviewArena.name).toBe("Pages overview");
+    expect(overviewArena.children.map((frame) => frame.container.component)).toEqual([plan, activity]);
+    expect(entry).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText("Pages overview", { selector: ":not(button *)" })).toBeNull();
+    expect(screen.getAllByText("Pages overview")).toHaveLength(1);
+    expect(group.children).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "Fitness" }));
     await waitFor(() => expect(studioCtx.currentArena === group).toBe(true));
-    fireEvent.click(entry);
-    await waitFor(() => expect(studioCtx.pageOverviewOpenStore.getState()).toBe(true));
-    expect(group.children).toHaveLength(2);
+    expect(entry).toHaveAttribute("aria-pressed", "false");
   } finally {
     cleanup();
     studioCtx.dispose();

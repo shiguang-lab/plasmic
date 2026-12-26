@@ -1,6 +1,6 @@
 import type { CanvasViewFieldRecipe } from "@/wab/client/components/canvas/canvas-view-inputs";
 import { canvasVariantChromeFields } from "@/wab/client/components/canvas/canvas-variant-chrome-inputs";
-import { getArenaFrameDesc, getArenaFrames, getArenaName, isMixedArena, isPageArena, type AnyArena } from "@/wab/shared/Arenas";
+import { getArenaFrameDesc, getArenaFrames, getArenaName, getFrameAuthoredHeight, getFrameAuthoredWidth, isMixedArena, isPageArena, type AnyArena } from "@/wab/shared/Arenas";
 import { getComponentArenaRowLabel } from "@/wab/shared/component-arenas";
 import { ensure, switchType } from "@/wab/shared/common";
 import { allComponentVariants } from "@/wab/shared/core/components";
@@ -20,7 +20,7 @@ export function outlineTabPresentation(site: Site, arena: AnyArena | null) {
   return {
     arenaName,
     groups: groups.map((group) => ({ ...group, frames: group.frames.map((frame) => {
-      const size = `${frame.width} × ${frame.height}`;
+      const size = `${getFrameAuthoredWidth(frame)} × ${getFrameAuthoredHeight(frame)}`;
       const variants = page ? getDisplayVariants({ site, frame, isPageArena: true }).map((variant) => variant.displayName).join(" + ") : "";
       const label = page ? `${arenaName} · ${size}${variants ? ` · ${variants}` : ""}` : getArenaFrameDesc(ensure(arena, "Expected current arena"), frame, site);
       return { frame, uuid: frame.uuid, size, label };
@@ -55,7 +55,8 @@ export function outlineTabFields(site: Site, arena: AnyArena | null, field: Para
   const components = new Set<Component>();
   if (!isMixedArena(arena)) { components.add(arena.component); }
   getArenaFrames(arena, true).forEach((frame) => {
-    field(frame, "name", "width", "height", "container", "targetVariants", "targetGlobalVariants", "pinnedVariants", "pinnedGlobalVariants");
+    field(frame, "name", "width", "height", "sourceFrame", "container", "targetVariants", "targetGlobalVariants", "pinnedVariants", "pinnedGlobalVariants");
+    if (frame.sourceFrame) { field(frame.sourceFrame, "width", "height", "widthMode", "heightMode"); }
     field(frame.container, "component"); components.add(frame.container.component);
   });
   components.forEach((component) => canvasVariantChromeFields(site, component, undefined, field));

@@ -2,6 +2,7 @@ import {
   ensureActivatedScreenVariantsForArena,
   ensureActivatedScreenVariantsForFrameByWidth,
   FrameViewMode,
+  getFrameAuthoredWidth,
   isHeightAutoDerived,
   mkArenaFrame,
   peekAutoDerivedFrameHeight,
@@ -134,12 +135,14 @@ function makeFrameRow(site: Site, component: Component, variant: Variant) {
 export function removeManagedFramesFromPageArenaForVariants(
   arena: PageArena,
   variants: Variant[],
-) {
+): ArenaFrame[] {
   // We only do this for managed artboards (arena.matrix.rows).
   // For custom artboards, we will just stop targeting / pinning
   // the removed variant, as we do for all artboards
+  const removed: ArenaFrame[] = [];
   for (const row of [...arena.matrix.rows]) {
     if (row.rowKey && variants.includes(row.rowKey as any)) {
+      removed.push(...row.cols.map((col) => col.frame));
       arrayRemove(arena.matrix.rows, row);
     }
   }
@@ -150,25 +153,30 @@ export function removeManagedFramesFromPageArenaForVariants(
           variants.includes(v),
         )
       ) {
+        removed.push(cell.frame);
         arrayRemove(row.cols, cell);
       }
     }
   }
+  return removed;
 }
 
 export function removeManagedFramesFromPageArenaForVariantGroup(
   arena: PageArena,
   group: VariantGroup,
-) {
+): ArenaFrame[] {
+  const removed: ArenaFrame[] = [];
   for (const row of [...arena.matrix.rows]) {
     if (
       row.rowKey &&
       isKnownVariant(row.rowKey) &&
       group.variants.includes(row.rowKey)
     ) {
+      removed.push(...row.cols.map((col) => col.frame));
       arrayRemove(arena.matrix.rows, row);
     }
   }
+  return removed;
 }
 
 export function syncPageArenaFrameSize(
@@ -177,20 +185,30 @@ export function syncPageArenaFrameSize(
   anchor: ArenaFrame,
 ) {
   const index = getFrameColumnIndex(arena, anchor);
-  if (index < 0) {
-    return;
-  }
-
-  for (const pageArena of site.pageArenas) {
-    for (const row of pageArena.matrix.rows) {
-      const frame = row.cols[index].frame;
-      frame.width = anchor.width;
-      frame.height = anchor.height;
-      const cachedHeight = peekAutoDerivedFrameHeight(anchor);
-      if (isHeightAutoDerived(anchor) && cachedHeight !== undefined) {
-        updateAutoDerivedFrameHeight(frame, cachedHeight);
+  if (index >= 0) {
+    const owner = anchor.sourceFrame ?? anchor;
+    for (const pageArena of site.pageArenas) {
+      for (const row of pageArena.matrix.rows) {
+        const frame = row.cols[index]?.frame;
+        if (!frame) {
+          continue;
+        }
+        frame.width = owner.width;
+        frame.height = owner.height;
+        const cachedHeight = peekAutoDerivedFrameHeight(owner);
+        if (isHeightAutoDerived(owner) && cachedHeight !== undefined) {
+          updateAutoDerivedFrameHeight(frame, cachedHeight);
+        }
+        ensureActivatedScreenVariantsForFrameByWidth(site, frame);
       }
-      ensureActivatedScreenVariantsForFrameByWidth(site, frame);
+    }
+  }
+  const canonical = anchor.sourceFrame ?? anchor;
+  for (const mixedArena of site.arenas) {
+    for (const child of mixedArena.children) {
+      if (child !== anchor && (child.sourceFrame === canonical || child === canonical)) {
+        ensureActivatedScreenVariantsForFrameByWidth(site, child);
+      }
     }
   }
 }
@@ -270,8 +288,8 @@ export function addScreenSizeToPageArenas({
 
   const preliminaryInsertionIndex = firstPageArenaRow?.cols.findIndex((it) =>
     responsiveStrategy === ResponsiveStrategy.desktopFirst
-      ? it.frame.width <= width
-      : it.frame.width >= width,
+      ? getFrameAuthoredWidth(it.frame) <= width
+      : getFrameAuthoredWidth(it.frame) >= width,
   );
 
   const insertionIndex =
@@ -315,9 +333,11 @@ export function reorderPageArenaCols(site: Site) {
     arena.matrix.rows.forEach((arenaRow) => {
       const originalCols = arenaRow.cols;
 
-      const orderedCols = orderBy(originalCols, (it) => it.frame.width, [
-        direction,
-      ]).map((it, i) =>
+      const orderedCols = orderBy(
+        originalCols,
+        (it) => getFrameAuthoredWidth(it.frame),
+        [direction],
+      ).map((it, i) =>
         // If the frame has been moved,
         // we create a new cell to invalidate the canvas frame rendering
         // Note: New cell instances can disrupt merge ordering, so reorderPageArenaCols is called

@@ -3,13 +3,21 @@ import type { ViewCtx } from "@/wab/client/studio-ctx/view-ctx";
 import { arrayEq, ensure } from "@/wab/shared/common";
 import { flattenTpls } from "@/wab/shared/core/tpls";
 import { flattenVals, isValComponent } from "@/wab/shared/core/val-nodes";
-import { isKnownTplComponent } from "@/wab/shared/model/classes";
+import { isKnownRenderExpr, isKnownTplComponent, isKnownTplSlot, isKnownTplTag, TplNode } from "@/wab/shared/model/classes";
 import * as React from "react";
 
 const empty: readonly unknown[] = Object.freeze([]);
+export interface OutlineExpansionState {
+  expandAll: boolean;
+  isExpanded(key: string): boolean;
+}
 interface OutlineObserverInput extends CanvasObserverInput {
   getState(): readonly unknown[];
   getTreeState(): readonly unknown[];
+  bindExpansion?(
+    read: () => OutlineExpansionState,
+    subscribe: (onChange: () => void) => () => void,
+  ): () => void;
 }
 const inactive: OutlineObserverInput = { getState: () => empty, getTreeState: () => empty, subscribe: () => () => undefined };
 
@@ -22,17 +30,192 @@ export class OutlineModelInputs implements OutlineObserverInput {
   private inputs: Set<CanvasObserverInput> | undefined;
   private rebindInputs = new Set<CanvasObserverInput>();
   private inputValues = new Map<CanvasObserverInput, unknown>();
+  private lastTreeSnapshot = new Map<CanvasObserverInput, unknown>();
+  private lastTreeContext: readonly unknown[] = empty;
   private context: readonly unknown[] = empty;
   private readonly listeners = new Set<() => void>();
   private readonly stops = new Map<CanvasObserverInput, () => void>();
+  private observedNodes = new WeakMap<TplNode, Set<TplNode>>();
+  private expansionBindings = new Map<() => OutlineExpansionState, () => void>();
   private connected = false;
   private retired = false;
   private captureVersion = 0;
   constructor(private readonly view: ViewCtx) { this.models = view.studioCtx.modelSnapshots; }
+  bindExpansion(
+    read: () => OutlineExpansionState,
+    subscribe: (onChange: () => void) => () => void,
+  ): () => void {
+    const unbind = () => {
+      const stop = this.expansionBindings.get(read);
+      if (stop) {
+        this.expansionBindings.delete(read);
+        stop();
+      }
+    };
+    if (this.closed()) {
+      return () => undefined;
+    }
+    if (this.expansionBindings.has(read)) {
+      return unbind;
+    }
+    const stop = subscribe(() => {
+      if (this.closed()) {
+        this.disconnect();
+        return;
+      }
+      this.attachExpandedSources();
+    });
+    this.expansionBindings.set(read, stop);
+    if (this.connected) {
+      this.attachExpandedSources();
+    }
+    return unbind;
+  }
+  private readMergedExpansion(): OutlineExpansionState | undefined {
+    if (this.expansionBindings.size === 0) {
+      return undefined;
+    }
+    const states = [...this.expansionBindings.keys()].map((read) => read());
+    if (states.length === 1) {
+      return states[0];
+    }
+    if (states.some((state) => state.expandAll)) {
+      return { expandAll: true, isExpanded: () => true };
+    }
+    return {
+      expandAll: false,
+      isExpanded: (key) => states.some((state) => state.isExpanded(key)),
+    };
+  }
   private closed = () => {
     if (this.retired || this.view.disposeSignal.aborted || this.view.isDisposed || this.models !== this.view.studioCtx.modelSnapshots || this.view.canvasRenderOwner.isDisposed) { this.retired = true; return true; }
     return false;
   };
+  private collectTplNodes(root: TplNode): TplNode[] {
+    const expansion = this.readMergedExpansion();
+    let observed = this.observedNodes.get(root);
+    if (!observed) {
+      observed = new Set();
+      this.observedNodes.set(root, observed);
+    }
+    const currentObserved = observed;
+    if (!expansion || expansion.expandAll) {
+      return flattenTpls(root);
+    }
+    const result: TplNode[] = [];
+    const seen = new Set<TplNode>();
+    const nextObserved = new Set<TplNode>();
+    const queue: TplNode[] = [root];
+    const pushChildren = (node: TplNode, onlyObserved: boolean) => {
+      const add = (child: TplNode) => {
+        if (!onlyObserved || currentObserved.has(child)) {
+          queue.push(child);
+        }
+      };
+      if (isKnownTplTag(node)) {
+        for (const child of node.children) {
+          add(child);
+        }
+      } else if (isKnownTplSlot(node)) {
+        for (const child of node.defaultContents) {
+          add(child);
+        }
+      } else if (isKnownTplComponent(node)) {
+        for (const vs of node.vsettings) {
+          for (const arg of vs.args) {
+            if (isKnownRenderExpr(arg.expr)) {
+              for (const child of arg.expr.tpl) {
+                add(child);
+              }
+            }
+          }
+        }
+      }
+    };
+    for (let i = 0; i < queue.length; i++) {
+      const node = queue[i];
+      if (!node || seen.has(node)) {
+        continue;
+      }
+      seen.add(node);
+      nextObserved.add(node);
+      result.push(node);
+      const isExpanded =
+        node === root || expansion.isExpanded(String(node.uid));
+      pushChildren(node, !isExpanded);
+    }
+    this.observedNodes.set(root, nextObserved);
+    return result;
+  }
+  private attachExpandedSources() {
+    if (!this.inputs || this.closed()) {
+      return;
+    }
+    const version = ++this.captureVersion;
+    const prevSize = this.inputs.size;
+    const sources = this.sources();
+    if (sources.size === prevSize) {
+      let allKnown = true;
+      for (const source of sources) {
+        if (!this.inputs.has(source)) {
+          allKnown = false;
+          break;
+        }
+      }
+      if (allKnown) {
+        return;
+      }
+    }
+    this.inputs = sources;
+    for (const [source, stop] of this.stops) {
+      if (!sources.has(source)) {
+        this.stops.delete(source);
+        this.inputValues.delete(source);
+        this.lastTreeSnapshot.delete(source);
+        stop();
+        if (version !== this.captureVersion) {
+          return;
+        }
+      }
+    }
+    for (const source of this.lastTreeSnapshot.keys()) {
+      if (!sources.has(source)) {
+        this.lastTreeSnapshot.delete(source);
+      }
+    }
+    for (const source of sources) {
+      if (!this.inputValues.has(source)) {
+        const value = source.getState();
+        this.inputValues.set(source, value);
+        // Seed newly expanded lazy sources without churning treeCurrent, so
+        // neither expand nor the next focus-only notification triggers a rebuild.
+        if (source !== this.view.selectionStore && source !== this.view.studioCtx.selectionStore) {
+          this.lastTreeSnapshot.set(source, value);
+        }
+      }
+      if (this.connected && !this.stops.has(source)) {
+        const pending = () => undefined;
+        this.stops.set(source, pending);
+        const stop = source.subscribe(() => this.changed(source));
+        if (this.connected && this.stops.get(source) === pending && !this.closed()) {
+          this.stops.set(source, stop);
+        } else {
+          if (this.stops.get(source) === pending) {
+            this.stops.delete(source);
+          }
+          stop();
+        }
+        if (this.closed()) {
+          this.disconnect();
+          this.current = this.treeCurrent = empty;
+          return;
+        }
+        if (version !== this.captureVersion) {
+          return;
+        }
+      }
+    }
+  }
   private sources() {
     const { view } = this;
     const sources = new Set<CanvasObserverInput>([view.frameState.valRootStore, view.studioCtx.selectionStore, view.selectionStore, view.variantStore, view.canvasRenderOwner.dataTokenInputs(view).store]);
@@ -43,12 +226,39 @@ export class OutlineModelInputs implements OutlineObserverInput {
     const components = new Set([view.component, ...view.componentStackFrames().map((frame) => frame.tplComponent.component)]);
     for (const component of components) {
       const componentInput = view.canvasRenderOwner.observerInput(view, component);
-      sources.add(componentInput); this.rebindInputs.add(componentInput);
-      for (const node of flattenTpls(component.tplTree)) {
+      const contractInput = view.canvasRenderOwner.componentContractInput(view, component);
+      sources.add(componentInput);
+      sources.add(contractInput);
+      this.rebindInputs.add(contractInput);
+      for (const node of this.collectTplNodes(component.tplTree)) {
         const nodeInput = view.canvasRenderOwner.observerInput(view, node);
-        sources.add(nodeInput); this.rebindInputs.add(nodeInput);
+        sources.add(nodeInput);
         sources.add(this.models.declaredField(node, "locked"));
-        if (isKnownTplComponent(node)) { sources.add(view.canvasCtx.registrations.component(node.component.name)); }
+        if (isKnownTplTag(node)) {
+          const childrenField = this.models.declaredField(node, "children");
+          sources.add(childrenField); this.rebindInputs.add(childrenField);
+        } else if (isKnownTplSlot(node)) {
+          const defaultField = this.models.declaredField(node, "defaultContents");
+          sources.add(defaultField); this.rebindInputs.add(defaultField);
+        } else if (isKnownTplComponent(node)) {
+          const componentField = this.models.declaredField(node, "component");
+          sources.add(componentField); this.rebindInputs.add(componentField);
+          const vsettingsField = this.models.declaredField(node, "vsettings");
+          sources.add(vsettingsField); this.rebindInputs.add(vsettingsField);
+          for (const vs of node.vsettings) {
+            const argsField = this.models.declaredField(vs, "args");
+            sources.add(argsField); this.rebindInputs.add(argsField);
+            for (const arg of vs.args) {
+              const exprField = this.models.declaredField(arg, "expr");
+              sources.add(exprField); this.rebindInputs.add(exprField);
+              if (isKnownRenderExpr(arg.expr)) {
+                const tplField = this.models.declaredField(arg.expr, "tpl");
+                sources.add(tplField); this.rebindInputs.add(tplField);
+              }
+            }
+          }
+          sources.add(view.canvasCtx.registrations.component(node.component.name));
+        }
       }
     }
     const root = view.frameState.valRootStore.getState();
@@ -73,16 +283,37 @@ export class OutlineModelInputs implements OutlineObserverInput {
     const values: unknown[] = [];
     // Repeated instances resolve conditions/hidden slots against the selected
     // clone's environment. Ordinary focus/hover changes keep the tree cached.
-    const treeValues: unknown[] = [context[0], view.selectionStore.getState().cloneKeys[0]];
+    const treeContext: readonly unknown[] = [context[0], view.selectionStore.getState().cloneKeys[0]];
+    const treeValues: unknown[] = [...treeContext];
+    const nextTreeSnapshot = new Map<CanvasObserverInput, unknown>();
+    let treeChanged =
+      this.treeCurrent === empty ||
+      !arrayEq(this.lastTreeContext, treeContext);
     this.inputValues = new Map();
     for (const source of sources) {
       const value = source.getState();
       values.push(value);
       this.inputValues.set(source, value);
-      if (source !== view.selectionStore && source !== view.studioCtx.selectionStore) { treeValues.push(value); }
+      if (source !== view.selectionStore && source !== view.studioCtx.selectionStore) {
+        treeValues.push(value);
+        nextTreeSnapshot.set(source, value);
+        if (
+          !this.lastTreeSnapshot.has(source) ||
+          !Object.is(this.lastTreeSnapshot.get(source), value)
+        ) {
+          treeChanged = true;
+        }
+      }
+    }
+    if (!treeChanged && nextTreeSnapshot.size !== this.lastTreeSnapshot.size) {
+      treeChanged = true;
     }
     if (!arrayEq(this.current, values)) { this.current = Object.freeze(values); }
-    if (!arrayEq(this.treeCurrent, treeValues)) { this.treeCurrent = Object.freeze(treeValues); }
+    if (treeChanged) {
+      this.lastTreeContext = Object.freeze(treeContext);
+      this.lastTreeSnapshot = nextTreeSnapshot;
+      this.treeCurrent = Object.freeze(treeValues);
+    }
     if (this.connected) {
       for (const source of sources) {
         if (!this.stops.has(source)) {
@@ -114,6 +345,10 @@ export class OutlineModelInputs implements OutlineObserverInput {
   private disconnect = () => {
     this.captureVersion++;
     this.connected = false;
+    if (this.closed()) {
+      this.expansionBindings.forEach((stop) => stop());
+      this.expansionBindings.clear();
+    }
     this.view.disposeSignal.removeEventListener("abort", this.changed);
     this.view.canvasRenderOwner.lifetime.removeEventListener("abort", this.changed);
     this.stops.forEach((stop) => stop()); this.stops.clear();

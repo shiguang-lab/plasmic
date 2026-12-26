@@ -1,4 +1,9 @@
-import { getFrameHeight, getFrameWidth } from "@/wab/shared/Arenas";
+import {
+  getFrameHeight,
+  getFrameHeightMode,
+  getFrameWidth,
+  getFrameWidthMode,
+} from "@/wab/shared/Arenas";
 import { frameSizeGroups } from "@/wab/shared/responsiveness";
 import {
   getDataTokenType,
@@ -177,8 +182,8 @@ export function buildProjectResource(
         y: frame.top ?? 0,
         width: getFrameWidth(frame),
         height: getFrameHeight(frame),
-        ...(frame.widthMode ? { widthMode: frame.widthMode } : {}),
-        ...(frame.heightMode ? { heightMode: frame.heightMode } : {}),
+        ...(getFrameWidthMode(frame) === "hug" ? { widthMode: "hug" as const } : {}),
+        ...(getFrameHeightMode(frame) === "hug" ? { heightMode: "hug" as const } : {}),
         viewMode: frame.viewMode,
       })),
     })),
@@ -186,8 +191,8 @@ export function buildProjectResource(
       ([["standard", arena.matrix], ["custom", arena.customMatrix]] as const).flatMap(([matrix, grid]) =>
         grid.rows.flatMap((row, rowIndex) => row.cols.map(({ frame }, columnIndex) => ({
           componentUuid: arena.component.uuid, frameUuid: frame.uuid, width: getFrameWidth(frame), height: getFrameHeight(frame),
-          ...(frame.widthMode ? { widthMode: frame.widthMode } : {}),
-          ...(frame.heightMode ? { heightMode: frame.heightMode } : {}),
+          ...(getFrameWidthMode(frame) === "hug" ? { widthMode: "hug" as const } : {}),
+          ...(getFrameHeightMode(frame) === "hug" ? { heightMode: "hug" as const } : {}),
           matrix, rowIndex, columnIndex, variantUuids: [...frame.targetVariants, ...frame.targetGlobalVariants].map(v => v.uuid),
         })))
       )

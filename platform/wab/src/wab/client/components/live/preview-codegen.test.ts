@@ -393,10 +393,10 @@ it("marks single fixed-px page boards for preview centering regardless of child 
     Object.assign(rs.values, styles);
     return buildPreviewUpdate(ctx, {
       component: existingPage,
+      previewPath: "/preview",
       pageParams: {},
       pageQuery: {},
       variants: {},
-      global: {},
       globals: {},
       appUser: null,
     }).render;

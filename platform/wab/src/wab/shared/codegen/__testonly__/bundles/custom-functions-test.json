@@ -1278,7 +1278,10 @@
           "name": "",
           "top": null,
           "left": null,
-          "__type": "ArenaFrame"
+          "__type": "ArenaFrame",
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "JnrO29XaHZ1L": {
           "frame": { "__ref": "nrji5SiUgTci" },
@@ -1326,7 +1329,10 @@
           "name": "",
           "top": null,
           "left": null,
-          "__type": "ArenaFrame"
+          "__type": "ArenaFrame",
+          "widthMode": null,
+          "heightMode": null,
+          "sourceFrame": null
         },
         "1au2WGLaPbFV": {
           "frame": { "__ref": "iHqWOopzM68e" },
@@ -1534,7 +1540,7 @@
         }
       },
       "deps": [],
-      "version": "258-add-page-href-encode"
+      "version": "261-add-arena-frame-source-frame"
     }
   ]
 ]

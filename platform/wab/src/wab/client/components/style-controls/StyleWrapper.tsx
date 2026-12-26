@@ -1,12 +1,8 @@
-import { useStyleIndicators } from "@/wab/client/studio-ctx/style-inputs-react";
-import { DefinedIndicator } from "@/wab/client/components/style-controls/DefinedIndicator";
 import {
-  getLabelForStyleName,
   StyleTargetContext,
   WithStyleContextMenu,
 } from "@/wab/client/components/style-controls/StyleComponent";
 import { ensure, ensureArray } from "@/wab/shared/common";
-import classNames from "classnames";
 import * as React from "react";
 
 export function StyleWrapper(props: {
@@ -16,11 +12,10 @@ export function StyleWrapper(props: {
   className?: string;
   children?: React.ReactNode;
 }) {
-  const { showDefinedIndicator = false, styleName, displayStyleName, className } = props;
+  const { styleName, displayStyleName, className } = props;
   const context = React.useContext(StyleTargetContext);
   const sc = ensure(context, "StyleWrapper requires a StyleTarget");
   const styleNames = ensureArray(styleName);
-  const indicators = useStyleIndicators(sc.props.expsProvider, showDefinedIndicator ? styleNames : []);
     return (
       <WithStyleContextMenu
         className={`style-wrapper ${className}`}
@@ -28,24 +23,6 @@ export function StyleWrapper(props: {
         displayStyleName={displayStyleName}
         sc={sc}
       >
-        {showDefinedIndicator && (
-          <div
-            className={classNames({
-              "style-wrapper__defined-container": true,
-            })}
-          >
-            <DefinedIndicator
-              type={indicators.filter((indicator) => indicator.source !== "none")}
-              label={
-                displayStyleName
-                  ? getLabelForStyleName(displayStyleName)
-                  : styleNames.length === 1
-                    ? getLabelForStyleName(styleNames[0])
-                    : undefined
-              }
-            />
-          </div>
-        )}
         {props.children}
       </WithStyleContextMenu>
     );

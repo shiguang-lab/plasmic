@@ -3976,7 +3976,8 @@
         { "__ref": "864" },
         { "__ref": "868" }
       ],
-      "__type": "Arena"
+      "__type": "Arena",
+      "metadata": {}
     },
     "846": {
       "uuid": "90rMdBC74L",
@@ -3993,7 +3994,10 @@
       "name": "",
       "top": 0,
       "left": 0,
-      "__type": "ArenaFrame"
+      "__type": "ArenaFrame",
+      "widthMode": null,
+      "heightMode": null,
+      "sourceFrame": null
     },
     "847": {
       "name": null,
@@ -4048,7 +4052,10 @@
       "name": "",
       "top": 388.8889,
       "left": 1289.8034,
-      "__type": "ArenaFrame"
+      "__type": "ArenaFrame",
+      "widthMode": null,
+      "heightMode": null,
+      "sourceFrame": null
     },
     "853": {
       "name": null,
@@ -4091,7 +4098,10 @@
       "name": "",
       "top": 398.3333,
       "left": 750.2051,
-      "__type": "ArenaFrame"
+      "__type": "ArenaFrame",
+      "widthMode": null,
+      "heightMode": null,
+      "sourceFrame": null
     },
     "857": {
       "name": null,
@@ -4134,7 +4144,10 @@
       "name": "",
       "top": 589.8385,
       "left": 752.1993,
-      "__type": "ArenaFrame"
+      "__type": "ArenaFrame",
+      "widthMode": null,
+      "heightMode": null,
+      "sourceFrame": null
     },
     "861": {
       "name": null,
@@ -4177,7 +4190,10 @@
       "name": "",
       "top": 728.8309,
       "left": 753.5282,
-      "__type": "ArenaFrame"
+      "__type": "ArenaFrame",
+      "widthMode": null,
+      "heightMode": null,
+      "sourceFrame": null
     },
     "865": {
       "name": null,
@@ -4220,7 +4236,10 @@
       "name": "",
       "top": 15.6838,
       "left": 768.8718,
-      "__type": "ArenaFrame"
+      "__type": "ArenaFrame",
+      "widthMode": null,
+      "heightMode": null,
+      "sourceFrame": null
     },
     "869": {
       "name": null,
@@ -4257,7 +4276,8 @@
         { "__ref": "885" },
         { "__ref": "889" }
       ],
-      "__type": "Arena"
+      "__type": "Arena",
+      "metadata": {}
     },
     "873": {
       "uuid": "SxFc90Ydke",
@@ -4274,7 +4294,10 @@
       "name": "",
       "top": 0,
       "left": 0,
-      "__type": "ArenaFrame"
+      "__type": "ArenaFrame",
+      "widthMode": null,
+      "heightMode": null,
+      "sourceFrame": null
     },
     "874": {
       "name": null,
@@ -4317,7 +4340,10 @@
       "name": "",
       "top": 0,
       "left": 729,
-      "__type": "ArenaFrame"
+      "__type": "ArenaFrame",
+      "widthMode": null,
+      "heightMode": null,
+      "sourceFrame": null
     },
     "878": {
       "name": null,
@@ -4360,7 +4386,10 @@
       "name": "",
       "top": 176.3934,
       "left": 728.8361,
-      "__type": "ArenaFrame"
+      "__type": "ArenaFrame",
+      "widthMode": null,
+      "heightMode": null,
+      "sourceFrame": null
     },
     "882": {
       "name": null,
@@ -4403,7 +4432,10 @@
       "name": "",
       "top": 359.3443,
       "left": 730.8033,
-      "__type": "ArenaFrame"
+      "__type": "ArenaFrame",
+      "widthMode": null,
+      "heightMode": null,
+      "sourceFrame": null
     },
     "886": {
       "name": null,
@@ -4446,7 +4478,10 @@
       "name": "",
       "top": 359.3443,
       "left": 1240.8033,
-      "__type": "ArenaFrame"
+      "__type": "ArenaFrame",
+      "widthMode": null,
+      "heightMode": null,
+      "sourceFrame": null
     },
     "890": {
       "name": null,
@@ -5350,5 +5385,5 @@
     }
   },
   "deps": [],
-  "version": "258-add-page-href-encode"
+  "version": "261-add-arena-frame-source-frame"
 }

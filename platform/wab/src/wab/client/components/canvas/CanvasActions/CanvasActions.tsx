@@ -175,22 +175,27 @@ function CanvasActions_(props: { arena: AnyArena; arenaFrame: ArenaFrame }) {
   useStudioRenderPolicy(studioCtx, (policy) => policy.devMode);
   const viewCtx = useViewEntryForFrame(studioCtx, props.arenaFrame)?.view;
 
-  useCanvasRenderCount(viewCtx);
+  const renderCount = useCanvasRenderCount(viewCtx);
   const { alive } = useCanvasViewInputs(viewCtx, noCanvasModelFields);
   useRerenderOnUserBodyChange(studioCtx, alive ? viewCtx : undefined);
 
   const valRoot = useStore(viewCtx?.frameState.valRootStore ?? emptyValRootStore);
   useStudioOverlayState(studioCtx, (state) => state.screenshotting || state.resizeDragging);
+  const invalidArgs = React.useMemo(() => {
+    if (!valRoot) {
+      return [];
+    }
+    return flattenVals(valRoot).filter((valNode) => {
+      return (
+        isValComponent(valNode) &&
+        valNode.invalidArgs &&
+        valNode.invalidArgs.length > 0
+      );
+    });
+  }, [valRoot, renderCount]);
   if (!alive || !viewCtx || viewCtx.studioCtx !== studioCtx || !valRoot || studioCtx.shouldHideUIOverlay()) {
     return null;
   }
-  const invalidArgs = flattenVals(valRoot).filter((valNode) => {
-    return (
-      isValComponent(valNode) &&
-      valNode.invalidArgs &&
-      valNode.invalidArgs.length > 0
-    );
-  });
   return (
     <>
       {invalidArgs.map((valNode) => {

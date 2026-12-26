@@ -81,10 +81,6 @@ vi.mock("./PublishFlowDialog", () => ({
     ) : null;
   },
 }));
-vi.mock("./PublishWizard", () => ({ default: () => null }));
-vi.mock("./TopBarModal", () => ({
-  TopBarModal: ({ children }: React.PropsWithChildren) => <>{children}</>,
-}));
 vi.mock("./SubsectionSaveVersion", () => ({
   mkSaveVersionPublishState: (status: any) =>
     !status?.enabled
@@ -94,16 +90,6 @@ vi.mock("./SubsectionSaveVersion", () => ({
         : !status.result || status.result === "PreFilling"
           ? "publishing"
           : "failure",
-}));
-vi.mock("./SubsectionPushDeploy", () => ({
-  mkPushDeployPublishState: () => undefined,
-}));
-vi.mock("./SubsectionWebhooks", () => ({
-  mkWebhooksPublishState: () => undefined,
-}));
-vi.mock("@/wab/client/hooks/useAsyncStrict", () => ({
-  useAsyncFnStrict: () => [mocks.asyncState, async () => null],
-  useAsyncStrict: () => ({ loading: false }),
 }));
 vi.mock("@/wab/client/components/TopFrame/TopFrameChrome", () => ({
   topFrameTourSignals: { dispatch: vi.fn() },

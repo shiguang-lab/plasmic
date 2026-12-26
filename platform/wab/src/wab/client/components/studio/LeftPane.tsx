@@ -1,4 +1,4 @@
-import styles from "./LeftPane.module.less";
+import styles from "@/wab/client/components/studio/LeftPane.module.less";
 import { useStudioRenderPolicy } from "@/wab/client/studio-ctx/studio-render-policy";
 import { useFindReferencesTarget } from "@/wab/client/studio-ctx/find-references-state";
 import { useVersionsPublishNotice } from "@/wab/client/components/sidebar-tabs/versions-tab/useVersionsPublishNotice";
@@ -106,15 +106,11 @@ const LeftPane = React.memo(function LeftPane(props: LeftPaneProps) {
       if (tab === "pages" && studioCtx.projectSearchInputRef.current) {
         studioCtx.focusOnProjectSearchInput();
       }
-      spawn(
-        studioCtx.changeUnsafe(() => {
-          if (studioCtx.panelsHidden) {
-            studioCtx.togglePanels();
-          }
-          studioCtx.setShowAddDrawer(false);
-          studioCtx.switchLeftTab(closePanel ? undefined : "outline");
-        }),
-      );
+      if (studioCtx.panelsHidden) {
+        studioCtx.togglePanels();
+      }
+      studioCtx.setShowAddDrawer(false);
+      studioCtx.switchLeftTab(closePanel ? undefined : "outline");
     }, [studioCtx],
   );
   const panelTitles: Partial<Record<LeftTabKey, MessageKey>> = {
@@ -162,8 +158,31 @@ const LeftPane = React.memo(function LeftPane(props: LeftPaneProps) {
     setTimeout(() => setHighlightPane(false), 2000);
   });
 
-  function renderTab() {
-    switch (leftTabKey) {
+  const [visitedLeftTabs, setVisitedLeftTabs] = React.useState<
+    readonly LeftTabKey[]
+  >(() => (leftTabKey && leftTabKey !== "lint" ? [leftTabKey] : []));
+  React.useEffect(() => {
+    if (!panelOpen) {
+      const timer = window.setTimeout(() => {
+        setVisitedLeftTabs([]);
+      }, 200);
+      return () => window.clearTimeout(timer);
+    }
+    if (!leftTabKey || leftTabKey === "lint") {
+      return;
+    }
+    setVisitedLeftTabs((prev) =>
+      prev.includes(leftTabKey) ? prev : [...prev, leftTabKey],
+    );
+    return undefined;
+  }, [panelOpen, leftTabKey]);
+  const tabsToRender =
+    leftTabKey && leftTabKey !== "lint" && !visitedLeftTabs.includes(leftTabKey)
+      ? [...visitedLeftTabs, leftTabKey]
+      : visitedLeftTabs;
+
+  function renderTab(tabKey: LeftTabKey | undefined) {
+    switch (tabKey) {
       case "responsiveness":
         return <ResponsivenessPanel />;
       case "outline":
@@ -260,13 +279,27 @@ const LeftPane = React.memo(function LeftPane(props: LeftPaneProps) {
           )}
           <ListStack style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
             <div className="flex-col flex-fill overflow-hidden">
-              {leftPanel?.type === "insert" ? (
-                <InsertPanelWrapper />
-              ) : leftPanel?.type === "ai" ? (
+              {leftPanel?.type === "insert" && <InsertPanelWrapper />}
+              {leftPanel?.type === "ai" && (
                 <AiPanelContent studioCtx={studioCtx} />
-              ) : (
-                renderTab()
               )}
+              {leftPanel?.type !== "insert" &&
+                leftPanel?.type !== "ai" &&
+                leftTabKey === "lint" && <LeftLintIssuesPanel />}
+              {tabsToRender.map((tabKey) => (
+                <React.Activity
+                  key={tabKey}
+                  mode={
+                    leftPanel?.type !== "insert" &&
+                    leftPanel?.type !== "ai" &&
+                    tabKey === leftTabKey
+                      ? "visible"
+                      : "hidden"
+                  }
+                >
+                  {renderTab(tabKey)}
+                </React.Activity>
+              ))}
             </div>
             {highlightPane && <HighlightBlinker />}
           </ListStack>

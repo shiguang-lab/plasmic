@@ -30,6 +30,22 @@ export type ModelFieldStore<T> = Pick<
   "getState" | "getInitialState" | "subscribe"
 >;
 
+const validatedModelFields = new Map<string, Set<string>>();
+
+function assertValidModelField(model: ObjInst, key: string) {
+  const className = instUtil.getInstClassName(model);
+  let known = validatedModelFields.get(className);
+  if (known?.has(key)) {
+    return;
+  }
+  instUtil.meta.getFieldByName(className, key);
+  if (!known) {
+    known = new Set();
+    validatedModelFields.set(className, known);
+  }
+  known.add(key);
+}
+
 interface FieldResource {
   current: unknown;
   readonly store: ModelFieldStore<unknown>;
@@ -100,7 +116,7 @@ export class ModelSnapshots {
     }
     let resource = fields.get(key);
     if (!resource) {
-      instUtil.meta.getFieldByName(instUtil.getInstClassName(model), key);
+      assertValidModelField(model, key);
       resource = this.createField(this.snapshot(Reflect.get(model, key)));
       fields.set(key, resource);
     }

@@ -14,7 +14,7 @@ import { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import type { ModelRef, ModelSnapshots } from "@/wab/client/studio-ctx/model-snapshots";
 import { withProvider } from "@/wab/commons/components/ContextUtil";
 import { MainBranchId, ProjectId } from "@/wab/shared/ApiSchema";
-import { getArenaFrames, isHeightHug, isMixedArena, isWidthHug } from "@/wab/shared/Arenas";
+import { getArenaFrames, getFrameSizeOwner, isHeightHug, isMixedArena, isWidthHug } from "@/wab/shared/Arenas";
 import {
   VariantCombo,
   getReferencedVariantGroups,
@@ -36,7 +36,8 @@ import {
   isReusableComponent,
 } from "@/wab/shared/core/components";
 import { allGlobalVariants, getDedicatedArena } from "@/wab/shared/core/sites";
-import { AnyArena, ArenaFrame, Component, Site, Variant, isKnownComponent } from "@/wab/shared/model/classes";
+import { AnyArena } from "@/wab/shared/Arenas";
+import { ArenaFrame, Component, Site, Variant, isKnownComponent } from "@/wab/shared/model/classes";
 import {
   APP_ROUTES,
   SEARCH_PARAM_BRANCH,
@@ -1063,10 +1064,11 @@ function resolveViewportForComponent(
       height: DEFAULT_VIEWPORT_HEIGHT,
     };
   }
+  const owner = getFrameSizeOwner(frame);
   const resolved = resolveArtboardViewport({
     isPage: isPageComponent(component),
-    width: frame.width,
-    height: frame.height,
+    width: owner.width,
+    height: owner.height,
     widthHug: isWidthHug(frame),
     heightHug: isHeightHug(frame),
   });

@@ -44,6 +44,7 @@ vi.mock("@/wab/client/components/sidebar-tabs/OutlineCtx", () => ({
       const frames = new Map(this.stateStore.getState().expandedFrames); frames.set(frame, expanded);
       patchOutlineState(this.stateStore, { expandedFrames: frames });
     };
+    connect = vi.fn();
     dispose = vi.fn();
     collapseAll = () => {
       fixture.collapseAll();

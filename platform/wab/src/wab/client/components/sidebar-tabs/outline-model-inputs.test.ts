@@ -41,10 +41,14 @@ it("rebinds actual tree children and Val inputs and seals the original view worl
   try {
     expect(connected).toHaveBeenCalledOnce();
     const before = source.getState();
+    const bindSpy = vi.spyOn(view.canvasRenderOwner, "observerInput");
     await studio.changeUnsafe(() => { root.name = "Renamed"; });
     expect(root.name).toBe("Renamed");
     expect(studio.modelSnapshots.field(root, "name").getState()).toBe("Renamed");
-    expect(source.getState()).not.toBe(before); expect(notify).toHaveBeenCalled(); notify.mockClear();
+    expect(source.getState()).not.toBe(before); expect(notify).toHaveBeenCalled();
+    expect(bindSpy).not.toHaveBeenCalled();
+    bindSpy.mockRestore();
+    notify.mockClear();
     const child = mkTplTagX("span", { baseVariant: component.variants[0] });
     ensureBaseVariantSetting(component, child);
     await studio.changeUnsafe(() => { root.children.push(child); child.parent = root; });
@@ -176,4 +180,44 @@ it("reuses lazy branches across expansion and selection and refreshes their inhe
     expect(notify).toHaveBeenCalledOnce();
     stopOutline();
   } finally { outline.dispose(); stop(); studio.dispose(); }
+});
+
+it("lazily skips collapsed descendants on cold open and attaches them on expand without churning treeCurrent", async () => {
+  const { studio, view, root, component, frame, arena } = await fixture();
+  studio.arenaState.setCurrent(arena);
+  const deepLeaf = mkTplTagX("span", { baseVariant: component.variants[0] });
+  const collapsedBranch = mkTplTagX("div", { baseVariant: component.variants[0] }, [deepLeaf]);
+  await studio.changeUnsafe(() => {
+    ensureBaseVariantSetting(component, collapsedBranch);
+    ensureBaseVariantSetting(component, deepLeaf);
+    root.children.push(collapsedBranch);
+    collapsedBranch.parent = root;
+  });
+  const outline = new OutlineCtx(studio, "", frame);
+  const source = getOutlineModelInput(view);
+  const leafInput = view.canvasRenderOwner.observerInput(view, deepLeaf);
+  const subscribeLeaf = vi.spyOn(leafInput, "subscribe");
+  // Match Studio order: OutlineCtx binds expansion state before TplTreeNode subscribes.
+  const tree = ensure(outline.rootTreeNode(), "Outline root");
+  const stop = source.subscribe(() => undefined);
+  try {
+    const treeInput = source.getTreeState();
+    // Collapsed descendant is not subscribed on cold open.
+    expect(subscribeLeaf).not.toHaveBeenCalled();
+
+    // Expanding attaches deepLeaf without changing treeCurrent or rootTreeNode identity.
+    outline.setExpanded(makeNodeKey(collapsedBranch), true);
+    expect(subscribeLeaf).toHaveBeenCalledOnce();
+    expect(source.getTreeState()).toBe(treeInput);
+    expect(outline.rootTreeNode()).toBe(tree);
+
+    // Editing the newly attached descendant now updates treeCurrent immediately.
+    await studio.changeUnsafe(() => { deepLeaf.locked = true; });
+    expect(source.getTreeState()).not.toBe(treeInput);
+  } finally {
+    subscribeLeaf.mockRestore();
+    outline.dispose();
+    stop();
+    studio.dispose();
+  }
 });

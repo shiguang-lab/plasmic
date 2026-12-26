@@ -1,4 +1,4 @@
-import panelStyles from "../studio/StructurePanel.module.less";
+import panelStyles from "@/wab/client/components/studio/StructurePanel.module.less";
 import { useStudioSelection } from "@/wab/client/studio-ctx/selection-state";
 import { useStudioArena, useViewRegistry } from "@/wab/client/studio-ctx/arena-state";
 import { OutlineCtx } from "@/wab/client/components/sidebar-tabs/OutlineCtx";
@@ -49,11 +49,12 @@ function OutlineTab_() {
   );
 
   const outlineCtx = React.useMemo(
-    () => new OutlineCtx(studioCtx, ""),
+    () => new OutlineCtx(studioCtx, "", undefined, false),
     [studioCtx, world],
   );
   const expandedFrames = useStore(outlineCtx.stateStore, (state) => state.expandedFrames);
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
+    outlineCtx.connect();
     return () => {
       outlineCtx.dispose();
     };

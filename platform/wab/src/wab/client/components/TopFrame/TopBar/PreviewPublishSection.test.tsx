@@ -60,18 +60,18 @@ it("has one publishing action, copies the live link, and confirms unpublishing",
   fireEvent.click(screen.getByRole("button", { name: "Update publication" }));
   expect(actions.publish).toHaveBeenCalledOnce();
   vi.mocked(reactConfirm).mockResolvedValueOnce(false);
-  fireEvent.click(screen.getByRole("button", { name: "Unpublish website…" }));
+  fireEvent.click(screen.getByRole("button", { name: "Unpublish website" }));
   await waitFor(() => expect(reactConfirm).toHaveBeenCalledOnce());
   expect(actions.unpublish).not.toHaveBeenCalled();
   vi.mocked(reactConfirm).mockResolvedValueOnce(true);
   await waitFor(() =>
     expect(
       screen
-        .getByRole("button", { name: "Unpublish website…" })
+        .getByRole("button", { name: "Unpublish website" })
         .hasAttribute("disabled"),
     ).toBe(false),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Unpublish website…" }));
+  fireEvent.click(screen.getByRole("button", { name: "Unpublish website" }));
   await waitFor(() => expect(actions.unpublish).toHaveBeenCalledOnce());
 });
 
@@ -89,6 +89,14 @@ it("keeps website settings in their section and the publishing action in the foo
   expect(button.closest(".ant-modal-body")).toBeNull();
   expect(screen.getByRole("combobox").closest(".ant-modal-body")).toBeTruthy();
   expect(document.querySelector(".ant-modal-body footer")).toBeNull();
+  expect(
+    screen.getByText(
+      "Publish to create a separate website link for others to use.",
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.queryByText("A website link will be created after publishing."),
+  ).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Publish" }));
   expect(actions.publish).toHaveBeenCalledOnce();
 });
@@ -100,6 +108,7 @@ it("keeps the live link and allows closing while actual publication continues", 
   expect(publish.hasAttribute("disabled")).toBe(true);
   expect(screen.getByRole("combobox").hasAttribute("disabled")).toBe(true);
   expect(screen.queryByText("More publishing options")).toBeNull();
+  expect(screen.queryByText("Add publish actions")).toBeNull();
   expect(screen.getByRole("link").getAttribute("href")).toBe(publication.url);
   fireEvent.click(
     screen.getByRole("button", { name: "Continue in background" }),

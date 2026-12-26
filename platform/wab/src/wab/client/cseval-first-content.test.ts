@@ -134,18 +134,18 @@ it("commits the initial Host content and ValTree before post-eval DOM reads, in 
     f.evaluator.addPostEval(geometry);
     await f.evaluator.evalAsync();
     expect(f.frame.valRootStore.getState()).not.toBeNull();
-    expect(f.flush).toHaveBeenCalledOnce();
+    expect(f.flush).not.toHaveBeenCalled();
     f.evaluator.runPostEvalTasks();
     expect(geometry).toHaveBeenCalledOnce();
     await f.evaluator.evalAsync(); f.evaluator.runPostEvalTasks();
-    expect(f.flush).toHaveBeenCalledOnce();
+    expect(f.flush).not.toHaveBeenCalled();
     const button = ensure(f.dom.window.document.querySelector("button"), "Committed button");
     button.dispatchEvent(new f.dom.window.MouseEvent("click", { bubbles: true }));
     await vi.waitFor(() => expect(button.textContent).toMatch(/:1$/));
     const invalidation = ensure(projection.renderFrameRoot.mock.calls.find(([view]) => view === f.view)?.[2], "Initial observer invalidator");
     invalidation(); f.view.flushRerenderQueue();
     await vi.waitFor(() => expect(projection.renderFrameRoot.mock.calls.filter(([view]) => view === f.view)).toHaveLength(2));
-    expect(f.flush).toHaveBeenCalledOnce();
+    expect(f.flush).not.toHaveBeenCalled();
   }
 });
 
@@ -176,7 +176,7 @@ it.each([false, true])("does not turn suspended initial content into a committed
     await vi.waitFor(() => expect(f.dom.window.document.querySelector("button")?.textContent).toBe("Pending:0"));
     expect(f.frame.valRootStore.getState()).not.toBeNull();
   }
-  expect(f.flush).toHaveBeenCalledOnce();
+  expect(f.flush).not.toHaveBeenCalled();
 });
 
 it("retains the Host error boundary and does not publish a ValTree for failed initial content", async () => {
@@ -194,6 +194,6 @@ it("retains the Host error boundary and does not publish a ValTree for failed in
     expect(f.frame.valRootStore.getState()).toBeNull();
     expect(f.evaluator.valState().maybeValSysRoot()).toBeUndefined();
     expect(f.layout).not.toHaveBeenCalled();
-    expect(f.flush).toHaveBeenCalledOnce();
+    expect(f.flush).not.toHaveBeenCalled();
   } finally { stop(); }
 });
