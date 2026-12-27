@@ -885,7 +885,7 @@ function prepareCanvasComponent(
       ]),
     ),
     // we need to use the canvas constructors
-    ...viewCtx.canvasCtx.win().JSON.parse(JSON.stringify(variantProps)),
+    ...cloneVariantPropsToRealm(viewCtx.canvasCtx.win(), variantProps),
     // Hide $props.on<propName>Change from data picker.
     ...Object.fromEntries(
       withoutNils(component.states.map((s) => getStateOnChangePropName(s))).map(
@@ -1446,7 +1446,8 @@ function renderTplComponent(
       )
       .map(([name]) => props[name]);
     props["key"] =
-      props["key"] ?? `${ctx.valKey}-${JSON.stringify(remountProps)}`;
+      props["key"] ??
+      `${ctx.valKey}-${remountProps.length === 0 ? emptyRemountPropsKey : JSON.stringify(remountProps)}`;
   } else {
     props["key"] = props["key"] ?? ctx.valKey;
   }
@@ -3483,8 +3484,49 @@ function getServerQueryFuncReg(ctx: Pick<RenderingCtx, "viewCtx">, op: CustomFun
 }
 
 function serverQueryRegistrationKey(component: Component) {
-  return JSON.stringify(component.serverQueries.filter(isServerQueryWithOperation)
-    .flatMap((query) => isKnownCustomCode(query.op) ? [] : [customFunctionId(query.op.func)]));
+  if (component.serverQueries.length === 0) {
+    return emptyServerQueriesKey;
+  }
+  const ids = component.serverQueries
+    .filter(isServerQueryWithOperation)
+    .flatMap((query) =>
+      isKnownCustomCode(query.op) ? [] : [customFunctionId(query.op.func)],
+    );
+  return ids.length === 0 ? emptyServerQueriesKey : JSON.stringify(ids);
+}
+
+const emptyRemountPropsKey = "[]";
+const emptyServerQueriesKey = "[]";
+
+function cloneVariantPropsToRealm(
+  win: Window,
+  variantProps: Record<string, unknown>,
+): Record<string, unknown> {
+  const keys = Object.keys(variantProps);
+  if (keys.length === 0) {
+    return {};
+  }
+  const out: Record<string, unknown> = {};
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
+    const val = variantProps[key];
+    if (val === undefined) {
+      continue;
+    }
+    if (
+      val === null ||
+      typeof val === "boolean" ||
+      typeof val === "string" ||
+      (typeof val === "number" && Number.isFinite(val))
+    ) {
+      out[key] = val;
+    } else {
+      return (win as Window & typeof globalThis).JSON.parse(
+        JSON.stringify(variantProps),
+      );
+    }
+  }
+  return out;
 }
 
 const createServerQueryRegistrationInput = canvasFactory((view: ViewCtx, component: Component, _idsKey: string) => {
@@ -3621,7 +3663,22 @@ const createCanvasQueryController = canvasFactory((view: ViewCtx, component: Com
     registrations: createServerQueryRegistrationInput(view, component, idsKey),
     plan(ctx, registrations): CanvasQueryPlan {
       const staticEnv = Object.fromEntries(Object.entries(ctx.env).filter(([name]) => !["$ctx", "$props", "$state", "$q"].includes(name)));
-      const key = JSON.stringify(component.serverQueries.filter(isServerQueryWithOperation).map((query) => [query.uuid, query.name, getRawCode(query.op, { component, projectFlags: ctx.projectFlags, inStudio: true })]));
+      const key =
+        component.serverQueries.length === 0
+          ? emptyServerQueriesKey
+          : JSON.stringify(
+              component.serverQueries
+                .filter(isServerQueryWithOperation)
+                .map((query) => [
+                  query.uuid,
+                  query.name,
+                  getRawCode(query.op, {
+                    component,
+                    projectFlags: ctx.projectFlags,
+                    inStudio: true,
+                  }),
+                ]),
+            );
       const server = createCanvasServerQueryTree(view, component, key, registrations, staticEnv, ctx.projectFlags);
       const legacy = component.dataQueries.filter((query) => !!query.op).map((query) => {
         const expression = asCode(removeFallbackFromDataSourceOp(ensure(query.op, "A data query operation is required")), { component, projectFlags: ctx.projectFlags, inStudio: true }).code;

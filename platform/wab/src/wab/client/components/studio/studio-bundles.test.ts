@@ -16,14 +16,18 @@ vi.mock("@/wab/shared/core/project-deps", () => ({
   walkDependencyTree: (site: any) => site.projectDependencies,
 }));
 
-import { scriptExec } from "@/wab/client/script-exec";
+import { scriptExec, scriptExecUrl } from "@/wab/client/script-exec";
 import type * as StudioBundles from "@/wab/client/components/studio/studio-bundles";
 
 vi.mock("@/wab/client/script-exec", () => {
   const exec = vi.fn();
+  const execUrl = vi.fn(async (win: Window, _url: string, fallback?: () => Promise<string>) =>
+    exec(win, fallback ? await fallback() : ""),
+  );
   return {
     scriptExec: exec,
     scriptExecAsync: async (win: Window, code: string) => exec(win, code),
+    scriptExecUrl: execUrl,
     yieldToMain: () => Promise.resolve(),
   };
 });
@@ -474,4 +478,183 @@ test("loads an exact captured dependency request without looking up a newer rele
   expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/v1/hostless-libraries/managed/canvas?version=1&pkgId=package");
   expect(sources[0][0]).toBe("managed@package:1");
   expect(scriptExec).not.toHaveBeenCalled();
+});
+
+test("execCachedLibraryScript loads unmanaged packages via direct static URL with rollback and replacement", async () => {
+  const fetchMock = vi.fn(async () => ({
+    ok: true,
+    text: async () => "window.__loadCount = (window.__loadCount || 0) + 1; window.__PlasmicComponentRegistry = (window.__PlasmicComponentRegistry || []).concat([{ name: 'Btn', version: window.__loadCount }]);",
+  }));
+  vi.stubGlobal("fetch", fetchMock);
+  const win = targetWindow() as unknown as Record<string, any>;
+  win.__CanvasPkgs = { Antd6: {} };
+  win.__PlasmicComponentRegistry = [{ name: "Other", version: 0 }];
+  const registerScript = vi.fn(async () => "https://unused.example/script.js");
+
+  const code = await bundles.getHostLessPkg(win as unknown as Window, api, "unmanaged", "-v2");
+  await bundles.execCachedLibraryScript(win as unknown as Window, "unmanaged", code, registerScript);
+  expect(registerScript).not.toHaveBeenCalled();
+  expect(scriptExecUrl).toHaveBeenCalledWith(
+    win,
+    "http://localhost/static/canvas-packages/build/unmanaged-v2.test.js",
+    expect.any(Function),
+  );
+  expect(win.__PlasmicComponentRegistry).toEqual([
+    { name: "Other", version: 0 },
+    { name: "Btn", version: 1 },
+  ]);
+
+  // Rollback restores prior registry on execution failure.
+  vi.mocked(scriptExecUrl).mockRejectedValueOnce(new Error("boom"));
+  await expect(bundles.execCachedLibraryScript(win as unknown as Window, "unmanaged", code, registerScript)).rejects.toThrow("boom");
+  expect(win.__PlasmicComponentRegistry).toEqual([
+    { name: "Other", version: 0 },
+    { name: "Btn", version: 1 },
+  ]);
+
+  // Re-executing replaces the package's previous entries without duplicating them.
+  await bundles.execCachedLibraryScript(win as unknown as Window, "unmanaged", code, registerScript);
+  expect(win.__PlasmicComponentRegistry).toEqual([
+    { name: "Other", version: 0 },
+    { name: "Btn", version: 2 },
+  ]);
+});
+
+test("canvasSlim selects antd6-canvas-v2 and coexists cleanly with full antd6-v2", async () => {
+  const fetchMock = vi.fn(async (url: string) => ({
+    ok: true,
+    text: async () => url.includes("antd6-canvas") ? "/*slim*/ window.__variant = 'slim';" : "/*full*/ window.__variant = 'full';",
+  }));
+  vi.stubGlobal("fetch", fetchMock);
+  const win = targetWindow() as unknown as Record<string, any>;
+  win.__CanvasPkgs = { Antd6: {} };
+
+  const slimModules = await bundles.getSortedHostLessPkgs(win as unknown as Window, api, ["antd6"], "-v2", undefined, { canvasSlim: true });
+  const fullModules = await bundles.getSortedHostLessPkgs(win as unknown as Window, api, ["antd6"], "-v2");
+  expect(fetchMock).toHaveBeenCalledWith("http://localhost/static/canvas-packages/build/antd6-canvas-v2.test.js");
+  expect(fetchMock).toHaveBeenCalledWith("http://localhost/static/canvas-packages/build/antd6-v2.test.js");
+
+  await bundles.execCachedLibraryScript(win as unknown as Window, "antd6", slimModules[0][1]);
+  expect(win.__variant).toBe("slim");
+  expect(scriptExecUrl).toHaveBeenLastCalledWith(
+    win,
+    "http://localhost/static/canvas-packages/build/antd6-canvas-v2.test.js",
+    expect.any(Function),
+  );
+
+  await bundles.execCachedLibraryScript(win as unknown as Window, "antd6", fullModules[0][1]);
+  expect(win.__variant).toBe("full");
+  expect(scriptExecUrl).toHaveBeenLastCalledWith(
+    win,
+    "http://localhost/static/canvas-packages/build/antd6-v2.test.js",
+    expect.any(Function),
+  );
+});
+
+test("ensureCanvasBaseRuntime loads only client.js and upgrades cleanly via ensureCanvasRuntime", async () => {
+  let failNative = true;
+  const fetchMock = vi.fn(async (url: string) => ({
+    ok: !url.includes("antd6-runtime") || !failNative,
+    status: 503,
+    text: async () =>
+      url.includes("antd6-runtime")
+        ? "window.__CanvasPkgs.Antd6 = { native: true };"
+        : "window.initializations++; window.__CanvasPkgs = {};",
+  }));
+  vi.stubGlobal("fetch", fetchMock);
+  const win = targetWindow();
+  delete (win as any).__Sub.Antd6;
+
+  // Base runtime never fetches or executes antd6-runtime.js.
+  await bundles.ensureCanvasBaseRuntime(win);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock).toHaveBeenCalledWith("http://localhost/static/canvas-packages/build/client.test.js", expect.anything());
+  expect(win.initializations).toBe(1);
+  expect(win.__CanvasPkgs).toEqual({});
+  expect(win.__CanvasPkgs?.Antd6).toBeUndefined();
+
+  // Failed on-demand Antd6 upgrade preserves the already-initialized base runtime.
+  await expect(bundles.ensureCanvasRuntime(win)).rejects.toThrow("503");
+  expect(win.__CanvasPkgs).toEqual({});
+  expect(win.initializations).toBe(1);
+
+  // Retry loads only antd6-runtime.js without re-executing client.js.
+  failNative = false;
+  await bundles.ensureCanvasRuntime(win);
+  expect(win.initializations).toBe(1);
+  expect(win.__CanvasPkgs?.Antd6).toEqual({ native: true });
+});
+
+test("concurrent ensureCanvasBaseRuntime and ensureCanvasRuntime share base initialization", async () => {
+  const basePending = Promise.withResolvers<string>();
+  const fetchMock = vi.fn(async (url: string) => ({
+    ok: true,
+    text: () =>
+      url.includes("antd6-runtime")
+        ? Promise.resolve("window.__CanvasPkgs.Antd6 = { native: true };")
+        : basePending.promise,
+  }));
+  vi.stubGlobal("fetch", fetchMock);
+  const win = targetWindow();
+  delete (win as any).__Sub.Antd6;
+
+  const basePromise = bundles.ensureCanvasBaseRuntime(win);
+  const fullPromise = bundles.ensureCanvasRuntime(win);
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  basePending.resolve("window.initializations++; window.__CanvasPkgs = {};");
+  await Promise.all([basePromise, fullPromise]);
+
+  expect(win.initializations).toBe(1);
+  expect(win.__CanvasPkgs?.Antd6).toEqual({ native: true });
+  expect(scriptExec).toHaveBeenCalledTimes(2);
+});
+
+test("slimPackages selects material-ui-canvas-v2 and coexists cleanly with full material-ui-v2", async () => {
+  const fetchMock = vi.fn(async (url: string) => ({
+    ok: true,
+    text: async () =>
+      url.includes("material-ui-canvas")
+        ? "window.__muiVariant = 'slim';"
+        : "window.__muiVariant = 'full';",
+  }));
+  vi.stubGlobal("fetch", fetchMock);
+  const win = targetWindow() as unknown as Record<string, any>;
+  win.__CanvasPkgs = { Antd6: {} };
+
+  const slimModules = await bundles.getSortedHostLessPkgs(
+    win as unknown as Window,
+    api,
+    ["material-ui"],
+    "-v2",
+    undefined,
+    { slimPackages: ["material-ui"] },
+  );
+  const fullModules = await bundles.getSortedHostLessPkgs(
+    win as unknown as Window,
+    api,
+    ["material-ui"],
+    "-v2",
+  );
+  expect(fetchMock).toHaveBeenCalledWith(
+    "http://localhost/static/canvas-packages/build/material-ui-canvas-v2.test.js",
+  );
+  expect(fetchMock).toHaveBeenCalledWith(
+    "http://localhost/static/canvas-packages/build/material-ui-v2.test.js",
+  );
+
+  await bundles.execCachedLibraryScript(win as unknown as Window, "material-ui", slimModules[0][1]);
+  expect(win.__muiVariant).toBe("slim");
+  expect(scriptExecUrl).toHaveBeenLastCalledWith(
+    win,
+    "http://localhost/static/canvas-packages/build/material-ui-canvas-v2.test.js",
+    expect.any(Function),
+  );
+
+  await bundles.execCachedLibraryScript(win as unknown as Window, "material-ui", fullModules[0][1]);
+  expect(win.__muiVariant).toBe("full");
+  expect(scriptExecUrl).toHaveBeenLastCalledWith(
+    win,
+    "http://localhost/static/canvas-packages/build/material-ui-v2.test.js",
+    expect.any(Function),
+  );
 });

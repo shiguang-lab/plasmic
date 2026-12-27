@@ -14,16 +14,19 @@ import { CanvasRegistrations } from "@/wab/client/components/canvas/canvas-regis
 import { CanvasHostlessInputs } from "@/wab/client/components/canvas/canvas-hostless-inputs";
 import { SubDeps } from "@/wab/client/components/canvas/subdeps";
 import {
+  ensureCanvasBaseRuntime,
   ensureCanvasRuntime,
+  execCachedLibraryScript,
   HostLessPackageRequest,
   getReactWebBundle,
+  getReactWebBundleUrl,
   loadHostLessPackages,
   getVersionForCanvasPackages,
 } from "@/wab/client/components/studio/studio-bundles";
 import * as domMod from "@/wab/client/dom";
 import { NodeAndOffset } from "@/wab/client/dom";
 import { upsertJQSelector } from "@/wab/client/dom-utils";
-import { scriptExecAsync, yieldToMain } from "@/wab/client/script-exec";
+import { scriptExecAsync, scriptExecUrl, yieldToMain } from "@/wab/client/script-exec";
 import { ENV } from "@/wab/client/env";
 import { PlasmicWindowInternals } from "@/wab/client/frame-ctx/windows";
 import { isBuiltinStudioDocument } from "@/wab/client/frame-ctx/host-window";
@@ -107,6 +110,7 @@ export class CanvasCtx {
 
   readonly registrations = new CanvasRegistrations();
   installedHostLessPkgs = new Set<string>();
+  private installedHostLessVariants = new Map<string, boolean>();
   private usedPackages: CanvasHostlessInputs | undefined;
   private _hostLessPkgsLock = Promise.resolve();
 
@@ -135,28 +139,40 @@ export class CanvasCtx {
       .then(async () => {
         if (this._isDisposed) { return; }
         const currentPackages = new Set(requests.map((request) => request.identity));
+        const requestByIdentity = new Map(requests.map((request) => [request.identity, request]));
+        const needsInstall = (request: HostLessPackageRequest) =>
+          Boolean(request.authoring) ||
+          !this.installedHostLessPkgs.has(request.identity) ||
+          this.installedHostLessVariants.get(request.identity) !== Boolean(request.canvasSlim);
         const pkgsData = await loadHostLessPackages(
           this._win,
           sc.appCtx.api,
-          requests.filter(
-            (request) => request.authoring || !this.installedHostLessPkgs.has(request.identity),
-          ),
+          requests.filter(needsInstall),
           getVersionForCanvasPackages(this._win),
         );
         if (this._isDisposed) { return; }
           for (const pkg of this.installedHostLessPkgs) {
             if (!currentPackages.has(pkg)) {
               this.installedHostLessPkgs.delete(pkg);
+              this.installedHostLessVariants.delete(pkg);
             }
           }
           for (const [pkg, pkgModule] of pkgsData) {
             if (this._isDisposed) { return; }
-            if (!this.installedHostLessPkgs.has(pkg)) {
+            const request = requestByIdentity.get(pkg);
+            const nextSlim = Boolean(request?.canvasSlim);
+            if (!this.installedHostLessPkgs.has(pkg) || this.installedHostLessVariants.get(pkg) !== nextSlim) {
               await yieldToMain();
               if (this._isDisposed) { return; }
-              await scriptExecAsync(this._win, pkgModule);
+              await execCachedLibraryScript(
+                this._win,
+                pkg,
+                pkgModule,
+                sc.appCtx.topFrameApi?.registerCanvasScript,
+              );
               if (this._isDisposed) { return; }
               this.installedHostLessPkgs.add(pkg);
+              this.installedHostLessVariants.set(pkg, nextSlim);
             }
           }
           // Clear the memoized map
@@ -344,17 +360,23 @@ export class CanvasCtx {
     const scriptsDone = sc.loadTimings.begin("frame-runtime", arenaFrame.uuid);
     yield "script-wait";
     if (this._isDisposed) { return; }
-    await ensureCanvasRuntime(this._win);
-    if (this._isDisposed) { return; }
-    const reactWebBundle = await withTimeout(
-      getReactWebBundle(),
-      "Couldn't get reactWebBundle.",
-      CANVAS_CTX_TIMEOUT_PERIOD,
-    );
+    if (isBuiltinStudioDocument() && !(this._win as any).__Sub?.Antd6) {
+      await ensureCanvasBaseRuntime(this._win);
+    } else {
+      await ensureCanvasRuntime(this._win);
+    }
     if (this._isDisposed) { return; }
     await yieldToMain();
     if (this._isDisposed) { return; }
-    await scriptExecAsync(this._win, reactWebBundle);
+    await withTimeout(
+      scriptExecUrl(
+        this._win,
+        getReactWebBundleUrl(),
+        () => getReactWebBundle(),
+      ),
+      "Couldn't get reactWebBundle.",
+      CANVAS_CTX_TIMEOUT_PERIOD,
+    );
     if (this._isDisposed) { return; }
 
     scriptsDone();

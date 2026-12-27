@@ -63,18 +63,24 @@ export function maybeToggleTrailingSlash(doToggle: boolean, hostUrl: string) {
   }
 }
 
-/** Only this deployment's built-in Host can use the direct Studio document. */
-export function getStudioFrameUrl(hostUrl: string, defaultHostUrl: string) {
+/** True when `hostUrl` points to this deployment's built-in host HTML document. */
+export function isBuiltinHostUrl(hostUrl: string, defaultHostUrl: string) {
   const url = new URL(hostUrl);
   const builtIn = new URL(defaultHostUrl);
-  if (
+  return (
     defaultHostUrl === DEVFLAGS.defaultHostUrl &&
     builtIn.pathname === "/static/host.html" &&
     url.origin === builtIn.origin &&
     url.search === builtIn.search &&
     (url.pathname === builtIn.pathname ||
       url.pathname === process.env.REACT_APP_VERSIONED_HOST_PATH)
-  ) {
+  );
+}
+
+/** Only this deployment's built-in Host can use the direct Studio document. */
+export function getStudioFrameUrl(hostUrl: string, defaultHostUrl: string) {
+  const url = new URL(hostUrl);
+  if (isBuiltinHostUrl(hostUrl, defaultHostUrl)) {
     url.pathname = `/static/studio.${ENV.COMMITHASH}.html`;
   }
   return url;

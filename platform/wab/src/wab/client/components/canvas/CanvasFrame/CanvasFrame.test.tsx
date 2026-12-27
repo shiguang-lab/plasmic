@@ -6,7 +6,11 @@ import { ModelSnapshots } from "@/wab/client/studio-ctx/model-snapshots";
 import { ensure } from "@/wab/shared/common";
 import { fakeRegistryViewCtx, fakeStudioCtx } from "@/wab/client/__testonly__/fake-init-ctx";
 import { CanvasArenaShell } from "@/wab/client/components/canvas/canvas-arena";
-import { CanvasFrame } from "@/wab/client/components/canvas/CanvasFrame/CanvasFrame";
+import { CanvasFrame, selectArtboardHostHtml } from "@/wab/client/components/canvas/CanvasFrame/CanvasFrame";
+import { mkCodeComponent } from "@/wab/shared/code-components/code-components";
+import { DEVFLAGS } from "@/wab/shared/devflags";
+import { HostLessPackageInfo, ProjectDependency } from "@/wab/shared/model/classes";
+import { mkTplComponent } from "@/wab/shared/core/tpls";
 import styles from "@/wab/client/components/canvas/CanvasFrame/CanvasFrame.module.scss";
 import { CanvasCtx } from "@/wab/client/components/canvas/canvas-ctx";
 import { mkArenaFrame, mkMixedArena, updateAutoDerivedFrameHeight } from "@/wab/shared/Arenas";
@@ -286,4 +290,55 @@ it("renders transient page measurements without changing the authored viewport h
     act(() => updateAutoDerivedFrameHeight(frame, 500));
     expect(container?.style.height).toBe("500px"); expect(frame.height).toBe(600);
   } finally { mounted.unmount(); studioCtx.dispose(); }
+});
+
+describe("selectArtboardHostHtml", () => {
+  const sampleHtml = '<!doctype html><html><head><script id="plasmic-host-preamble"></script></head><body><script src="/static/sub/build/client.abc123.js"></script></body></html>';
+  const originalDefaultHost = DEVFLAGS.defaultHostUrl;
+
+  afterEach(() => {
+    document.documentElement.removeAttribute("data-plasmic-host");
+    DEVFLAGS.defaultHostUrl = originalDefaultHost;
+  });
+
+  it("rewrites to client-lite only for built-in studio + built-in host + non-Antd6 artboards", () => {
+    DEVFLAGS.defaultHostUrl = "https://canvas.example/static/host.html";
+    document.documentElement.setAttribute("data-plasmic-host", "self");
+    const site = createSite();
+    const info = new HostLessPackageInfo({ name: "antd6", npmPkg: [], cssImport: [], deps: [], registerCalls: [], minimumReactVersion: null });
+    const antdSite = createSite({ hostLessPackageInfo: info });
+    const antdComp = mkCodeComponent("AntdBtn", { name: "AntdBtn", importPath: "antd", props: {} }, {});
+    ensure(antdComp.codeComponentMeta, "has meta").isHostLess = true;
+    antdSite.components.push(antdComp);
+    site.projectDependencies.push(new ProjectDependency({ uuid: "d1", projectId: "p1", pkgId: "k1", version: "1", name: "antd6", site: antdSite }));
+
+    const mobileComp = mkComponent({ name: "MobilePage", type: ComponentType.Page, tplTree: mkTplTag("div") });
+    site.components.push(mobileComp);
+    const mobileFrame = mkArenaFrame({ site, component: mobileComp, name: "Mobile", width: 393, height: 852 });
+
+    const adminRoot = mkTplTag("div", [mkTplComponent(antdComp, mobileComp.variants[0])]);
+    const adminComp = mkComponent({ name: "AdminPage", type: ComponentType.Page, tplTree: adminRoot });
+    site.components.push(adminComp);
+    const adminFrame = mkArenaFrame({ site, component: adminComp, name: "Admin", width: 1440, height: 900 });
+
+    const builtInCtx = {
+      site,
+      getHostUrl: () => "https://canvas.example/static/host.html",
+      appCtx: { appConfig: { defaultHostUrl: "https://canvas.example/static/host.html" } },
+    } as any;
+    expect(selectArtboardHostHtml(sampleHtml, builtInCtx, mobileFrame)).toContain("/static/sub/build/client-lite.abc123.js");
+    expect(selectArtboardHostHtml(sampleHtml, builtInCtx, adminFrame)).toBe(sampleHtml);
+
+    const customHostCtx = {
+      ...builtInCtx,
+      getHostUrl: () => "https://custom.example/static/host.html",
+    };
+    expect(selectArtboardHostHtml(sampleHtml, customHostCtx, mobileFrame)).toBe(sampleHtml);
+
+    expect(selectArtboardHostHtml("<html><head></head><body><script src='/static/sub/build/client.abc123.js'></script></body></html>", builtInCtx, mobileFrame))
+      .not.toContain("client-lite");
+
+    document.documentElement.removeAttribute("data-plasmic-host");
+    expect(selectArtboardHostHtml(sampleHtml, builtInCtx, mobileFrame)).toBe(sampleHtml);
+  });
 });

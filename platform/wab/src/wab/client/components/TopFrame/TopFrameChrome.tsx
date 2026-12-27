@@ -521,6 +521,16 @@ export function useTopFrameState({
       },
       openDesktopBrowser,
       openDesktopPreview,
+      registerCanvasScript: async (code) => {
+        const bridge = (
+          window as Window & {
+            desktopScriptCache?: {
+              register(source: string): Promise<string | null>;
+            };
+          }
+        ).desktopScriptCache;
+        return bridge ? bridge.register(code) : null;
+      },
       pushLocation(path, query, hash) {
         validateNewLocation(path, history.location);
         // history@5 doesn't resolve missing parts like history@4 did:

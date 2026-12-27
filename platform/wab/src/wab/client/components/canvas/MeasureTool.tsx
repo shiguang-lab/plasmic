@@ -3,6 +3,7 @@ import { subscribeFrameHeights } from "@/wab/client/studio-ctx/frame-heights";
 import { subscribeStudioOverlayState } from "@/wab/client/studio-ctx/studio-overlay-state";
 import { subscribeFocusedViewSelection, subscribeStudioSelection } from "@/wab/client/studio-ctx/selection-state";
 import { recomputeBounds } from "@/wab/client/components/canvas/HoverBox";
+import { GeometrySnapshot } from "@/wab/client/components/canvas/geometry-snapshot";
 import {
   computeElementVisibility,
   viewportBounds,
@@ -254,79 +255,105 @@ function sides(
 
 type MeasureSnapshot = { viewProps: MeasureToolViewProps[]; zoom: number } | null;
 
-function readMeasureSnapshot(studio: StudioCtx): MeasureSnapshot {
-          const sc = studio;
-          const vc = sc.focusedViewCtx();
-          if (!vc || vc.disposeSignal.aborted || vc.studioCtx !== sc || !sc.arenaState.isCurrentLifetime(vc.modelLifetime)) { return null; }
-  const activeView = vc;
-  function frameOffset() {
-    const frameBox = activeView.studioCtx.getArenaFrameScalerRect(activeView.arenaFrame());
-    return { left: frameBox?.left ?? 0, top: frameBox?.top ?? 0 };
+function sameMeasureLine(a: MeasureToolViewProps, b: MeasureToolViewProps) {
+  return (
+    a.x1 === b.x1 &&
+    a.y1 === b.y1 &&
+    a.x2 === b.x2 &&
+    a.y2 === b.y2 &&
+    a.showPx === b.showPx &&
+    a.isDashed === b.isDashed &&
+    a.label === b.label
+  );
+}
+
+function sameMeasureSnapshot(a: MeasureSnapshot, b: MeasureSnapshot) {
+  if (a === b) {
+    return true;
   }
+  if (!a || !b || a.zoom !== b.zoom || a.viewProps.length !== b.viewProps.length) {
+    return false;
+  }
+  for (let i = 0; i < a.viewProps.length; i++) {
+    if (!sameMeasureLine(a.viewProps[i], b.viewProps[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function readMeasureSnapshot(studio: StudioCtx): MeasureSnapshot {
+  const sc = studio;
+  const vc = sc.focusedViewCtx();
+  if (!vc || vc.disposeSignal.aborted || vc.studioCtx !== sc || !sc.arenaState.isCurrentLifetime(vc.modelLifetime)) { return null; }
+  const activeView = vc;
+
+  // eslint-disable-next-line @typescript-eslint/no-shadow
+  const $focusedDomElt = maybe(vc, (vc) => vc.focusedDomElt());
+  // eslint-disable-next-line @typescript-eslint/no-shadow
+  const $target = maybe(vc, (vc) => vc.$measureToolDomElt());
+  // Only display MeasureTool lines if we know the
+  // 2 unique elements we want a line between
+  if (
+    sc.isResizeDragging ||
+    !vc ||
+    !$focusedDomElt ||
+    $focusedDomElt.length !== 1 ||
+    !$focusedDomElt[0].isConnected ||
+    !hasLayoutBox($focusedDomElt[0]) ||
+    !$target ||
+    (sc.canvasContentEditor && (!$focusedDomElt
+      .toArray()
+      .every((elt) => vc.contentEditor.containsElement(elt)) ||
+    (!($target instanceof Pt) &&
+      !$target
+        .toArray()
+        .every((elt) => vc.contentEditor.containsElement(elt))))) ||
+    (!($target instanceof Pt) && $focusedDomElt.is($target))
+  ) {
+    return null;
+  }
+
+  const snapshot = new GeometrySnapshot();
+  const frameBox = activeView.studioCtx.getArenaFrameScalerRect(activeView.arenaFrame());
+  const offsetLeft = frameBox?.left ?? 0;
+  const offsetTop = frameBox?.top ?? 0;
 
   /**
    * Given a DOM element, compute its real and visible scaler boxes
    **/
   function makeBox($dom: JQuery): MeasuredBox {
-    const { left, top } = frameOffset();
-    const boxInFrame = recomputeBounds($dom);
-    const { visible } = computeElementVisibility($dom, boxInFrame);
+    const boxInFrame = recomputeBounds($dom, snapshot);
+    const { visible } = computeElementVisibility($dom, boxInFrame, snapshot);
     return {
-      box: boxInFrame.moveBy(left, top),
+      box: boxInFrame.moveBy(offsetLeft, offsetTop),
       // A fully clipped element still measures from its real box; its lines
       // are then cut to the artboard like any other.
-      visible: (visible ?? boxInFrame).moveBy(left, top),
+      visible: (visible ?? boxInFrame).moveBy(offsetLeft, offsetTop),
     };
   }
 
   /** The artboard's visible area in scaler coordinates. */
   function viewportBox(): Box | undefined {
-    const { left, top } = frameOffset();
     const doc = activeView.canvasCtx.$doc()[0];
-    const bounds = doc && viewportBounds(doc);
-    return bounds && Box.fromRectSides(bounds).moveBy(left, top);
+    const bounds = doc && viewportBounds(doc, snapshot);
+    return bounds && Box.fromRectSides(bounds).moveBy(offsetLeft, offsetTop);
   }
 
-          // eslint-disable-next-line @typescript-eslint/no-shadow
-          const $focusedDomElt = maybe(vc, (vc) => vc.focusedDomElt());
-          // eslint-disable-next-line @typescript-eslint/no-shadow
-          const $target = maybe(vc, (vc) => vc.$measureToolDomElt());
-          // Only display MeasureTool lines if we know the
-          // 2 unique elements we want a line between
-          if (
-            sc.isResizeDragging ||
-            !vc ||
-            !$focusedDomElt ||
-            $focusedDomElt.length !== 1 ||
-            !$focusedDomElt[0].isConnected ||
-            !hasLayoutBox($focusedDomElt[0]) ||
-            !$target ||
-            (sc.canvasContentEditor && (!$focusedDomElt
-              .toArray()
-              .every((elt) => vc.contentEditor.containsElement(elt)) ||
-            (!($target instanceof Pt) &&
-              !$target
-                .toArray()
-                .every((elt) => vc.contentEditor.containsElement(elt))))) ||
-            (!($target instanceof Pt) && $focusedDomElt.is($target))
-          ) {
-            return null;
-          }
+  const src = makeBox($focusedDomElt);
+  const dst: MeasuredBox | undefined =
+    $target instanceof Pt
+      ? { box: $target.toZeroBox(), visible: $target.toZeroBox() }
+      : maybe(
+          vc.getViewOps().getFinalFocusable($target).focusedDom,
+          (dom) => makeBox(dom),
+        );
 
-          const src = makeBox($focusedDomElt);
-          const dst: MeasuredBox | undefined =
-            $target instanceof Pt
-              ? { box: $target.toZeroBox(), visible: $target.toZeroBox() }
-              : maybe(
-                  vc.getViewOps().getFinalFocusable($target).focusedDom,
-                  (dom) => makeBox(dom),
-                );
+  const viewProps = !dst
+    ? []
+    : computeMeasureLines(src, dst, viewportBox());
 
-          const viewProps = !dst
-            ? []
-            : computeMeasureLines(src, dst, viewportBox());
-
-          return { viewProps, zoom: sc.zoom };
+  return { viewProps, zoom: sc.zoom };
 }
 
 function subscribeMeasureInputs(studio: StudioCtx, notify: () => void) {
@@ -385,8 +412,11 @@ class MeasureInputs {
   constructor(private studio: StudioCtx) { this.value = readMeasureSnapshot(studio); }
   getSnapshot = () => this.value;
   subscribe = (notify: () => void) => subscribeMeasureInputs(this.studio, () => {
-    this.value = readMeasureSnapshot(this.studio);
-    notify();
+    const next = readMeasureSnapshot(this.studio);
+    if (!sameMeasureSnapshot(this.value, next)) {
+      this.value = next;
+      notify();
+    }
   });
 }
 

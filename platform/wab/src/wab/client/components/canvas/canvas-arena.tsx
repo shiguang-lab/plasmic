@@ -1,3 +1,4 @@
+import { ArenaVisibilityContext } from "@/wab/client/components/canvas/arena-visibility";
 import { useStudioRenderPolicy } from "@/wab/client/studio-ctx/studio-render-policy";
 import { useArenaStatus } from "@/wab/client/studio-ctx/arena-state";
 import { CanvasCtx } from "@/wab/client/components/canvas/canvas-ctx";
@@ -55,11 +56,13 @@ export const CanvasArenaShell = React.memo(function CanvasArenaShell(props: {
       )}
     >
       {status !== "dead" && (
-        <CanvasArena
-          studioCtx={studioCtx}
-          arena={arena}
-          onFrameLoad={onFrameLoad}
-        />
+        <ArenaVisibilityContext.Provider value={status === "visible"}>
+          <CanvasArena
+            studioCtx={studioCtx}
+            arena={arena}
+            onFrameLoad={onFrameLoad}
+          />
+        </ArenaVisibilityContext.Provider>
       )}
     </div>
   );

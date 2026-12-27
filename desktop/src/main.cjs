@@ -22,6 +22,11 @@ const appIcon = path.join(
 const { StudioWindow } = require("./studio-window.cjs");
 const { createAssetHandler } = require("./asset-handler.cjs");
 const { setExportHtmlProtocolEnabled } = require("./export-html-store.cjs");
+const {
+  MAX_SINGLE_BYTES: MAX_SCRIPT_CACHE_BYTES,
+  clearScriptCache,
+  registerScriptCache,
+} = require("./script-cache-store.cjs");
 const { forwardRemoteRequest } = require("./remote-fetch.cjs");
 const { openBrowser } = require("./open-browser.cjs");
 const { UnifiedAuthWindow, AUTH_PATH } = require("./unified-auth-window.cjs");
@@ -260,6 +265,9 @@ async function startDesktop() {
       config.studioOrigin,
     );
     desktopLogin.on("session-changed", () => {
+      if (desktopLogin.signingOut || desktopLogin.signingIn || !desktopLogin.expiresAt) {
+        clearScriptCache();
+      }
       if (desktopLogin.signingOut) {
         void libraryCache.clear().catch(error => console.warn("Cannot clear library cache:", error.message));
       }
@@ -301,6 +309,7 @@ async function startDesktop() {
         url.pathname === "/api/auth/logout" &&
         request.method === "POST";
       if (logout) {
+        clearScriptCache();
         await libraryCache.clear().catch(error => console.warn("Cannot clear library cache:", error.message));
         await workspace?.clearRevCache().catch(error => console.warn("Cannot clear project rev cache:", error.message));
       }
@@ -599,6 +608,20 @@ async function startDesktop() {
       return studioWindow.loadURL(url.href);
     });
     ipcMain.handle("desktop:open-preview", openDesktopPreview);
+    ipcMain.handle("desktop:script-cache-register", (event, code) => {
+      if (!trustedAuthSender(event)) {
+        throw new Error("Invalid Studio page");
+      }
+      if (
+        typeof code !== "string" ||
+        code.length === 0 ||
+        code.length > MAX_SCRIPT_CACHE_BYTES
+      ) {
+        return null;
+      }
+      const entry = registerScriptCache(code);
+      return entry ? `${config.canvasOrigin}${entry.path}` : null;
+    });
     ipcMain.handle("desktop:open-reference-browser", (event) => {
       if (!trustedAuthSender(event)) {throw new Error("Invalid Studio page");}
       return controller.dispatch("browser", { action: "open" });

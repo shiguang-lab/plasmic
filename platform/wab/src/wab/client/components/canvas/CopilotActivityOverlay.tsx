@@ -60,6 +60,74 @@ interface RegionLayout {
   bounds?: Bounds;
 }
 
+function sameBounds(a?: Bounds, b?: Bounds): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (!a || !b) {
+    return false;
+  }
+  return (
+    a.left === b.left &&
+    a.top === b.top &&
+    a.width === b.width &&
+    a.height === b.height
+  );
+}
+
+function sameStringArray(a: string[], b: string[]): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameRegionLayouts(
+  a: Record<string, RegionLayout[]>,
+  b: Record<string, RegionLayout[]>,
+): boolean {
+  if (a === b) {
+    return true;
+  }
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (aKeys.length !== bKeys.length) {
+    return false;
+  }
+  for (let i = 0; i < aKeys.length; i++) {
+    const key = aKeys[i];
+    if (!Object.prototype.hasOwnProperty.call(b, key)) {
+      return false;
+    }
+    const listA = a[key];
+    const listB = b[key];
+    if (listA.length !== listB.length) {
+      return false;
+    }
+    for (let j = 0; j < listA.length; j++) {
+      const itemA = listA[j];
+      const itemB = listB[j];
+      if (
+        itemA.drawnUuid !== itemB.drawnUuid ||
+        itemA.drawnKey !== itemB.drawnKey ||
+        !sameBounds(itemA.bounds, itemB.bounds) ||
+        !sameStringArray(itemA.ancestorKeys, itemB.ancestorKeys)
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 function targetComponent(frame: ArenaFrame, target: ActivityTarget, studio: StudioCtx) {
   const root = frame.container.component;
   if (!target.componentUuid || root.uuid === target.componentUuid) { return root; }
@@ -304,7 +372,7 @@ export const CopilotActivityOverlay = React.memo(function CopilotActivityOverlay
   );
   const getRegions = useCommittedValue(regions);
   const trackedKeys = regions.map(({ key }) => key);
-  const regionKeys = JSON.stringify(trackedKeys);
+  const regionKeys = trackedKeys.join("\0");
   React.useEffect(() => {
     if (!viewCtx || !getRegions().length) {
       // Idle frames don't poll the canvas DOM.
@@ -329,7 +397,7 @@ export const CopilotActivityOverlay = React.memo(function CopilotActivityOverlay
         next[key] = measureRegion(viewCtx, arenaFrame, tpls, target);
       }
       setLayouts((previous) =>
-        JSON.stringify(previous) === JSON.stringify(next) ? previous : next,
+        sameRegionLayouts(previous, next) ? previous : next,
       );
       animation = requestAnimationFrame(update);
     };
@@ -384,7 +452,9 @@ export const CopilotActivityOverlay = React.memo(function CopilotActivityOverlay
     findLast(outermostRegions, (region) => region.request.id === cursorRequest?.id) ??
     findLast(visibleRegions, (region) => region.request.kind === "edit");
   const cursorBounds = cursorRegion?.layout.bounds;
-  const cursorBoundsKey = JSON.stringify(cursorBounds);
+  const cursorBoundsKey = cursorBounds
+    ? `${cursorBounds.left},${cursorBounds.top},${cursorBounds.width},${cursorBounds.height}`
+    : "";
   const cursorName = cursorRequest?.caller?.name ?? t("AI assistant");
   React.useEffect(() => {
     if (!cursorRegion) {

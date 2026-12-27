@@ -47,6 +47,7 @@ vi.mock("@/wab/shared/cached-selectors", async (original) => ({
   usedHostLessPkgs: () => mocks.packages,
 }));
 vi.mock("@/wab/client/components/studio/studio-bundles", () => ({
+  execCachedLibraryScript: async (win: Window, _pkgKey: string, code: string) => mocks.exec(win, code),
   getHostLessPkgIdentity: (pkg: { id: string }) => pkg.id,
   getSortedHostLessPkgs: mocks.sortedPackages,
   getVersionForCanvasPackages: () => "test",

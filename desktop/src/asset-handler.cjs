@@ -1,6 +1,11 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { getExportHtml, parseExportHtmlToken } = require("./export-html-store.cjs");
+const {
+  SCRIPT_CACHE_PREFIX,
+  getScriptCache,
+  parseScriptCacheRequest,
+} = require("./script-cache-store.cjs");
 
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
@@ -36,6 +41,37 @@ function createAssetHandler({
   root = path.resolve(root);
   const canvasPackages = path.join(root, "static", "canvas-packages", "build");
   let canvasAliases;
+  const smallAssetCache = new Map();
+  const MAX_SMALL_CACHE_BYTES = 1024 * 1024;
+  const MAX_SMALL_CACHE_ENTRIES = 64;
+  async function readSmallAsset(file, transform, variant = "") {
+    const stat = await fs.stat(file);
+    if (stat.size > MAX_SMALL_CACHE_BYTES) {
+      const data = await fs.readFile(file);
+      return transform ? transform(data) : data;
+    }
+    const cacheKey = variant ? `${file}\0${variant}` : file;
+    const cached = smallAssetCache.get(cacheKey);
+    if (
+      cached &&
+      cached.mtimeMs === stat.mtimeMs &&
+      cached.size === stat.size
+    ) {
+      return cached.data;
+    }
+    const raw = await fs.readFile(file);
+    const data = transform ? transform(raw) : raw;
+    if (smallAssetCache.size >= MAX_SMALL_CACHE_ENTRIES) {
+      const oldest = smallAssetCache.keys().next().value;
+      if (oldest !== undefined) smallAssetCache.delete(oldest);
+    }
+    smallAssetCache.set(cacheKey, {
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      data,
+    });
+    return data;
+  }
   return async function handle(request) {
     const url = new URL(request.url);
     const cors = { "Access-Control-Allow-Origin": "*" };
@@ -85,6 +121,28 @@ function createAssetHandler({
     }
     const canvas = url.origin === canvasOrigin;
     if (studio || canvas) {
+      if (url.pathname.startsWith(SCRIPT_CACHE_PREFIX)) {
+        if (!["GET", "HEAD"].includes(request.method)) {
+          return new Response("Method not allowed", { status: 405 });
+        }
+        const digest = parseScriptCacheRequest(url.pathname);
+        const script = digest ? getScriptCache(digest) : undefined;
+        if (!script) {
+          return new Response("Script cache entry not found", {
+            status: 404,
+            headers: cors,
+          });
+        }
+        return new Response(request.method === "HEAD" ? null : script, {
+          headers: {
+            ...cors,
+            "Content-Type": "application/javascript; charset=utf-8",
+            "Content-Length": String(script.byteLength),
+            "Cache-Control": "private, max-age=3600",
+            "X-Plasmic-Desktop-Asset": "local-script-cache",
+          },
+        });
+      }
       const exportToken = parseExportHtmlToken(url.pathname);
       if (exportToken) {
         if (!["GET", "HEAD"].includes(request.method)) {
@@ -179,22 +237,10 @@ function createAssetHandler({
           )
         : html;
     }
-    async function fileResponse(file) {
-      let data = await fs.readFile(file);
-      if (studio && file === path.join(root, "index.html")) {
-        data = Buffer.from(injectUpdateDialog(data.toString()));
-      }
-      if (bridgePath && path.basename(file) === "index.html") {
-        data = Buffer.from(
-          data
-            .toString()
-            .replace(
-              "</head>",
-              `<script defer src="${studioOrigin}/static/desktop/editor-bridge.js"></script></head>`,
-            ),
-        );
-      }
-      if (
+    async function fileResponse(file, { cacheControl = "no-cache" } = {}) {
+      const injectDialog = studio && file === path.join(root, "index.html");
+      const injectBridge = bridgePath && path.basename(file) === "index.html";
+      const injectUpdateUi =
         updateUiPath &&
         ([
           path.join(root, "index.html"),
@@ -202,29 +248,57 @@ function createAssetHandler({
         ].includes(file) ||
           (url.origin === canvasOrigin &&
             path.dirname(file) === path.join(root, "static") &&
-            /^studio(?:\.[\w-]+)?\.html$/.test(path.basename(file))))
-      ) {
-        data = Buffer.from(
-          data
-            .toString()
-            .replace(
-              "</head>",
-              `${!studio && rendererI18nPath ? `<script defer src="${studioOrigin}/static/desktop/renderer-i18n.js"></script>` : ""}<script defer src="${studioOrigin}/static/desktop/update-ui.js" data-studio-origin="${studioOrigin}" data-canvas-origin="${canvasOrigin}"></script></head>`,
-            ),
-        );
-      }
+            /^studio(?:\.[\w-]+)?\.html$/.test(path.basename(file))));
+      const needsTransform = injectDialog || injectBridge || injectUpdateUi;
+      const transform = needsTransform
+        ? (raw) => {
+            let html = raw.toString();
+            if (injectDialog) {
+              html = injectUpdateDialog(html);
+            }
+            if (injectBridge) {
+              html = html.replace(
+                "</head>",
+                `<script defer src="${studioOrigin}/static/desktop/editor-bridge.js"></script></head>`,
+              );
+            }
+            if (injectUpdateUi) {
+              html = html.replace(
+                "</head>",
+                `${!studio && rendererI18nPath ? `<script defer src="${studioOrigin}/static/desktop/renderer-i18n.js"></script>` : ""}<script defer src="${studioOrigin}/static/desktop/update-ui.js" data-studio-origin="${studioOrigin}" data-canvas-origin="${canvasOrigin}"></script></head>`,
+              );
+            }
+            return Buffer.from(html);
+          }
+        : undefined;
+      const data = await readSmallAsset(
+        file,
+        transform,
+        needsTransform
+          ? `${injectDialog ? 1 : 0}${injectBridge ? 1 : 0}${injectUpdateUi ? (studio ? 2 : 1) : 0}`
+          : "",
+      );
       return new Response(request.method === "HEAD" ? null : data, {
         headers: {
           ...cors,
           "Content-Type":
             mimeTypes[path.extname(file)] || "application/octet-stream",
           "Content-Length": String(data.length),
-          "Cache-Control": "no-cache",
+          "Cache-Control": cacheControl,
           "X-Plasmic-Desktop-Asset": "local",
         },
       });
     }
     try {
+      const isHashedRuntimeBundle =
+        (path.dirname(target) === path.join(root, "static", "react-web-bundle", "build") &&
+          /\.js$/.test(target)) ||
+        (path.dirname(target) === path.join(root, "static", "sub", "build") &&
+          /\.js$/.test(target)) ||
+        (path.dirname(target) === path.join(root, "static", "live-frame", "build") &&
+          /\.js$/.test(target)) ||
+        (path.dirname(target) === path.join(root, "static", "styles", "canvas") &&
+          /\.css$/.test(target));
       if (path.dirname(target) === canvasPackages && /\.(js|txt)$/.test(target)) {
         canvasAliases ??= fs.readFile(path.join(canvasPackages, "aliases.json"), "utf8")
           .then(JSON.parse, (error) => {
@@ -233,9 +307,21 @@ function createAssetHandler({
           });
         const aliases = await canvasAliases;
         const name = path.basename(target);
-        if (Object.hasOwn(aliases, name)) return await fileResponse(path.join(canvasPackages, aliases[name]));
+        if (Object.hasOwn(aliases, name)) {
+          const resolved = aliases[name];
+          const isImmutableJs = /^[a-f0-9]{64}\.js$/.test(resolved);
+          return await fileResponse(path.join(canvasPackages, resolved), {
+            cacheControl: isImmutableJs
+              ? "public, max-age=3600"
+              : "no-cache",
+          });
+        }
       }
-      return await fileResponse(target);
+      return await fileResponse(target, {
+        cacheControl: isHashedRuntimeBundle
+          ? "public, max-age=3600"
+          : "no-cache",
+      });
     } catch (error) {
       if (!["ENOENT", "EISDIR", "ENOTDIR"].includes(error.code)) {
         throw error;

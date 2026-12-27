@@ -60,15 +60,15 @@ async function fixture() {
     dispose: () => { editor.dispose(); studioCtx.dispose(); } };
 }
 
-it("keeps artboard outlines sized in screen pixels as the canvas zoom changes", async () => {
+it("scales the canvas directly without invalidating inherited --inverseZoom on the scaler", async () => {
   const f = await fixture();
   try {
     f.studioCtx.viewportCtx?.enqueueTransform(0.25, Pt.zero(), false);
     expect(f.scaler.style.transform).toBe("scale(0.25)");
-    expect(f.scaler.style.getPropertyValue(inverseZoom)).toBe("4");
+    expect(f.scaler.style.getPropertyValue(inverseZoom)).toBe("");
     f.studioCtx.viewportCtx?.enqueueTransform(2, Pt.zero(), false);
     expect(f.scaler.style.transform).toBe("scale(2)");
-    expect(f.scaler.style.getPropertyValue(inverseZoom)).toBe("0.5");
+    expect(f.scaler.style.getPropertyValue(inverseZoom)).toBe("");
   } finally { f.dispose(); }
 });
 

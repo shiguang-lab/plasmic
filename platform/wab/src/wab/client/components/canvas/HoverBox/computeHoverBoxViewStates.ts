@@ -2,6 +2,7 @@ import {
   ContainerChildAlignment,
   SpaceEdgeType,
 } from "@/wab/client/components/canvas/HoverBox/draggable-edge";
+import { GeometrySnapshot } from "@/wab/client/components/canvas/geometry-snapshot";
 import { recomputeBounds } from "@/wab/client/components/canvas/HoverBox/recomputeBounds";
 import {
   NO_CLIPPED_SIDES,
@@ -236,9 +237,10 @@ export function computeHoverBoxViewState(vc: ViewCtx, target: HoverBoxTarget, tr
     return { display: "none" };
   }
 
-  const boxInFrame = recomputeBounds(node);
+  const snapshot = new GeometrySnapshot();
+  const boxInFrame = recomputeBounds(node, snapshot);
   const boxInScaler = Box.fromRect(frameToScalerRect(boxInFrame.rect(), vc));
-  const visibility = computeElementVisibility(node, boxInFrame);
+  const visibility = computeElementVisibility(node, boxInFrame, snapshot);
   if (!visibility.visible) {
     // Entirely clipped (scrolled away, outside the artboard, or inside a
     // collapsed overflow container): there is nothing on the canvas to outline.

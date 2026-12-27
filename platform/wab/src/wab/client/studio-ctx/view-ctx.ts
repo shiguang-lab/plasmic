@@ -61,7 +61,7 @@ import { ViewStateSnapshot } from "@/wab/client/undo-log";
 import { mkTokenRef } from "@/wab/commons/StyleToken";
 import { drainQueue } from "@/wab/commons/asyncutil";
 import { safeCallbackify } from "@/wab/commons/control";
-import { getArenaFrames, isHeightAutoDerived } from "@/wab/shared/Arenas";
+import { getArenaFrames, isHeightAutoDerived, isMixedArena } from "@/wab/shared/Arenas";
 import { RSH } from "@/wab/shared/RuleSetHelpers";
 import { getAncestorSlotArg } from "@/wab/shared/SlotUtils";
 import { $$$ } from "@/wab/shared/TplQuery";
@@ -2816,16 +2816,30 @@ export class ViewCtx extends WithDbCtx {
     );
   }
 
+  private isInCurrentArena() {
+    const arena = this.studioCtx.currentArena;
+    if (!arena) {
+      return false;
+    }
+    if (isMixedArena(arena)) {
+      return arena.children.includes(this.arenaFrame());
+    }
+    if (arena._focusedFrame) {
+      return arena._focusedFrame === this.arenaFrame();
+    }
+    return getArenaFrames(arena).includes(this.arenaFrame());
+  }
+
   isRenderActive() {
+    if (!this.isInCurrentArena()) {
+      return false;
+    }
     const target = this.canvasMirrorStore.getState().target;
-    return this.isVisible() || (target === "all" || target === this.arenaFrame().uuid) &&
-      getArenaFrames(this.studioCtx.currentArena).includes(this.arenaFrame());
+    return this.isVisible() || target === "all" || target === this.arenaFrame().uuid;
   }
 
   isVisible() {
-    if (
-      !getArenaFrames(this.studioCtx.currentArena).includes(this.arenaFrame())
-    ) {
+    if (!this.isInCurrentArena()) {
       return false;
     }
 

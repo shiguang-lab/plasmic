@@ -19,7 +19,12 @@ vi.mock("@/wab/client/components/studio/studio-bundles", () => ({
   getHostLessPkgIdentity: libs.identity,
   getVersionForCanvasPackages: () => "-v2",
   ensureCanvasRuntime: vi.fn(),
+  execCachedLibraryScript: async (win: Window, _pkg: string, code: string) => {
+    const { scriptExecAsync } = await import("@/wab/client/script-exec");
+    await scriptExecAsync(win, code);
+  },
   getReactWebBundle: vi.fn(),
+  getReactWebBundleUrl: () => "http://localhost/static/react-web-bundle/build/client.test.js",
   getCanvasPkgs: vi.fn(),
   getLiveFrameClientJs: vi.fn(),
 }));
@@ -28,6 +33,8 @@ vi.mock("@/wab/client/script-exec", () => {
   return {
     scriptExec: exec,
     scriptExecAsync: async (win: Window, code: string) => exec(win, code),
+    scriptExecUrl: async (win: Window, _url: string, fallback?: () => Promise<string>) =>
+      exec(win, fallback ? await fallback() : ""),
     yieldToMain: () => Promise.resolve(),
   };
 });
@@ -71,6 +78,7 @@ function fixture(kind: "studio" | "canvas", site: any) {
   Object.assign(ctx, {
     hostlessPkgsStore,
     installedHostLessPkgs: installed,
+    installedHostLessVariants: new Map<string, boolean>(),
     _hostLessPkgsLock: Promise.resolve(),
     hostLessPkgsFrame: { contentWindow: {} },
     _win: {},

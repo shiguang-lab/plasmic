@@ -129,7 +129,6 @@ import {
   isKnownTplTag,
 } from "@/wab/shared/model/classes";
 import { TplVisibility } from "@/wab/shared/visibility-utils";
-import { inverseZoom } from "@/wab/styles/css-variables";
 import { Scrollbar } from "@shiguang2/components/esm/scrollbar";
 import { Alert, notification } from "antd";
 import { ArgsProps } from "antd/lib/notification";
@@ -602,7 +601,6 @@ initializeCanvas = (canvasClipper: HTMLElement | null) => {
         },
         scaleTo: (scale, smooth) => {
           canvasScaler.style.transform = `scale(${scale})`;
-          canvasScaler.style.setProperty(inverseZoom, String(1 / scale));
           canvasScaler.style.transition = smooth
             ? `transform 0.5s, -webkit-transform 0.5s`
             : "";

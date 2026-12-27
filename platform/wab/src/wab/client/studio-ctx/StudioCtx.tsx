@@ -75,6 +75,7 @@ import {
 import { TraitRegistry } from "@/wab/client/components/splits/TraitRegistry";
 import gridFramesLayoutStyles from "@/wab/client/components/studio/arenas/GridFramesLayout.module.sass";
 import {
+  execCachedLibraryScript,
   getHostLessPkgIdentity,
   getSortedHostLessPkgs,
   getVersionForCanvasPackages,
@@ -121,7 +122,7 @@ import {
 import { PLATFORM } from "@/wab/client/platform";
 import { clearIdleCallback, requestIdleCallback } from "@/wab/client/requestidlecallback";
 import { plasmicExtensionAvailable } from "@/wab/client/screenshot-util";
-import { scriptExecAsync, yieldToMain } from "@/wab/client/script-exec";
+import { yieldToMain } from "@/wab/client/script-exec";
 import { ViewportCtx } from "@/wab/client/studio-ctx/ViewportCtx";
 import { CommentsCtx } from "@/wab/client/studio-ctx/comments-ctx";
 import { ComponentCtx } from "@/wab/client/studio-ctx/component-ctx";
@@ -1238,7 +1239,12 @@ export class StudioCtx extends WithDbCtx {
             if (!hostLessWindow) { return; }
             await yieldToMain();
             if (this.canvasLoadingDisposed) { return; }
-            await scriptExecAsync(hostLessWindow, pkgModule);
+            await execCachedLibraryScript(
+              hostLessWindow,
+              pkg,
+              pkgModule,
+              this.appCtx.topFrameApi?.registerCanvasScript,
+            );
             if (this.canvasLoadingDisposed) { return; }
             addInstalledHostlessPkg(this, pkg);
           }

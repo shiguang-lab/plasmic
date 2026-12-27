@@ -2,6 +2,19 @@ import type { ViewCtx } from "@/wab/client/studio-ctx/view-ctx";
 import { Box } from "@/wab/shared/geom";
 import React from "react";
 
+function samePlacement(
+  a: React.CSSProperties,
+  b: React.CSSProperties,
+): boolean {
+  return (
+    a.left === b.left &&
+    a.top === b.top &&
+    a.transform === b.transform &&
+    a.pointerEvents === b.pointerEvents &&
+    a.visibility === b.visibility
+  );
+}
+
 /** Keep canvas labels away from text and controls; crowded labels let clicks pass through. */
 export function useTagPlacement(
   tagRef: React.RefObject<HTMLElement | null>,
@@ -16,6 +29,7 @@ export function useTagPlacement(
   const observersRef = React.useRef<{
     mutations: MutationObserver;
     resize: ResizeObserver;
+    observedToolbars: Set<HTMLElement>;
   } | null>(null);
   const measureRef = React.useRef<() => void>(() => undefined);
 
@@ -54,7 +68,7 @@ export function useTagPlacement(
       "[data-content-editor-mode], [data-content-editor-entry]";
     const overlay =
       tag.closest(".canvas-editor__canvas-container") ?? tag.ownerDocument.body;
-    const { mutations, resize } = observers;
+    const { mutations, resize, observedToolbars } = observers;
     const compute = () => {
       const bounds = parent.getBoundingClientRect();
       const frameBounds = iframe.getBoundingClientRect();
@@ -68,19 +82,28 @@ export function useTagPlacement(
         return;
       }
       const canvasBounds = viewportCtx.clipperBox();
-      const toolbars = Array.from(
+      const matchedToolbars = Array.from(
         overlay.querySelectorAll<HTMLElement>(toolbarSelector),
-      ).filter((element) => {
+      );
+      const matchedToolbarSet = new Set(matchedToolbars);
+      for (const prev of observedToolbars) {
+        if (!matchedToolbarSet.has(prev) || !prev.isConnected) {
+          resize.unobserve(prev);
+          observedToolbars.delete(prev);
+        }
+      }
+      const toolbars = matchedToolbars.filter((element) => {
+        if (!observedToolbars.has(element)) {
+          observedToolbars.add(element);
+          mutations.observe(element, {
+            attributes: true,
+            attributeFilter: ["style", "class"],
+          });
+          resize.observe(element);
+        }
         const css =
           element.ownerDocument.defaultView?.getComputedStyle(element);
         return css?.visibility !== "hidden" && css?.display !== "none";
-      });
-      toolbars.forEach((element) => {
-        mutations.observe(element, {
-          attributes: true,
-          attributeFilter: ["style", "class"],
-        });
-        resize.observe(element);
       });
       const toolbarBounds = toolbars
         .map((element) => element.getBoundingClientRect())
@@ -184,7 +207,7 @@ export function useTagPlacement(
         visibility: safe ? "visible" : "hidden",
       };
       setPlacement((current) =>
-        JSON.stringify(current) === JSON.stringify(next) ? current : next,
+        samePlacement(current, next) ? current : next,
       );
     };
     compute();
@@ -208,7 +231,8 @@ export function useTagPlacement(
       tag.closest(".canvas-editor__canvas-container") ?? tag.ownerDocument.body;
     const mutations = new MutationObserver(() => measureRef.current());
     const resize = new ResizeObserver(() => measureRef.current());
-    observersRef.current = { mutations, resize };
+    const observedToolbars = new Set<HTMLElement>();
+    observersRef.current = { mutations, resize, observedToolbars };
     mutations.observe(overlay, { childList: true });
     mutations.observe(container, { childList: true, subtree: true });
     resize.observe(tag);
@@ -231,6 +255,7 @@ export function useTagPlacement(
       }
       clipper?.removeEventListener("scroll", handleScroll);
       observersRef.current = null;
+      observedToolbars.clear();
       mutations.disconnect();
       resize.disconnect();
     };

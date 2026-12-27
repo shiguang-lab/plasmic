@@ -7,12 +7,14 @@ import { useDocsFocusedComponentRef, useDocsFocusedIconRef } from "@/wab/client/
 import { DocsPortalCtx } from "@/wab/client/components/docs/DocsPortalCtx";
 import { syncDocsPreview } from "@/wab/client/components/docs/serialize-docs-preview";
 import { onLoadInjectLiveRuntime } from "@/wab/client/components/live/live-syncer";
+import { usesNonBuiltinAntd6Locale } from "@/wab/client/components/canvas/canvas-hostless-inputs";
 import {
+  execCachedLibraryScript,
   getSortedHostLessPkgs,
   getVersionForCanvasPackages,
 } from "@/wab/client/components/studio/studio-bundles";
 import { UiText } from "@/wab/client/i18n/UiText";
-import { scriptExecAsync, yieldToMain } from "@/wab/client/script-exec";
+import { yieldToMain } from "@/wab/client/script-exec";
 import { maybeToggleTrailingSlash } from "@/wab/client/utils/app-hosting-utils";
 import { nodeJsName } from "@/wab/shared/codegen/react-p";
 import { getExportedComponentName } from "@/wab/shared/codegen/react-p/serialize-utils";
@@ -86,10 +88,16 @@ export async function loadComponentPreviewRuntime(
     packages,
     getVersionForCanvasPackages(frameWindow),
     studioCtx.site,
+    { canvasSlim: !usesNonBuiltinAntd6Locale(studioCtx.site) },
   );
-  for (const [_pkg, pkgModule] of modules) {
+  for (const [pkg, pkgModule] of modules) {
     await yieldToMain();
-    await scriptExecAsync(frameWindow, pkgModule);
+    await execCachedLibraryScript(
+      frameWindow,
+      pkg,
+      pkgModule,
+      studioCtx.appCtx.topFrameApi?.registerCanvasScript,
+    );
   }
   return { frameWindow, identities: modules.map(([identity]) => identity) };
 }
@@ -156,13 +164,18 @@ export function DocsPreviewCanvas(props: {
     const win = doc.defaultView;
     let active = true;
     spawn((async () => {
-      const modules = await getSortedHostLessPkgs(win, studioCtx.appCtx.api, packages.packages.slice(), getVersionForCanvasPackages(win), studioCtx.site);
+      const modules = await getSortedHostLessPkgs(win, studioCtx.appCtx.api, packages.packages.slice(), getVersionForCanvasPackages(win), studioCtx.site, { canvasSlim: !usesNonBuiltinAntd6Locale(studioCtx.site) });
       for (const [identity, source] of modules) {
         if (!active) { return; }
         if (!installedPackages.includes(identity)) {
           await yieldToMain();
           if (!active) { return; }
-          await scriptExecAsync(win, source);
+          await execCachedLibraryScript(
+            win,
+            identity,
+            source,
+            studioCtx.appCtx.topFrameApi?.registerCanvasScript,
+          );
         }
       }
       if (active) { setInstalledPackages(modules.map(([identity]) => identity)); }

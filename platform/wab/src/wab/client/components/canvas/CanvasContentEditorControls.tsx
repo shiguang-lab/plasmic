@@ -10,6 +10,7 @@ import { useStudioSelection, useViewSelection } from "@/wab/client/studio-ctx/se
 import { useStudioLiveMode } from "@/wab/client/studio-ctx/studio-mode-state";
 import { useCanvasZoom, useViewportValue } from "@/wab/client/studio-ctx/viewport-state";
 import { getVisibleFrameRect } from "@/wab/client/components/canvas/HoverBox/visible-bounds";
+import { GeometrySnapshot } from "@/wab/client/components/canvas/geometry-snapshot";
 import { placeContentEditorToolbar } from "@/wab/client/components/canvas/content-editor-toolbar-placement";
 import { frameToClientRect } from "@/wab/client/coords";
 import { useI18n } from "@/wab/client/i18n";
@@ -163,7 +164,8 @@ const ContentEditorToolbar = React.memo(function ContentEditorToolbar({
       return;
     }
     const measure = () => {
-      const area = parent.getBoundingClientRect();
+      const snapshot = new GeometrySnapshot();
+      const area = snapshot.getRect(parent);
       const padding = studioCtx.canvasZoomPadding();
       const left = padding.left;
       const right = Math.max(left + 120, area.width - padding.right);
@@ -181,11 +183,10 @@ const ContentEditorToolbar = React.memo(function ContentEditorToolbar({
       )
         .filter((element) => element !== node && !node.contains(element))
         .filter((element) => {
-          const css =
-            element.ownerDocument.defaultView?.getComputedStyle(element);
+          const css = snapshot.getStyle(element);
           return css?.visibility !== "hidden" && css?.display !== "none";
         })
-        .map((element) => element.getBoundingClientRect())
+        .map((element) => snapshot.getRect(element))
         .filter((rect) => rect.width > 0 && rect.height > 0)
         .map((rect) => ({
           left: rect.left - area.left,
@@ -217,26 +218,35 @@ const ContentEditorToolbar = React.memo(function ContentEditorToolbar({
           : next,
       );
     };
+    let pendingRaf: number | undefined;
+    const scheduleMeasure = () => {
+      if (pendingRaf === undefined) {
+        pendingRaf = requestAnimationFrame(() => {
+          pendingRaf = undefined;
+          measure();
+        });
+      }
+    };
     measure();
     // Scrolling inside the artboard moves the target and changes which part
     // of it is visible.
     const targetDoc = target.element.ownerDocument;
-    targetDoc.addEventListener("scroll", measure, true);
-    const overlays = new MutationObserver(measure);
+    targetDoc.addEventListener("scroll", scheduleMeasure, true);
+    const overlays = new MutationObserver(scheduleMeasure);
     overlays.observe(parent, {
       subtree: true,
       childList: true,
       attributes: true,
       attributeFilter: ["style"],
     });
-    const resizeObserver = new ResizeObserver(measure);
+    const resizeObserver = new ResizeObserver(scheduleMeasure);
     resizeObserver.observe(parent);
     resizeObserver.observe(node);
     resizeObserver.observe(target.element);
     const panels = parent.ownerDocument.querySelectorAll<HTMLElement>(
       ".canvas-editor__left-pane, .canvas-editor__left-pane-container, .canvas-editor__right-pane",
     );
-    const panelState = new MutationObserver(measure);
+    const panelState = new MutationObserver(scheduleMeasure);
     panels.forEach((panel) => {
       resizeObserver.observe(panel);
       panelState.observe(panel, {
@@ -244,7 +254,7 @@ const ContentEditorToolbar = React.memo(function ContentEditorToolbar({
         attributeFilter: ["data-open"],
       });
       // Panel transforms change the usable area without changing element sizes.
-      panel.addEventListener("transitionend", measure);
+      panel.addEventListener("transitionend", scheduleMeasure);
     });
     const modeBar = parent.querySelector<HTMLElement>(
       "[data-content-editor-mode]",
@@ -253,12 +263,15 @@ const ContentEditorToolbar = React.memo(function ContentEditorToolbar({
       resizeObserver.observe(modeBar);
     }
     return () => {
-      targetDoc.removeEventListener("scroll", measure, true);
+      if (pendingRaf !== undefined) {
+        cancelAnimationFrame(pendingRaf);
+      }
+      targetDoc.removeEventListener("scroll", scheduleMeasure, true);
       resizeObserver.disconnect();
       overlays.disconnect();
       panelState.disconnect();
       panels.forEach((panel) =>
-        panel.removeEventListener("transitionend", measure),
+        panel.removeEventListener("transitionend", scheduleMeasure),
       );
     };
   }, [target.element, vc, editing, zoom, scroll, studioCtx]);

@@ -1,4 +1,4 @@
-import { CanvasHostlessInputs } from "@/wab/client/components/canvas/canvas-hostless-inputs";
+import { CanvasHostlessInputs, frameNeedsCanvasRuntime, usesMaterialUiIconInSite } from "@/wab/client/components/canvas/canvas-hostless-inputs";
 import type { HostLessPackageRequest } from "@/wab/client/components/studio/studio-bundles";
 import { ModelSnapshots } from "@/wab/client/studio-ctx/model-snapshots";
 import type { ModelCommit, StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
@@ -243,4 +243,138 @@ it("accepts exact releases before deferred field UI publication", () => {
     expect(fieldPublished).toHaveBeenCalledOnce();
     expect(f.changed).toHaveBeenCalledOnce();
   } finally { stop(); f.dispose(); }
+});
+
+describe("frameNeedsCanvasRuntime", () => {
+  function runtimeFixture(pkgName: string, managed = false) {
+    const base = ensure(originalPackages?.[0], "Test requires a hostless package declaration");
+    if (managed) {
+      DEVFLAGS.hostLessComponents = [{ ...base, codeName: pkgName, hasCodeArtifacts: true }];
+    } else {
+      DEVFLAGS.hostLessComponents = originalPackages;
+    }
+    const info = new HostLessPackageInfo({ name: pkgName, npmPkg: [], cssImport: [], deps: [], registerCalls: [], minimumReactVersion: null });
+    const site = createSite();
+    const library = createSite({ hostLessPackageInfo: info });
+    const dep = new ProjectDependency({ uuid: `dep-${pkgName}`, projectId: `proj-${pkgName}`, pkgId: `pkg-${pkgName}`, version: "1", name: pkgName, site: library });
+    site.projectDependencies.push(dep);
+    const root = mkTplTagX("div");
+    root.vsettings.push(mkVariantSetting({ variants: [] }));
+    const component = mkComponent({ name: "Page", type: ComponentType.Plain, tplTree: root });
+    const libraryComponent = mkCodeComponent("LibWidget", { name: "LibWidget", importPath: "test", props: {} }, {});
+    ensure(libraryComponent.codeComponentMeta, "Library component has code metadata").isHostLess = true;
+    site.components.push(component);
+    library.components.push(libraryComponent);
+    const frame = mkArenaFrame({ site, component, name: "Page", width: 393, height: 852 });
+    return { site, library, dep, root, component, libraryComponent, frame, studio: { site } as StudioCtx };
+  }
+
+  it("returns false for plain/mobile artboards even when the project depends on antd6", () => {
+    const f = runtimeFixture("antd6");
+    expect(frameNeedsCanvasRuntime(f.studio, f.frame)).toBe(false);
+    f.root.children.push(mkTplComponent(f.libraryComponent, f.component.variants[0]));
+    expect(frameNeedsCanvasRuntime(f.studio, f.frame)).toBe(true);
+  });
+
+  it("returns false for non-antd packages even under loadAll, and true when antd6 is available under loadAll", () => {
+    const mui = runtimeFixture("material-ui");
+    mui.site.customFunctions.push(new CustomFunction({ namespace: null, importName: "fn", importPath: "test", defaultExport: false, params: [], isQuery: false, isMutation: false, displayName: null }));
+    expect(frameNeedsCanvasRuntime(mui.studio, mui.frame)).toBe(false);
+
+    const antd = runtimeFixture("antd6");
+    antd.site.customFunctions.push(new CustomFunction({ namespace: null, importName: "fn", importPath: "test", defaultExport: false, params: [], isQuery: false, isMutation: false, displayName: null }));
+    expect(frameNeedsCanvasRuntime(antd.studio, antd.frame)).toBe(true);
+  });
+
+  it("returns true for global contexts, transitive deps, managed libraries, and authoring", () => {
+    const f = runtimeFixture("antd6");
+    f.site.globalContexts.push(mkTplComponent(f.libraryComponent, f.component.variants[0]));
+    expect(frameNeedsCanvasRuntime(f.studio, f.frame)).toBe(true);
+
+    const transitive = runtimeFixture("wrapper");
+    const antdInfo = new HostLessPackageInfo({ name: "antd6", npmPkg: [], cssImport: [], deps: [], registerCalls: [], minimumReactVersion: null });
+    const antdSite = createSite({ hostLessPackageInfo: antdInfo });
+    transitive.library.projectDependencies.push(new ProjectDependency({ uuid: "dep-a", projectId: "proj-a", pkgId: "pkg-a", version: "1", name: "antd6", site: antdSite }));
+    ensure(transitive.library.hostLessPackageInfo, "has info").deps = ["antd6"];
+    expect(frameNeedsCanvasRuntime(transitive.studio, transitive.frame)).toBe(false);
+    transitive.root.children.push(mkTplComponent(transitive.libraryComponent, transitive.component.variants[0]));
+    expect(frameNeedsCanvasRuntime(transitive.studio, transitive.frame)).toBe(true);
+
+    const managed = runtimeFixture("managed-lib", true);
+    expect(frameNeedsCanvasRuntime(managed.studio, managed.frame)).toBe(false);
+    managed.root.children.push(mkTplComponent(managed.libraryComponent, managed.component.variants[0]));
+    expect(frameNeedsCanvasRuntime(managed.studio, managed.frame)).toBe(true);
+
+    const authoringInfo = new HostLessPackageInfo({ name: "antd6", npmPkg: [], cssImport: [], deps: [], registerCalls: [], minimumReactVersion: null });
+    const authoringSite = createSite({ hostLessPackageInfo: authoringInfo });
+    const authoringComp = mkComponent({ name: "Page", type: ComponentType.Plain, tplTree: mkTplTagX("div") });
+    authoringSite.components.push(authoringComp);
+    const authoringFrame = mkArenaFrame({ site: authoringSite, component: authoringComp, name: "Page", width: 393, height: 852 });
+    expect(frameNeedsCanvasRuntime({ site: authoringSite } as StudioCtx, authoringFrame)).toBe(true);
+  });
+
+  it("slims material-ui only when neither the artboard nor loadAll can use MIcon, and flips back on insert", () => {
+    DEVFLAGS.hostLessComponents = originalPackages;
+    const info = new HostLessPackageInfo({ name: "material-ui", npmPkg: [], cssImport: [], deps: [], registerCalls: [], minimumReactVersion: null });
+    const site = createSite();
+    const muiSite = createSite({ hostLessPackageInfo: info });
+    const muiBtn = mkCodeComponent("plasmic-material-ui-button", { name: "plasmic-material-ui-button", importPath: "mui", props: {} }, {});
+    const muiIcon = mkCodeComponent("plasmic-material-ui-m-icon", { name: "plasmic-material-ui-m-icon", importPath: "mui", props: {} }, {});
+    ensure(muiBtn.codeComponentMeta, "btn meta").isHostLess = true;
+    ensure(muiIcon.codeComponentMeta, "icon meta").isHostLess = true;
+    muiSite.components.push(muiBtn, muiIcon);
+    site.projectDependencies.push(new ProjectDependency({ uuid: "dep-mui", projectId: "proj-mui", pkgId: "pkg-mui", version: "1", name: "material-ui", site: muiSite }));
+    const root = mkTplTagX("div");
+    root.vsettings.push(mkVariantSetting({ variants: [] }));
+    const component = mkComponent({ name: "Mobile", type: ComponentType.Plain, tplTree: root });
+    site.components.push(component);
+    const frame = mkArenaFrame({ site, component, name: "Mobile", width: 393, height: 852 });
+    const models = new ModelSnapshots();
+    const listeners = new Set<(event: ModelCommit) => void>();
+    const studio = {
+      site,
+      modelSnapshots: models,
+      subscribeModelChanges: (listener: (event: ModelCommit) => void) => {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+    } as unknown as StudioCtx;
+    const changed = vi.fn<(requests: readonly HostLessPackageRequest[]) => void>();
+    const owner = new CanvasHostlessInputs(studio, changed, frame);
+    const commit = (inst: ObjInst, field: string) => {
+      const changes: ModelChange[] = [{ type: "update", oldValue: undefined, newValue: Reflect.get(inst, field), changeNode: { inst, field } }];
+      models.sync(changes);
+      listeners.forEach((listener) => listener({ type: "commit", summary: { changes } as ChangeSummary }));
+    };
+    try {
+      // Plain mobile page with only MUI Button -> slim material-ui-canvas.
+      root.children.push(mkTplComponent(muiBtn, component.variants[0]));
+      commit(root, "children");
+      expect(changed.mock.lastCall?.[0]).toEqual([{ name: "material-ui", identity: "material-ui", canvasSlim: true }]);
+      expect(usesMaterialUiIconInSite(site)).toBe(false);
+
+      // Inserting MIcon immediately switches to full material-ui bundle.
+      root.children.push(mkTplComponent(muiIcon, component.variants[0]));
+      commit(root, "children");
+      expect(changed.mock.lastCall?.[0]).toEqual([{ name: "material-ui", identity: "material-ui" }]);
+      expect(usesMaterialUiIconInSite(site)).toBe(true);
+
+      // Removing MIcon returns to slim.
+      root.children.pop();
+      commit(root, "children");
+      expect(changed.mock.lastCall?.[0]).toEqual([{ name: "material-ui", identity: "material-ui", canvasSlim: true }]);
+      expect(usesMaterialUiIconInSite(site)).toBe(false);
+
+      // Transitive customFunctions forces full bundle conservatively.
+      const extraSite = createSite();
+      extraSite.customFunctions.push(new CustomFunction({ namespace: null, importName: "dyn", importPath: "test", defaultExport: false, params: [], isQuery: false, isMutation: false, displayName: null }));
+      muiSite.projectDependencies.push(new ProjectDependency({ uuid: "dep-extra", projectId: "proj-extra", pkgId: "pkg-extra", version: "1", name: "extra", site: extraSite }));
+      commit(muiSite, "projectDependencies");
+      expect(changed.mock.lastCall?.[0]).toEqual([{ name: "material-ui", identity: "material-ui" }]);
+      expect(usesMaterialUiIconInSite(site)).toBe(true);
+    } finally {
+      owner.dispose();
+      models.dispose();
+    }
+  });
 });

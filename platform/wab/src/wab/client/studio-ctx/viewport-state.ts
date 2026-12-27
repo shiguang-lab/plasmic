@@ -1,3 +1,4 @@
+import { useIsArenaVisible } from "@/wab/client/components/canvas/arena-visibility";
 import type { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import type { ViewportSnapshot } from "@/wab/client/studio-ctx/ViewportCtx";
 import { Box, Pt } from "@/wab/shared/geom";
@@ -22,8 +23,12 @@ export function useViewportValue<Selected>(
   studio: StudioCtx,
   select: (state: ViewportSnapshot) => Selected,
 ) {
+  const isArenaVisible = useIsArenaVisible();
   const viewport = useStore(studio.viewportOwnerStore);
-  return useStore(viewport?.store ?? emptyViewport, select);
+  return useStore(
+    isArenaVisible ? (viewport?.store ?? emptyViewport) : emptyViewport,
+    select,
+  );
 }
 
 export const useCanvasZoom = (studio: StudioCtx) =>

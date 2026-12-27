@@ -51,6 +51,7 @@ export interface TopFrameApi {
   componentReuse(request: ComponentReuseCommand): Promise<unknown>;
   openDesktopBrowser(): Promise<void>;
   openDesktopPreview(url: string): Promise<void>;
+  registerCanvasScript(code: string): Promise<string | null>;
   getSavedEditorView(projectId: string): Promise<SavedEditorView | null>;
   openDesktopDrafts(userId: string, projectId: string, branchId: string | null): Promise<DesktopDraftSession | null>;
   readDesktopDraft(handle: string, id: string): Promise<DesktopDraft | null>;

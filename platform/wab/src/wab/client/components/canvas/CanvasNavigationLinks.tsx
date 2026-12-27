@@ -2,6 +2,7 @@ import $ from "jquery";
 import styles from "@/wab/client/components/canvas/CanvasNavigationLinks.module.less";
 import { CanvasViewFieldRecipe, useCanvasViewValue } from "@/wab/client/components/canvas/canvas-view-inputs";
 import { computeElementVisibility } from "@/wab/client/components/canvas/HoverBox/visible-bounds";
+import { GeometrySnapshot } from "@/wab/client/components/canvas/geometry-snapshot";
 import { routeNavigation, NavigationRoute } from "@/wab/client/components/canvas/navigation-routing";
 import { useCurrentModelWorld } from "@/wab/client/components/variants/variant-model-world";
 import { useCanvasRenderCount } from "@/wab/client/hooks/useCanvasRenderStatus";
@@ -38,10 +39,10 @@ interface FrameTarget { frame: ArenaFrame; view?: ViewCtx; }
 interface MeasuredLink { link: PageNavigation; source: Rect; target?: FrameTarget; targetRect?: Rect; route?: NavigationRoute; }
 
 /** Use live DOM geometry: frame drag transforms need not have reached the model yet. */
-function frameBounds(studio: StudioCtx, target: FrameTarget): Rect {
+function frameBounds(studio: StudioCtx, target: FrameTarget, snapshot?: GeometrySnapshot): Rect {
   const element = target.view?.canvasCtx.$viewport()[0];
   if (element?.isConnected && studio.viewportCtx) {
-    const box = element.getBoundingClientRect();
+    const box = snapshot ? snapshot.getRect(element) : element.getBoundingClientRect();
     if (box.width > 0 && box.height > 0) {
       return studio.viewportCtx.clientToScaler(Box.fromRect(box)).rect();
     }
@@ -49,20 +50,20 @@ function frameBounds(studio: StudioCtx, target: FrameTarget): Rect {
   return { left: target.frame.left ?? 0, top: target.frame.top ?? 0, width: getFrameWidth(target.frame), height: getFrameHeight(target.frame) };
 }
 
-function frameHeaderBounds(studio: StudioCtx, target: FrameTarget): Rect[] {
+function frameHeaderBounds(studio: StudioCtx, target: FrameTarget, snapshot?: GeometrySnapshot): Rect[] {
   const header = target.view?.canvasCtx.$viewport()[0]?.parentElement?.querySelector(".CanvasFrame__Label");
   if (!header || !studio.viewportCtx) { return []; }
-  const bounds = header.getBoundingClientRect();
+  const bounds = snapshot ? snapshot.getRect(header) : header.getBoundingClientRect();
   return bounds.width > 0 && bounds.height > 0 ? [studio.viewportCtx.clientToScaler(Box.fromRect(bounds)).rect()] : [];
 }
 
-function measureElement(element: HTMLElement): Box | undefined {
+function measureElement(element: HTMLElement, snapshot?: GeometrySnapshot): Box | undefined {
   if (!element.isConnected) { return undefined; }
-  const bounds = Box.mergeBBs([element.getBoundingClientRect()]);
-  return bounds ? computeElementVisibility($(element), bounds).visible : undefined;
+  const bounds = Box.mergeBBs([snapshot ? snapshot.getRect(element) : element.getBoundingClientRect()]);
+  return bounds ? computeElementVisibility($(element), bounds, snapshot).visible : undefined;
 }
 
-function measureSource(view: ViewCtx, link: PageNavigation, frame: Rect): Rect | undefined {
+function measureSource(view: ViewCtx, link: PageNavigation, frame: Rect, snapshot?: GeometrySnapshot): Rect | undefined {
   const [val, doms] = view.maybeDomsForTpl(link.tpl, { ignoreFocusedCloneKey: true });
   let elements = (doms ?? []).filter((element) => element.isConnected);
   let matchedPart = false;
@@ -82,12 +83,12 @@ function measureSource(view: ViewCtx, link: PageNavigation, frame: Rect): Rect |
   let visible: Box | undefined;
   if (repeated && elements.length > 1) {
     for (const element of elements) {
-      visible = measureElement(element);
+      visible = measureElement(element, snapshot);
       if (visible) { break; }
     }
   } else {
-    const bounds = Box.mergeBBs(elements.map((element) => element.getBoundingClientRect()));
-    visible = bounds ? computeElementVisibility($(elements), bounds).visible : undefined;
+    const bounds = Box.mergeBBs(elements.map((element) => snapshot ? snapshot.getRect(element) : element.getBoundingClientRect()));
+    visible = bounds ? computeElementVisibility($(elements), bounds, snapshot).visible : undefined;
   }
   if (!visible) { return undefined; }
   return { left: frame.left + visible.left(), top: frame.top + visible.top(), width: visible.width(), height: visible.height() };
@@ -196,13 +197,14 @@ function NavigationFrame({ view, frames, selected, onSelect }: { view: ViewCtx; 
       const matrix = scaler ? getComputedStyle(scaler).transform : "none";
       const renderedScale = matrix && matrix !== "none" ? new DOMMatrixReadOnly(matrix).a : viewport?.scale();
       if ((viewport?.isTransforming() && viewport.scale() !== measuredScale) || (renderedScale !== undefined && viewport && Math.abs(renderedScale - viewport.scale()) > 0.0001)) { schedule(); return; }
-      const rects = frames.map((target) => ({ target, rect: frameBounds(studio, target), headers: frameHeaderBounds(studio, target) }));
+      const snapshot = new GeometrySnapshot();
+      const rects = frames.map((target) => ({ target, rect: frameBounds(studio, target, snapshot), headers: frameHeaderBounds(studio, target, snapshot) }));
       const ownBounds = rects.find((item) => item.target === own);
       if (!ownBounds) { return; }
       measuredScale = viewport?.scale();
       const ownRect = ownBounds.rect;
       const next = links.flatMap((link): MeasuredLink[] => {
-        const source = measureSource(view, link, ownRect);
+        const source = measureSource(view, link, ownRect, snapshot);
         const targets = rects.filter((item) => item.target.frame.container.component === link.target && item.target.frame !== frame);
         targets.sort((a, b) => Math.abs(getFrameWidth(a.target.frame) - getFrameWidth(frame)) - Math.abs(getFrameWidth(b.target.frame) - getFrameWidth(frame)) || Math.hypot(a.rect.left - ownRect.left, a.rect.top - ownRect.top) - Math.hypot(b.rect.left - ownRect.left, b.rect.top - ownRect.top));
         const destination = targets[0];
@@ -240,11 +242,26 @@ function NavigationFrame({ view, frames, selected, onSelect }: { view: ViewCtx; 
         }
       }
     };
-    const schedule = () => { if (active && pending === undefined) { pending = requestAnimationFrame(() => { observeSourceLinks(); update(); }); } };
+    let needsObserveLinks = false;
+    const schedule = () => {
+      if (active && pending === undefined) {
+        pending = requestAnimationFrame(() => {
+          if (needsObserveLinks) {
+            needsObserveLinks = false;
+            observeSourceLinks();
+          }
+          update();
+        });
+      }
+    };
+    const scheduleWithObserve = () => {
+      needsObserveLinks = true;
+      schedule();
+    };
     const resize = new ResizeObserver(schedule);
     resize.observe(doc.body);
     observeSourceLinks();
-    const observer = new MutationObserver(schedule);
+    const observer = new MutationObserver(scheduleWithObserve);
     observer.observe(doc.body, { subtree: true, childList: true, attributes: true, characterData: true });
     const frameObserver = new MutationObserver(schedule);
     for (const item of frames) {
@@ -272,8 +289,8 @@ function NavigationFrame({ view, frames, selected, onSelect }: { view: ViewCtx; 
       const targetView = item.view;
       if (!targetView) { return []; }
       return [
-        targetView.initialRenderReadyStore.subscribe(schedule),
-        ...(targetView.csEvaluator ? [targetView.csEvaluator.renderStatusStore.subscribe(schedule)] : []),
+        targetView.initialRenderReadyStore.subscribe(scheduleWithObserve),
+        ...(targetView.csEvaluator ? [targetView.csEvaluator.renderStatusStore.subscribe(scheduleWithObserve)] : []),
       ];
     });
     const stylesChanged = studio.styleChanged.add(schedule);
@@ -343,19 +360,26 @@ interface MeasuredConnector {
   route: NavigationRoute;
 }
 
-function measureConnectorSource(target: FrameTarget, outer: Rect, elementUuid?: string): Rect {
+function measureConnectorSource(
+  target: FrameTarget,
+  outer: Rect,
+  elementUuid?: string,
+  tplByUuid?: ReadonlyMap<string, ReturnType<typeof flattenTpls>[number]>,
+  snapshot?: GeometrySnapshot,
+): Rect {
   if (elementUuid && target.view && !target.view.disposeSignal.aborted) {
-    const tpl = flattenTpls(target.frame.container.component.tplTree).find((node) => node.uuid === elementUuid);
+    const tpl = tplByUuid
+      ? tplByUuid.get(elementUuid)
+      : flattenTpls(target.frame.container.component.tplTree).find((node) => node.uuid === elementUuid);
     if (tpl) {
       const [, doms] = target.view.maybeDomsForTpl(tpl, { ignoreFocusedCloneKey: true });
       const element = (doms ?? []).find((node) => node.isConnected);
       if (element) {
-        const visible = measureElement(element);
+        const visible = measureElement(element, snapshot);
         if (visible && visible.width() > 0) {
-          const rect = frameBounds(target.view.studioCtx, target);
           return {
-            left: rect.left + visible.left(),
-            top: rect.top + visible.top(),
+            left: outer.left + visible.left(),
+            top: outer.top + visible.top(),
             width: visible.width(),
             height: visible.height(),
           };
@@ -411,19 +435,33 @@ function ArenaConnectorsLayer({
     const update = () => {
       pending = undefined;
       if (!active) { return; }
+      const snapshot = new GeometrySnapshot();
       const rects = frames.map((target) => ({
         target,
-        outer: frameBounds(studioCtx, target),
-        headers: frameHeaderBounds(studioCtx, target),
+        outer: frameBounds(studioCtx, target, snapshot),
+        headers: frameHeaderBounds(studioCtx, target, snapshot),
       }));
+      const rectsByUuid = new Map(rects.map((r) => [r.target.frame.uuid, r]));
+      const tplMaps = new Map<string, Map<string, ReturnType<typeof flattenTpls>[number]>>();
+      const getTplMap = (frameUuid: string, component: ArenaFrame["container"]["component"]) => {
+        let byUuid = tplMaps.get(frameUuid);
+        if (!byUuid) {
+          byUuid = new Map(flattenTpls(component.tplTree).map((node) => [node.uuid, node]));
+          tplMaps.set(frameUuid, byUuid);
+        }
+        return byUuid;
+      };
       const allOuters = rects.map((r) => r.outer);
       const allHeaders = rects.flatMap((r) => r.headers);
       const next: MeasuredConnector[] = [];
       for (const connector of connectors) {
-        const src = rects.find((r) => r.target.frame.uuid === connector.sourceFrameUuid);
-        const dst = rects.find((r) => r.target.frame.uuid === connector.targetFrameUuid);
+        const src = rectsByUuid.get(connector.sourceFrameUuid);
+        const dst = rectsByUuid.get(connector.targetFrameUuid);
         if (!src || !dst) { continue; }
-        const sourceRect = measureConnectorSource(src.target, src.outer, connector.sourceElementUuid);
+        const tplByUuid = connector.sourceElementUuid
+          ? getTplMap(src.target.frame.uuid, src.target.frame.container.component)
+          : undefined;
+        const sourceRect = measureConnectorSource(src.target, src.outer, connector.sourceElementUuid, tplByUuid, snapshot);
         const route = routeNavigation(sourceRect, src.outer, dst.outer, allOuters, allHeaders);
         if (route) {
           next.push({

@@ -4,6 +4,7 @@ module.exports = merge(baseConfig, {
   name: "dev",
   entry: {
     client: "./src/index.tsx",
+    "client-lite": "./src/index-lite.tsx",
   },
   plugins: [],
   output: {

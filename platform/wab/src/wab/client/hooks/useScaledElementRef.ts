@@ -1,3 +1,4 @@
+import { useIsArenaVisible } from "@/wab/client/components/canvas/arena-visibility";
 import { setElementStyles } from "@/wab/client/dom-utils";
 import { useStudioCtx } from "@/wab/client/contexts/StudioContexts";
 import { subscribeViewport } from "@/wab/client/studio-ctx/viewport-state";
@@ -9,10 +10,14 @@ export function useZoomStyledRef<T extends HTMLElement>(
   ref?: RefObject<T | null>,
 ) {
   const studioCtx = useStudioCtx();
+  const isArenaVisible = useIsArenaVisible();
   const ownRef = React.useRef<T>(null);
   const _ref = ref ?? ownRef;
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
+    if (!isArenaVisible) {
+      return;
+    }
     const update = (zoom: number) => {
       if (_ref.current) {
         setElementStyles(_ref.current, fn(zoom));
@@ -21,7 +26,7 @@ export function useZoomStyledRef<T extends HTMLElement>(
     const stopZoom = subscribeViewport(studioCtx, (state) => state.scale, update);
     update(studioCtx.viewportCtx?.store.getState().scale ?? 1);
     return stopZoom;
-  }, [fn, studioCtx, _ref]);
+  }, [fn, studioCtx, _ref, isArenaVisible]);
 
   return _ref;
 }

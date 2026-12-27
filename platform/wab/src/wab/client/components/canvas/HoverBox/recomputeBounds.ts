@@ -1,16 +1,18 @@
+import type { GeometrySnapshot } from "@/wab/client/components/canvas/geometry-snapshot";
 import { hasLayoutBox } from "@/wab/client/dom";
 import { getElementBounds } from "@/wab/client/dom-utils";
 import { ensureNonEmpty } from "@/wab/shared/common";
 import { Box, Pt } from "@/wab/shared/geom";
 import $ from "jquery";
 
-export function recomputeBounds($node: JQuery): Box {
+export function recomputeBounds($node: JQuery, snapshot?: GeometrySnapshot): Box {
   const nodes: HTMLElement[] = $node.toArray();
   const dims = ensureNonEmpty(
     nodes
       .filter(hasLayoutBox)
-      .map((node: HTMLElement) => $(node))
-      .map(getElementBounds),
+      .map((node: HTMLElement) =>
+        snapshot ? snapshot.getRect(node) : getElementBounds($(node)),
+      ),
   );
   // Round the offset, which is how Chrome render by default.
   const nodesOffsetFromInnerDocument = Pt.fromOffset({

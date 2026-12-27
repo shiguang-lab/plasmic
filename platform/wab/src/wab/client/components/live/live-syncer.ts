@@ -10,9 +10,11 @@ import {
 } from "@/wab/client/components/live/preview-sync";
 import {
   getLiveFrameClientJs,
+  getLiveFrameClientJsUrl,
   getReactWebBundle,
+  getReactWebBundleUrl,
 } from "@/wab/client/components/studio/studio-bundles";
-import { scriptExec } from "@/wab/client/script-exec";
+import { scriptExecUrl } from "@/wab/client/script-exec";
 import { getUiLocale } from "@/wab/client/i18n";
 import { translate } from "@/wab/client/i18n/locales";
 import { PlasmicWindowInternals } from "@/wab/client/frame-ctx/windows";
@@ -143,7 +145,11 @@ export async function onLoadInjectLiveRuntime(
 ) {
   await waitForLiveHost(frameWindow);
   if (!(frameWindow as any).__PlasmicReactWebBundle) {
-    scriptExec(frameWindow, await getReactWebBundle());
+    await scriptExecUrl(
+      frameWindow,
+      getReactWebBundleUrl(),
+      () => getReactWebBundle(),
+    );
   }
   (frameWindow as any).__PlasmicBuiltinRegistry = Object.values(
     getBuiltinComponentRegistrations({
@@ -170,8 +176,11 @@ export async function onLoadInjectLiveRuntime(
   (frameWindow as any).__PLASMIC_AUTH_OVERRIDE = () => {
     showCanvasAuthNotification("preview mode");
   };
-  const liveFrameClientJs = await getLiveFrameClientJs();
-  scriptExec(frameWindow, liveFrameClientJs);
+  await scriptExecUrl(
+    frameWindow,
+    getLiveFrameClientJsUrl(),
+    () => getLiveFrameClientJs(),
+  );
   liveFrame(frameWindow).setErrorTitle(translate(getUiLocale(), "Preview unavailable"));
   swallowAnchorClicks(frameWindow.document, onAnchorClick, previewHref);
   (

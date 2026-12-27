@@ -448,3 +448,20 @@ test("bundleStudioFonts bundles built-in canvas fonts, metric fallbacks, and emb
     await fs.rm(temp, { recursive: true, force: true });
   }
 });
+
+test("hashed sub, live-frame, react-web, and canvas CSS runtime bundles are served with cache headers", async () => {
+  const dirs = [
+    ["static/sub/build", "client.abc123.js", "public, max-age=3600"],
+    ["static/sub/build", "client-lite.abc123.js", "public, max-age=3600"],
+    ["static/live-frame/build", "client.abc123.js", "public, max-age=3600"],
+    ["static/react-web-bundle/build", "client.abc123.js", "public, max-age=3600"],
+    ["static/styles/canvas", "canvas.abc123.css", "public, max-age=3600"],
+  ];
+  for (const [dir, file, expected] of dirs) {
+    await fs.mkdir(path.join(root, dir), { recursive: true });
+    await fs.writeFile(path.join(root, dir, file), "/*bundle*/");
+    const response = await handler(new Request(`${config.canvasOrigin}/${dir}/${file}`));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("Cache-Control"), expected, `${dir}/${file}`);
+  }
+});

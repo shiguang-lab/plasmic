@@ -14,6 +14,7 @@ import { CanvasHeader } from "@/wab/client/components/canvas/CanvasFrame/CanvasH
 import { headRegexp } from "@/wab/client/components/canvas/CanvasFrame/headRegexp";
 import { CopilotActivityOverlay } from "@/wab/client/components/canvas/CopilotActivityOverlay";
 import { CanvasCtx } from "@/wab/client/components/canvas/canvas-ctx";
+import { frameNeedsCanvasRuntime } from "@/wab/client/components/canvas/canvas-hostless-inputs";
 import { absorbEditingCanvasEvent, isCanvasModifierPressed } from "@/wab/client/components/canvas/canvas-interactions";
 import { selectAllInCanvas } from "@/wab/client/components/canvas/marquee-selection";
 import {
@@ -21,10 +22,14 @@ import {
   showCanvasPageNavigationNotification,
 } from "@/wab/client/components/canvas/studio-canvas-util";
 import { CanvasCommentMarkers } from "@/wab/client/components/comments/CanvasCommentMarkers";
+import { useIsArenaVisible } from "@/wab/client/components/canvas/arena-visibility";
+import { subscribeViewport } from "@/wab/client/studio-ctx/viewport-state";
+import { isBuiltinStudioDocument } from "@/wab/client/frame-ctx/host-window";
 import { useI18n } from "@/wab/client/i18n";
 import { bindShortcutHandlers } from "@/wab/client/shortcuts/shortcut-handler";
 import { STUDIO_SHORTCUTS } from "@/wab/client/shortcuts/studio/studio-shortcuts";
 import { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
+import { isBuiltinHostUrl } from "@/wab/client/utils/app-hosting-utils";
 import { AsyncGeneratorReturnType } from "@/wab/commons/types";
 import { AnyArena, getArenaName } from "@/wab/shared/Arenas";
 import {
@@ -532,7 +537,8 @@ export const CanvasFrame = React.memo(function CanvasFrame({
             })();
           `;
 
-          const finalHtml = html.replace(
+          const hostHtml = selectArtboardHostHtml(html, studioCtx, arenaFrame);
+          const finalHtml = hostHtml.replace(
             headRegexp,
             `$&
             <script>
@@ -549,7 +555,7 @@ export const CanvasFrame = React.memo(function CanvasFrame({
             </script>
           `,
           );
-          if (html.length === finalHtml.length) {
+          if (hostHtml.length === finalHtml.length) {
             throw new Error("Failed to inject Plasmic script into canvas host frame.");
           }
 
@@ -668,7 +674,7 @@ export const CanvasFrame = React.memo(function CanvasFrame({
           }
         />
         {!isContentEditing && !interactive && isPartOfMultiSelection && (
-          <div className={styles.selectedOutline} aria-hidden />
+          <SelectedOutline studioCtx={studioCtx} />
         )}
         {DEVFLAGS.loadingDebug && (
           <div className={styles.statusBadge}>
@@ -707,6 +713,52 @@ function createCanvasCtx($viewport: JQuery<HTMLIFrameElement>, name: string) {
     $viewport,
     name,
   });
+}
+
+function SelectedOutline({ studioCtx }: { studioCtx: StudioCtx }) {
+  const isArenaVisible = useIsArenaVisible();
+  const ref = useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    if (!isArenaVisible) {
+      return;
+    }
+    const update = (zoom: number) => {
+      if (ref.current) {
+        ref.current.style.borderWidth = `${1 / zoom}px`;
+      }
+    };
+    const stop = subscribeViewport(studioCtx, (state) => state.scale, update);
+    update(studioCtx.viewportCtx?.store.getState().scale ?? 1);
+    return stop;
+  }, [studioCtx, isArenaVisible]);
+  return <div ref={ref} className={styles.selectedOutline} aria-hidden />;
+}
+
+const SUB_RUNTIME_SCRIPT_REGEXP =
+  /(<script\b[^>]*\bsrc=["'][^"']*\/static\/sub\/build\/)client(\.[^"'/]+\.js["'])/;
+
+/**
+ * Selects the lightweight `client-lite` host runtime for built-in artboards
+ * that do not need Ant Design 6. Artboards that use Ant Design (and all custom
+ * hosts or the main Studio host) keep the full `client` bundle unchanged.
+ */
+export function selectArtboardHostHtml(
+  html: string,
+  studioCtx: Pick<StudioCtx, "site" | "getHostUrl" | "appCtx">,
+  arenaFrame: ArenaFrame,
+): string {
+  if (
+    !isBuiltinStudioDocument() ||
+    !html.includes('id="plasmic-host-preamble"') ||
+    !isBuiltinHostUrl(
+      studioCtx.getHostUrl(),
+      studioCtx.appCtx.appConfig.defaultHostUrl,
+    ) ||
+    frameNeedsCanvasRuntime(studioCtx, arenaFrame)
+  ) {
+    return html;
+  }
+  return html.replace(SUB_RUNTIME_SCRIPT_REGEXP, "$1client-lite$2");
 }
 
 export function isCanvasOverlay($target: JQuery) {

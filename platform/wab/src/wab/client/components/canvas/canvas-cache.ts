@@ -29,12 +29,57 @@ import {
 } from "@/wab/shared/common";
 import { StatefulQueryResult } from "@/wab/shared/core/custom-functions";
 import { CanvasEnv } from "@/wab/shared/eval";
-import { Component, TplNode, TplTag, isKnownComponent, isKnownTplComponent, isKnownTplSlot } from "@/wab/shared/model/classes";
+import { Component, TplNode, TplTag, Variant, isKnownComponent, isKnownTplComponent, isKnownTplSlot } from "@/wab/shared/model/classes";
 import { isEqual, uniq } from "lodash";
 import type { CanvasObserverInput } from "@/wab/client/components/canvas/canvas-observer";
 
 const emptyObserverSnapshot: readonly unknown[] = Object.freeze([]);
 const inactiveObserverInput: CanvasObserverInput = { getState: () => emptyObserverSnapshot, subscribe: () => () => undefined };
+
+const hookSpecsKeyCache = new WeakMap<ReactHookSpec[], string>();
+const variantSetKeyCache = new WeakMap<ReadonlySet<Variant>, string>();
+const ownersStackKeyCache = new WeakMap<string[], string>();
+const emptyVariantsKey = JSON.stringify([]);
+const emptyObjectKey = "{}";
+
+function hasOwnKeys(obj: Record<string, boolean>) {
+  for (const key in obj) {
+    if (Object.prototype.hasOwnProperty.call(obj, key)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function cachedReactHookSpecsKey(reactHookSpecs: ReactHookSpec[]) {
+  let cached = hookSpecsKeyCache.get(reactHookSpecs);
+  if (cached === undefined) {
+    cached = reactHookSpecsToKey(reactHookSpecs);
+    hookSpecsKeyCache.set(reactHookSpecs, cached);
+  }
+  return cached;
+}
+
+function cachedVariantSetKey(variants: ReadonlySet<Variant> | undefined) {
+  if (!variants || variants.size === 0) {
+    return emptyVariantsKey;
+  }
+  let cached = variantSetKeyCache.get(variants);
+  if (cached === undefined) {
+    cached = JSON.stringify([...variants].map((v) => v.uuid).sort());
+    variantSetKeyCache.set(variants, cached);
+  }
+  return cached;
+}
+
+function cachedOwnersStackKey(ownersStack: string[]) {
+  let cached = ownersStackKeyCache.get(ownersStack);
+  if (cached === undefined) {
+    cached = JSON.stringify(ownersStack);
+    ownersStackKeyCache.set(ownersStack, cached);
+  }
+  return cached;
+}
 
 export function reactHookSpecsToKey(reactHookSpecs: ReactHookSpec[]) {
   return JSON.stringify(
@@ -51,7 +96,7 @@ function computeHashFromStableFields(node: TplNode, ctx: RenderingCtx) {
     ctx.valKey,
     ctx.renderSlotInstance,
     ctx.ownerKey,
-    JSON.stringify(ctx.ownersStack),
+    cachedOwnersStackKey(ctx.ownersStack),
     ctx.rootClassName,
     ctx.ownerComponent,
     ctx.nodeNamer?.(node),
@@ -60,17 +105,17 @@ function computeHashFromStableFields(node: TplNode, ctx: RenderingCtx) {
     isKnownTplComponent(node) && isCodeComponent(node.component) ? ctx.viewCtx.contentEditor.isExpanded(computeFullKey(ctx)) : undefined,
     ctx.setDollarQueries,
     ctx.setDollarQ,
-    JSON.stringify([...ctx.activeVariants.keys()].map((v) => v.uuid).sort()),
+    cachedVariantSetKey(ctx.activeVariants),
     isKnownTplSlot(node) ? !!ctx.forceValComponentKeysWithDefaultSlotContents?.has(ctx.ownerKey ?? "") : undefined,
     ctx.inline,
     ctx.slate,
-    reactHookSpecsToKey(ctx.reactHookSpecs),
+    cachedReactHookSpecsKey(ctx.reactHookSpecs),
     // ctx.triggers, // `triggers` keys can't change if `reactHookSpecs` hasn't changed
-    JSON.stringify(ctx.$ccVariants),
+    hasOwnKeys(ctx.$ccVariants) ? JSON.stringify(ctx.$ccVariants) : emptyObjectKey,
     ctx.updateVariant,
     ctx.registerRef,
     ctx.getRefs,
-    JSON.stringify([...(ctx.pinnedVariants ?? [])].map((variant) => variant.uuid).sort()),
+    cachedVariantSetKey(ctx.pinnedVariants),
     ctx.onRenderInvalidated,
     ctx.viewCtx.disabledAutoOpenUuid,
   ];

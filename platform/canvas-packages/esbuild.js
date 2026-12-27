@@ -81,10 +81,58 @@ const antd6Modules = {
   ),
   "antd/es/locale/zh_CN": "(__Sub.Antd6 ?? __CanvasPkgs.Antd6).localeZhCN",
   "antd/es/locale/zh_CN.js": "(__Sub.Antd6 ?? __CanvasPkgs.Antd6).localeZhCN",
+  "antd/lib/locale/zh_CN.js": "(__Sub.Antd6 ?? __CanvasPkgs.Antd6).localeZhCN",
   "antd/lib/locale/en_US.js": "(__Sub.Antd6 ?? __CanvasPkgs.Antd6).localeEnUS",
   "antd/es/locale/en_US": "(__Sub.Antd6 ?? __CanvasPkgs.Antd6).localeEnUS",
   "antd/es/locale/en_US.js": "(__Sub.Antd6 ?? __CanvasPkgs.Antd6).localeEnUS",
 };
+
+const stripCanvasBloatPlugin = () => ({
+  name: "esbuild-plugin-strip-canvas-bloat",
+  setup(build) {
+    build.onLoad({ filter: /thumbnails\.plasmic\.json$/ }, () => ({
+      contents: "{}",
+      loader: "json",
+    }));
+    build.onLoad({ filter: /dayjs[\\/]locale[\\/][^\\/]+\.js$/ }, (args) => {
+      if (/[\\/](zh-cn|en)\.js$/.test(args.path)) {
+        return undefined;
+      }
+      return { contents: "", loader: "js" };
+    });
+    build.onLoad({ filter: /antd[\\/](lib|es)[\\/]locale[\\/][^\\/]+\.js$/ }, (args) => {
+      if (/[\\/](zh_CN|en_US)\.js$/.test(args.path)) {
+        return undefined;
+      }
+      const match = args.path.match(/([^\\/]+)\.js$/);
+      const name = match ? match[1] : "";
+      return {
+        contents: `module.exports = { locale: ${JSON.stringify(name)} };`,
+        loader: "js",
+      };
+    });
+  },
+});
+
+const stripMaterialUiIconsPlugin = () => ({
+  name: "esbuild-plugin-strip-material-ui-icons",
+  setup(build) {
+    build.onLoad({ filter: /material-ui[\\/]dist[\\/]index\.esm\.js$/ }, (args) => {
+      const source = fs.readFileSync(args.path, "utf8");
+      const iconImport = /import\s+\*\s+as\s+icons\s+from\s+["']@mui\/icons-material["'];/;
+      const iconNamesDecl = /var\s+iconNames\s*=\s*Object\.keys\(icons\)\.filter\(\(name\)\s*=>\s*name\s*!==\s*["']default["']\)\.sort\(\);/;
+      if (!iconImport.test(source) || !iconNamesDecl.test(source)) {
+        throw new Error(
+          `stripMaterialUiIconsPlugin could not match @mui/icons-material import in ${args.path}`,
+        );
+      }
+      const contents = source
+        .replace(iconImport, "var icons = {};")
+        .replace(iconNamesDecl, "var iconNames = [];");
+      return { contents, loader: "js" };
+    });
+  },
+});
 
 // We will be bundling the canvas-packages in two different ways:
 // 1. Accessing react/jsx-runtime from node_modules/jsx-runtime
@@ -100,6 +148,10 @@ const clientEntries = [
     pkg: "index",
   },
   { pkg: "antd6-runtime" },
+  { pkg: "antd6", canvasSlim: true },
+  { pkg: "antd6", useSubJSXRuntime: true, canvasSlim: true },
+  { pkg: "material-ui", canvasSlim: true },
+  { pkg: "material-ui", useSubJSXRuntime: true, canvasSlim: true },
   ...hostlessPkgNames.flatMap((pkg) => [
     {
       pkg,
@@ -111,12 +163,14 @@ const clientEntries = [
   ]),
 ];
 
-const clientConfigs = clientEntries.map(({ pkg, useSubJSXRuntime }) => ({
+const clientConfigs = clientEntries.map(({ pkg, useSubJSXRuntime, canvasSlim }) => ({
   entryPoints: [`./src/${pkg}.ts`],
-  outfile: `./build/${pkg === "index" ? "client" : pkg}${
+  outfile: `./build/${pkg === "index" ? "client" : canvasSlim ? `${pkg}-canvas` : pkg}${
     useSubJSXRuntime ? "-v2" : ""
   }.js`,
   plugins: [
+    ...(canvasSlim && pkg === "antd6" ? [stripCanvasBloatPlugin()] : []),
+    ...(canvasSlim && pkg === "material-ui" ? [stripMaterialUiIconsPlugin()] : []),
     reactCompilerPlugin(),
     externalGlobalPlugin({
       react: "__Sub.React",

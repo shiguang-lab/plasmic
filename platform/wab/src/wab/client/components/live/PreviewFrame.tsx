@@ -15,7 +15,9 @@ import {
 } from "@/wab/client/components/live/preview-viewport";
 import { installPreviewReadScan } from "@/wab/client/components/live/preview-read-scan";
 import { liveFrame, showPreviewLoadError } from "@/wab/client/components/live/preview-sync";
+import { usesMaterialUiIconInSite, usesNonBuiltinAntd6Locale } from "@/wab/client/components/canvas/canvas-hostless-inputs";
 import {
+  execCachedLibraryScript,
   getHostLessPkgIdentity,
   getSortedHostLessPkgs,
   getVersionForCanvasPackages,
@@ -23,7 +25,7 @@ import {
 import { useHostFrameCtx } from "@/wab/client/frame-ctx/host-frame-ctx";
 import { installPreviewAgentCursor } from "@/wab/client/copilot/agent-cursor";
 import { isComposingKeyEvent } from "@/wab/commons/components/ReactUtil";
-import { scriptExecAsync, yieldToMain } from "@/wab/client/script-exec";
+import { yieldToMain } from "@/wab/client/script-exec";
 import { useI18n } from "@/wab/client/i18n";
 import { maybeToggleTrailingSlash } from "@/wab/client/utils/app-hosting-utils";
 import { isComponentArena } from "@/wab/shared/Arenas";
@@ -326,12 +328,20 @@ export function useLivePreview(previewCtx: PreviewCtx): LivePreview {
       setInstallationStatus("loading");
       spawn(
         (async () => {
+          const slimPackages: string[] = [];
+          if (!usesNonBuiltinAntd6Locale(previewCtx.studioCtx.site)) {
+            slimPackages.push("antd6");
+          }
+          if (!usesMaterialUiIconInSite(previewCtx.studioCtx.site)) {
+            slimPackages.push("material-ui");
+          }
           const modules = await getSortedHostLessPkgs(
             win,
           previewCtx.studioCtx.appCtx.api,
             usedPkgs,
             getVersionForCanvasPackages(win),
             previewCtx.studioCtx.site,
+            slimPackages.length ? { slimPackages } : undefined,
           );
           const currentPackages = new Set(modules.map(([pkg]) => pkg));
           const newInstalledPkgs = installedPkgs.filter((pkg) =>
@@ -343,7 +353,12 @@ export function useLivePreview(previewCtx: PreviewCtx): LivePreview {
               if (!isCurrentFrame()) {
                 return;
               }
-              await scriptExecAsync(win, pkgModule);
+              await execCachedLibraryScript(
+                win,
+                pkg,
+                pkgModule,
+                previewCtx.studioCtx.appCtx.topFrameApi?.registerCanvasScript,
+              );
               if (!isCurrentFrame()) {
                 return;
               }

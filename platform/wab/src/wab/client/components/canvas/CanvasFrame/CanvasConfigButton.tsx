@@ -3,7 +3,7 @@ import { useFrameHeight } from "@/wab/client/studio-ctx/frame-heights";
 import { useStudioArena, useViewEntryForFrame, useViewRegistry } from "@/wab/client/studio-ctx/arena-state";
 import { useStudioSelection } from "@/wab/client/studio-ctx/selection-state";
 import { useShallow } from "zustand/react/shallow";
-import { useCanvasZoom } from "@/wab/client/studio-ctx/viewport-state";
+import { useViewportValue } from "@/wab/client/studio-ctx/viewport-state";
 import { FramePanel } from "@/wab/client/components/sidebar-tabs/frame-tab";
 import { getGlobalCssVariableValue } from "@/wab/client/components/studio/GlobalCssVariables";
 import { useScaledElementRef } from "@/wab/client/hooks/useScaledElementRef";
@@ -23,7 +23,6 @@ export function CanvasConfigButton(props: {
 }) {
   const { studioCtx, frame, showDims } = props;
   const [selectedFrames, selectedView] = useStudioSelection(studioCtx, useShallow((state) => [state.frames, state.view] as const));
-  const viewportZoom = useCanvasZoom(studioCtx);
   const frameHeight = useFrameHeight(studioCtx, showDims ? frame : undefined);
   const frameWidth = useFrameWidth(studioCtx, showDims ? frame : undefined);
   const arenaFrames = useStudioArena(studioCtx, (state) => state.frames);
@@ -37,7 +36,10 @@ export function CanvasConfigButton(props: {
     getGlobalCssVariableValue(hoverBoxTagHeight),
     10,
   );
-  const minZoom = Math.max(viewportZoom, _hoverBoxTagHeight / _gridSpacing);
+  const minScaleThreshold = _hoverBoxTagHeight / _gridSpacing;
+  const minZoom = useViewportValue(studioCtx, (state) =>
+    Math.max(state.scale, minScaleThreshold),
+  );
 
   const buttonRef = useScaledElementRef<HTMLButtonElement>({
     minZoom,

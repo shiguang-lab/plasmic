@@ -1,6 +1,6 @@
 import { recomputeBounds } from "@/wab/client/components/canvas/HoverBox/recomputeBounds";
 import { filterCanvasModalElements } from "@/wab/client/components/canvas/canvas-modal-scope";
-import type { GeometrySnapshot, GeometryStyle } from "@/wab/client/components/canvas/geometry-snapshot";
+import { GeometrySnapshot, type GeometryStyle } from "@/wab/client/components/canvas/geometry-snapshot";
 import { frameToScalerRect } from "@/wab/client/coords";
 import { hasLayoutBox } from "@/wab/client/dom";
 import type { ViewCtx } from "@/wab/client/studio-ctx/view-ctx";
@@ -436,6 +436,7 @@ export function clippedSidesOf(
 export function computeElementVisibility(
   $node: JQuery,
   geometry: Box,
+  snapshot?: GeometrySnapshot,
 ): ElementVisibility {
   const visibleParts = (filterCanvasModalElements($node).toArray() as HTMLElement[])
     .filter(hasLayoutBox)
@@ -450,8 +451,8 @@ export function computeElementVisibility(
     )
     .map((elt) =>
       clipBox(
-        Box.fromRect(elt.getBoundingClientRect()),
-        computeClipBounds(elt),
+        Box.fromRect(snapshot ? snapshot.getRect(elt) : elt.getBoundingClientRect()),
+        computeClipBounds(elt, snapshot),
       ),
     )
     .filter((box): box is Box => !!box);
@@ -497,10 +498,12 @@ export interface ScalerVisibility {
 export function computeScalerVisibility(
   $node: JQuery,
   vc: ViewCtx,
+  snapshot: GeometrySnapshot = new GeometrySnapshot(),
 ): ScalerVisibility {
   const { geometry, visible, clippedSides } = computeElementVisibility(
     $node,
-    recomputeBounds($node),
+    recomputeBounds($node, snapshot),
+    snapshot,
   );
   const inScope =
     !vc.studioCtx.canvasContentEditor ||

@@ -5,7 +5,7 @@
   position: absolute;
   inset: 0;
   z-index: 1;
-  border: calc(1px * $inverseZoom) solid $selectionControlsColor;
+  border: 1px solid $selectionControlsColor;
   box-sizing: border-box;
   pointer-events: none;
 }
