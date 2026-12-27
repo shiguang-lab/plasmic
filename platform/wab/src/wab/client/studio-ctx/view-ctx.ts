@@ -920,7 +920,7 @@ export class ViewCtx extends WithDbCtx {
       // Retain explicit model-command focus after editing. A queued change
       // must not steal focus from a panel input the user has already entered.
       if (document.activeElement instanceof HTMLIFrameElement) {
-        this.studioCtx.canvasClipper().focus({ preventScroll: true });
+        (this.studioCtx.canvasStage() ?? this.studioCtx.canvasClipper()).focus({ preventScroll: true });
       }
     });
   }

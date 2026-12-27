@@ -39,13 +39,13 @@ function updateDropTarget(
   manager: DragInsertManager,
   event: XDraggableEvent,
 ) {
-  const clipper = sc.canvasClipper();
+  const stage = sc.canvasStage() ?? sc.canvasClipper();
   const { clientX, clientY } = event.mouseEvent;
   // Only skip drag feedback. Other surfaces can cover an artboard.
-  const hit = clipper.ownerDocument
+  const hit = stage.ownerDocument
     .elementsFromPoint(clientX, clientY)
     .find((element) => !element.closest(".drag-guard, .DragItem__Handle"));
-  if (hit && clipper.contains(hit)) {
+  if (hit && stage.contains(hit)) {
     manager.drag(new Pt(clientX, clientY), event.mouseEvent);
   } else {
     manager.clear();

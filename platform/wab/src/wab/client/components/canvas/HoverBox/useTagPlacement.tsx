@@ -1,3 +1,4 @@
+import { subscribeViewport } from "@/wab/client/studio-ctx/viewport-state";
 import type { ViewCtx } from "@/wab/client/studio-ctx/view-ctx";
 import { Box } from "@/wab/shared/geom";
 import React from "react";
@@ -249,10 +250,22 @@ export function useTagPlacement(
       });
     };
     clipper?.addEventListener("scroll", handleScroll, { passive: true });
+    const stopScroll = subscribeViewport(
+      viewCtx.studioCtx,
+      (state) => state.scroll,
+      handleScroll,
+    );
+    const stopScale = subscribeViewport(
+      viewCtx.studioCtx,
+      (state) => state.scale,
+      handleScroll,
+    );
     return () => {
       if (scrollRafId !== undefined) {
         cancelAnimationFrame(scrollRafId);
       }
+      stopScroll();
+      stopScale();
       clipper?.removeEventListener("scroll", handleScroll);
       observersRef.current = null;
       observedToolbars.clear();

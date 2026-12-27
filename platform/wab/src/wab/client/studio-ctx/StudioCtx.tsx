@@ -5024,8 +5024,13 @@ export class StudioCtx extends WithDbCtx {
   //
 
   private _$canvasClipper = cachedJQSelector(".canvas-editor__canvas-clipper");
+  private _$canvasStage = cachedJQSelector(".canvas-editor__canvas-stage");
   private _$canvas = cachedJQSelector(".canvas-editor__canvas");
   private _$canvasScaler = cachedJQSelector(".canvas-editor__scaler");
+
+  canvasStage() {
+    return this._$canvasStage()[0] as HTMLElement | undefined;
+  }
 
   canvasClipper() {
     return ensureHTMLElt(this.maybeCanvasClipper());
@@ -5186,19 +5191,27 @@ export class StudioCtx extends WithDbCtx {
   };
 
   showPanningCursor = (_e: MouseEvent) => {
-    // Apply only on the outer clipper: toggling classes on iframe bodies
+    // Apply only on the outer canvas stage: toggling classes on iframe bodies
     // triggers full-tree style recalculation inside large artboards.
-    this.maybeCanvasClipper()?.classList.add("panning-grabbing");
+    (this.canvasStage() ?? this.maybeCanvasClipper())?.classList.add(
+      "panning-grabbing",
+    );
   };
   hidePanningCursor = () => {
-    this.maybeCanvasClipper()?.classList.remove("panning-grabbing");
+    (this.canvasStage() ?? this.maybeCanvasClipper())?.classList.remove(
+      "panning-grabbing",
+    );
   };
 
   showPannableCursor = () => {
-    this.maybeCanvasClipper()?.classList.add("panning-grabbable");
+    (this.canvasStage() ?? this.maybeCanvasClipper())?.classList.add(
+      "panning-grabbable",
+    );
   };
   hidePannableCursor = () => {
-    this.maybeCanvasClipper()?.classList.remove("panning-grabbable");
+    (this.canvasStage() ?? this.maybeCanvasClipper())?.classList.remove(
+      "panning-grabbable",
+    );
   };
 
   private _ccRegistry = new CodeComponentsRegistry(
@@ -5353,7 +5366,12 @@ export class StudioCtx extends WithDbCtx {
   };
   handleCanvasWheel = (e: WheelEvent) => {
     // Called when e came from studio and not a canvas iframe
-    if (this.canvasClipper().contains(e.target as HTMLElement)) {
+    const target = e.target;
+    if (
+      target instanceof Node &&
+      (this.canvasStage()?.contains(target) ||
+        this.canvasClipper().contains(target))
+    ) {
       this.handleWheel(e, e.clientX, e.clientY);
     }
   };

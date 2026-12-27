@@ -223,28 +223,24 @@ function useFloatingBarForFocusedFrame({
       const maxTranslateY =
         clipperBox.height() - panelRect.height - CANVAS_PADDING;
 
-      const translateX =
-        studioCtx.canvasClipper().scrollLeft +
-        Math.max(
-          Math.min(
-            componentBox.left() - clipperBox.left() + GUTTER,
-            maxTranslateX,
-          ),
-          CANVAS_PADDING,
-        );
+      const translateX = Math.max(
+        Math.min(
+          componentBox.left() - clipperBox.left() + GUTTER,
+          maxTranslateX,
+        ),
+        CANVAS_PADDING,
+      );
 
-      const translateY =
-        studioCtx.canvasClipper().scrollTop +
-        Math.max(
-          Math.min(
-            componentBox.top() -
-              componentTopMargin -
-              clipperBox.top() -
-              panelRect.height,
-            maxTranslateY,
-          ),
-          CANVAS_PADDING,
-        );
+      const translateY = Math.max(
+        Math.min(
+          componentBox.top() -
+            componentTopMargin -
+            clipperBox.top() -
+            panelRect.height,
+          maxTranslateY,
+        ),
+        CANVAS_PADDING,
+      );
 
       panelRef.current.style.transform = `translate(${translateX}px, ${translateY}px)`;
 

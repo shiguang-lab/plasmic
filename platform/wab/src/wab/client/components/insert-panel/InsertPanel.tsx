@@ -272,7 +272,7 @@ const InsertPanelContent = function InsertPanel_({
   const onInserted = (item: AddItem, tplNode: TplNode | null) => {
     if (!world.isCurrent()) { return; }
     onClose();
-    if (tplNode) { studioCtx.canvasClipper().focus({ preventScroll: true }); }
+    if (tplNode) { (studioCtx.canvasStage() ?? studioCtx.canvasClipper()).focus({ preventScroll: true }); }
 
     trackInsertFromAddDrawer(item, tplNode, {
       from: "add-drawer",
@@ -306,7 +306,7 @@ const InsertPanelContent = function InsertPanel_({
                 dragged: true,
               });
               saveRecentItem(item, tplNode);
-              studioCtx.canvasClipper().focus({ preventScroll: true });
+              (studioCtx.canvasStage() ?? studioCtx.canvasClipper()).focus({ preventScroll: true });
             }
           }}
           recentItems={recentItems}

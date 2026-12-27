@@ -549,7 +549,7 @@ export const TopFrameObserver = React.memo(function TopFrameObserverContent({
         // The canvas viewport forwards these locally before selection cancels them.
         if (
           source.target instanceof Element &&
-          source.target.closest(".canvas-editor__canvas-clipper")
+          source.target.closest(".canvas-editor__canvas-stage, .canvas-editor__canvas-clipper")
         ) {
           return;
         }

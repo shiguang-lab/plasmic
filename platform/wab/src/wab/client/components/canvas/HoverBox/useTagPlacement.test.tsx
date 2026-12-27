@@ -13,6 +13,9 @@ function setup(crowded: boolean, frameWidth = 1000, clientWidth = 1000) {
   vc.canvasCtx.viewport.mockReturnValue(iframe);
   vc.canvasCtx.doc.mockReturnValue(document);
   vc.viewportCtx.clipperBox.mockReturnValue(new Box(0, 0, 1000, 700));
+  vc.studioCtx.viewportCtx = vc.viewportCtx;
+  vc.viewportCtx.store.subscribe.mockReturnValue(() => {});
+  vc.studioCtx.viewportOwnerStore.subscribe.mockReturnValue(() => {});
   vc.studioCtx.canvasZoomPadding.mockReturnValue({
     left: 80,
     right: 80,

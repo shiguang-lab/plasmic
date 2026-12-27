@@ -24,7 +24,6 @@ export const providesStudioCtx = withProvider(StudioCtxContext.Provider);
 export const useStudioCtx = () => ensure(useContext(StudioCtxContext), "");
 export const usePlasmicCtx = () => {
   const studioCtx = useStudioCtx();
-  useStudioSelection(studioCtx, (state) => state.view);
-  const viewCtx = studioCtx.focusedViewCtx();
+  const viewCtx = useStudioSelection(studioCtx, (state) => state.view);
   return { studioCtx, viewCtx };
 };

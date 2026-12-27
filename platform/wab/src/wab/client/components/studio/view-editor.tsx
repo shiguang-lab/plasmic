@@ -178,6 +178,8 @@ export class ViewEditorController {
   updateProps(props: ViewEditorProps) {
     this.props = props;
   }
+  bindCanvasStage = (node: HTMLDivElement | null) => { this.canvasStage.current = node; };
+  bindSpacer = (node: HTMLDivElement | null) => { this.canvasSpacer.current = node; };
   bindCanvas = (node: HTMLDivElement | null) => { this.canvas.current = node; };
   bindScaler = (node: HTMLDivElement | null) => { this.canvasScaler.current = node; };
   dispose() {
@@ -223,6 +225,8 @@ export class ViewEditorController {
 
   }
 private canvasClipper: HTMLElement | null = null;
+private canvasStage = createRef<HTMLDivElement>();
+private canvasSpacer = createRef<HTMLDivElement>();
 private initialFitFrameUuid?: string;
 private canvas = createRef<HTMLDivElement>();
 private canvasScaler = createRef<HTMLDivElement>();
@@ -454,17 +458,20 @@ initializeCanvas = (canvasClipper: HTMLElement | null) => {
     }
     this.disposed = false;
     this.canvasClipper = canvasClipper;
+    const canvasStage = this.canvasStage.current ?? canvasClipper;
+    const canvasSpacer = this.canvasSpacer.current;
     canvasClipper.classList.add("canvas-editor__canvas-clipper");
-    canvasClipper.setAttribute("data-studio-model-input", "");
-    canvasClipper.tabIndex = -1;
+    canvasStage.setAttribute("data-studio-model-input", "");
+    canvasStage.tabIndex = -1;
     const canvas = this.canvas.current;
     const canvasScaler = this.canvasScaler.current;
     if (!canvasClipper || !canvas || !canvasScaler) {
       unexpected();
     }
+    const spacerTarget = canvasSpacer ?? canvas;
 
     this.releaseFrameInteractions.push(
-      trackFrameInteractions(canvasClipper, (interaction) =>
+      trackFrameInteractions(canvasStage, (interaction) =>
         dispatchFrameInteraction(document, interaction),
       ),
     );
@@ -472,16 +479,33 @@ initializeCanvas = (canvasClipper: HTMLElement | null) => {
     // Ensure focus on this page, since we are being loaded in an iframe.
     window.focus();
 
-    this.listeners.push(this.bindCanvasInputs(canvasClipper));
+    this.listeners.push(this.bindCanvasInputs(canvasStage));
+    if (canvasSpacer) {
+      // Flush any deferred zoom spacer in capture phase so OverlayScrollbars
+      // reads up-to-date scroll bounds before starting a thumb drag.
+      this.registerListener(
+        "pointerdown",
+        (event) => {
+          if (
+            event.target instanceof Element &&
+            event.target.closest(".canvas-editor__canvas-scrollbar .os-scrollbar")
+          ) {
+            this.props.studioCtx.viewportCtx?.flushPendingSpacer();
+          }
+        },
+        { capture: true },
+        canvasStage,
+      );
+    }
     window.addEventListener("blur", this.resetInput);
     this.listeners.push(
       () => window.removeEventListener("blur", this.resetInput),
       onStudioInputContextChange(this.props.studioCtx, this.resetInput),
     );
-    this.registerListener("pointerleave", () => this.updateCursorLocation(null), undefined, canvasClipper);
-    this.registerListener("dragenter", event => this.handleDragEnter(event), undefined, canvasClipper);
-    this.registerListener("dragover", event => event.preventDefault(), undefined, canvasClipper);
-    this.registerListener("drop", event => spawn(this.handleDrop(event)), undefined, canvasClipper);
+    this.registerListener("pointerleave", () => this.updateCursorLocation(null), undefined, canvasStage);
+    this.registerListener("dragenter", event => this.handleDragEnter(event), undefined, canvasStage);
+    this.registerListener("dragover", event => event.preventDefault(), undefined, canvasStage);
+    this.registerListener("drop", event => spawn(this.handleDrop(event)), undefined, canvasStage);
     this.stopInsertionTracking = this.props.studioCtx.canvasInsertStore.subscribe(() => this.refreshGlobalInputs());
 
     // We need to make sure the wheel handler uses {passive: false} so that we
@@ -494,7 +518,7 @@ initializeCanvas = (canvasClipper: HTMLElement | null) => {
       this.props.studioCtx.handleCanvasWheel(e);
     }, {
       passive: false,
-    }, canvasClipper);
+    }, canvasStage);
 
     this.registerListener("keydown", (e) => {
       if (!this.isFocusedOnCanvas() || e.defaultPrevented || e.cancelBubble || isComposingKeyEvent(e)) {
@@ -593,11 +617,11 @@ initializeCanvas = (canvasClipper: HTMLElement | null) => {
     const viewportCtx = new ViewportCtx({
       dom: {
         updateCanvasPadding: (canvasPadding) => {
-          canvas.style.padding = `${canvasPadding.y}px ${canvasPadding.x}px`;
+          spacerTarget.style.padding = `${canvasPadding.y}px ${canvasPadding.x}px`;
         },
         updateArenaSize: (arenaSize) => {
-          canvas.style.width = `${arenaSize.x}px`;
-          canvas.style.height = `${arenaSize.y}px`;
+          spacerTarget.style.width = `${arenaSize.x}px`;
+          spacerTarget.style.height = `${arenaSize.y}px`;
         },
         scaleTo: (scale, smooth) => {
           canvasScaler.style.transform = `scale(${scale})`;
@@ -605,6 +629,14 @@ initializeCanvas = (canvasClipper: HTMLElement | null) => {
             ? `transform 0.5s, -webkit-transform 0.5s`
             : "";
         },
+        applyLayerTransform: canvasSpacer
+          ? (translate, scale, smooth) => {
+              canvasScaler.style.transform = `translate3d(${translate.x}px, ${translate.y}px, 0) scale(${scale})`;
+              canvasScaler.style.transition = smooth
+                ? `transform 0.5s, -webkit-transform 0.5s`
+                : "";
+            }
+          : undefined,
         scrollTo: (scroll, smooth) => {
           if (smooth) {
             canvasClipper.scrollTo({
@@ -1190,10 +1222,10 @@ private async handleMouseDown(
   ) {
     this.pendingCanvasClick = undefined;
     if (
-      (e.target as HTMLElement).closest(
-        ".canvas-editor__canvas-scrollbar .os-scrollbar",
-      )
+      e.target instanceof Element &&
+      e.target.closest(".canvas-editor__canvas-scrollbar .os-scrollbar")
     ) {
+      this.props.studioCtx.viewportCtx?.flushPendingSpacer();
       return;
     }
     if (
@@ -1260,7 +1292,7 @@ private async handleMouseDown(
       e.preventDefault();
       e.stopPropagation();
       this.canvasClicks.reset();
-      this.canvasClipper?.focus({ preventScroll: true });
+      (this.canvasStage.current ?? this.canvasClipper)?.focus({ preventScroll: true });
       const selectArtboard = () =>
         sc.changeSelection(() =>
           sc.setStudioFocusOnFrame({
@@ -1289,12 +1321,14 @@ private async handleMouseDown(
     const eventTarget = e.target as HTMLElement;
     const isBackground = (
       [
+        this.canvasStage.current,
+        this.canvasSpacer.current,
         this.canvasClipper,
         this.canvas.current,
         this.canvasScaler.current,
       ].includes(eventTarget) ||
       eventTarget.matches(
-        ".canvas-editor__canvas-clipper-grid, .canvas-editor__frames, .canvas-editor__free-frames"
+        ".canvas-editor__canvas-layer, .canvas-editor__canvas-clipper-grid, .canvas-editor__frames, .canvas-editor__free-frames"
       )
     );
 
@@ -1319,7 +1353,7 @@ private async handleMouseDown(
     if (!targetVc) {
       // Make sure that the onBlur events are called before resetting
       // the focus.
-      this.canvasClipper?.focus({ preventScroll: true });
+      (this.canvasStage.current ?? this.canvasClipper)?.focus({ preventScroll: true });
       this.props.studioCtx.changeSelection(() => {
         // A click that visually outside the frame. Clear focus
         this.props.studioCtx.setStudioFocusOnFrame({
@@ -1346,7 +1380,7 @@ private async handleMouseDown(
 
     // Commit panel input blur before selecting, and retain explicit canvas focus.
     document.getSelection()?.removeAllRanges();
-    this.canvasClipper?.focus({ preventScroll: true });
+    (this.canvasStage.current ?? this.canvasClipper)?.focus({ preventScroll: true });
 
     const frame = targetVc.arenaFrame();
     if (
@@ -2001,7 +2035,7 @@ private startMarquee(
     click: () => void,
     clearOnPress = false,
   ) {
-    this.canvasClipper?.focus({ preventScroll: true });
+    (this.canvasStage.current ?? this.canvasClipper)?.focus({ preventScroll: true });
     const sc = this.props.studioCtx;
     const previousVc = sc.focusedViewCtx();
     const previousFrames = sc.focusedFrames().slice();
@@ -2392,102 +2426,115 @@ export function ViewEditor_(props: ViewEditorProps) {
                   </div>
                 </div>
               )}
-              <Scrollbar
-                ref={(node) => controller.initializeCanvas(node)}
-                defer={false}
-                className="canvas-editor__canvas-scrollbar"
+              <div
+                ref={(node) => controller.bindCanvasStage(node)}
+                className="canvas-editor__canvas-stage"
+                data-studio-model-input=""
+                tabIndex={-1}
               >
-                {props.renderDevMode && (
-                  <div className="canvas-editor__canvas-clipper-grid" />
-                )}
-                <div ref={(node) => controller.bindCanvas(node)} className="canvas-editor__canvas">
+                <Scrollbar
+                  ref={(node) => controller.initializeCanvas(node)}
+                  defer={false}
+                  className="canvas-editor__canvas-scrollbar"
+                >
                   <div
-                    ref={(node) => controller.bindScaler(node)}
-                    className="canvas-editor__scaler"
-                  >
-                    {!props.canvasLoading &&
-                      startup.routeLoaded &&
-                      arenas.map(
-                        (arena) => (
-                          <CanvasArenaShell
-                            key={arena.uid}
-                            arena={arena}
-                            studioCtx={studioCtx}
-                            onFrameLoad={controller.onFrameLoad}
-                          />
-                        ),
-                      )}
-                    <DevContainer
-                      className="abs"
-                      showControls={props.renderDevMode}
+                    ref={(node) => controller.bindSpacer(node)}
+                    className="canvas-editor__scroll-spacer"
+                  />
+                </Scrollbar>
+                <div className="canvas-editor__canvas-layer">
+                  {props.renderDevMode && (
+                    <div className="canvas-editor__canvas-clipper-grid" />
+                  )}
+                  <div ref={(node) => controller.bindCanvas(node)} className="canvas-editor__canvas">
+                    <div
+                      ref={(node) => controller.bindScaler(node)}
+                      className="canvas-editor__scaler"
                     >
-                      <div className="canvas-editor__hoverbox-scroller">
-                        {viewCtx && (
-                          <Spotlight viewCtx={viewCtx} />
+                      {!props.canvasLoading &&
+                        startup.routeLoaded &&
+                        arenas.map(
+                          (arena) => (
+                            <CanvasArenaShell
+                              key={arena.uid}
+                              arena={arena}
+                              studioCtx={studioCtx}
+                              onFrameLoad={controller.onFrameLoad}
+                            />
+                          ),
                         )}
-                        <PlayerBoxes />
-                        {!props.renderInteractive && (
+                      <DevContainer
+                        className="abs"
+                        showControls={props.renderDevMode}
+                      >
+                        <div className="canvas-editor__hoverbox-scroller">
+                          {viewCtx && (
+                            <Spotlight viewCtx={viewCtx} />
+                          )}
+                          <PlayerBoxes />
+                          {!props.renderInteractive && (
+                            <StudioErrorBoundary studioCtx={studioCtx} fallback="none">
+                              <CanvasNavigationLinks studioCtx={studioCtx} />
+                            </StudioErrorBoundary>
+                          )}
+                          {!props.renderInteractive && (
+                            <StudioErrorBoundary studioCtx={studioCtx} fallback="none">
+                              <CloneBoxes />
+                            </StudioErrorBoundary>
+                          )}
+                          {!props.renderInteractive && (
+                            <StudioErrorBoundary studioCtx={studioCtx} fallback="none">
+                              <PreselectBoxes />
+                            </StudioErrorBoundary>
+                          )}
+                          {!props.renderInteractive && (
+                            <StudioErrorBoundary studioCtx={studioCtx} fallback="none">
+                              <HoverBoxes studioCtx={studioCtx} />
+                            </StudioErrorBoundary>
+                          )}
                           <StudioErrorBoundary studioCtx={studioCtx} fallback="none">
-                            <CanvasNavigationLinks studioCtx={studioCtx} />
+                            <MeasureTool />
                           </StudioErrorBoundary>
-                        )}
-                        {!props.renderInteractive && (
                           <StudioErrorBoundary studioCtx={studioCtx} fallback="none">
-                            <CloneBoxes />
+                            <FreestyleBox />
                           </StudioErrorBoundary>
-                        )}
-                        {!props.renderInteractive && (
-                          <StudioErrorBoundary studioCtx={studioCtx} fallback="none">
-                            <PreselectBoxes />
-                          </StudioErrorBoundary>
-                        )}
-                        {!props.renderInteractive && (
-                          <StudioErrorBoundary studioCtx={studioCtx} fallback="none">
-                            <HoverBoxes studioCtx={studioCtx} />
-                          </StudioErrorBoundary>
-                        )}
-                        <StudioErrorBoundary studioCtx={studioCtx} fallback="none">
-                          <MeasureTool />
-                        </StudioErrorBoundary>
-                        <StudioErrorBoundary studioCtx={studioCtx} fallback="none">
-                          <FreestyleBox />
-                        </StudioErrorBoundary>
-                        {marqueeBox && (
-                          <CanvasMarquee studioCtx={studioCtx} box={marqueeBox} />
-                        )}
-                        <input
-                          className="hidden-image-selector"
-                          type="file"
-                          accept={".gif,.jpg,.jpeg,.png,.avif,.tif,.svg"}
-                        />
-                        {!props.renderInteractive && (
-                          <DndMarkersLayer studioCtx={studioCtx} />
-                        )}
-                        {!props.renderInteractive && viewCtx && (
-                          <>
-                            <DndAdoptee key="dnd-adoptee" />
-                          </>
-                        )}
-                        <div
-                          className={
-                            insertion.dragInsert ? "DragInsertState" : ""
-                          }
-                        />
-                      </div>
-                    </DevContainer>
+                          {marqueeBox && (
+                            <CanvasMarquee studioCtx={studioCtx} box={marqueeBox} />
+                          )}
+                          <input
+                            className="hidden-image-selector"
+                            type="file"
+                            accept={".gif,.jpg,.jpeg,.png,.avif,.tif,.svg"}
+                          />
+                          {!props.renderInteractive && (
+                            <DndMarkersLayer studioCtx={studioCtx} />
+                          )}
+                          {!props.renderInteractive && viewCtx && (
+                            <>
+                              <DndAdoptee key="dnd-adoptee" />
+                            </>
+                          )}
+                          <div
+                            className={
+                              insertion.dragInsert ? "DragInsertState" : ""
+                            }
+                          />
+                        </div>
+                      </DevContainer>
+                    </div>
+                    <div className="canvas-editor__viewport-click-guard" />
                   </div>
-                  <div className="canvas-editor__viewport-click-guard" />
+                  {!publishedTemplate && !arenaInputs.focusedMode && (
+                    <StudioErrorBoundary
+                      studioCtx={studioCtx}
+                      resetKeys={[arenaInputs.current?.uid, viewCtx && !viewCtx.isDisposed ? viewCtx.arenaFrame().uid : undefined]}
+                      fallback="none"
+                    >
+                      <VariantsBar />
+                    </StudioErrorBoundary>
+                  )}
                 </div>
-                {!publishedTemplate && !arenaInputs.focusedMode && (
-                  <StudioErrorBoundary
-                    studioCtx={studioCtx}
-                    resetKeys={[arenaInputs.current?.uid, viewCtx && !viewCtx.isDisposed ? viewCtx.arenaFrame().uid : undefined]}
-                    fallback="none"
-                  >
-                    <VariantsBar />
-                  </StudioErrorBoundary>
-                )}
-              </Scrollbar>
+              </div>
               {(!chromeReady || (!activeCanvasReady && !studioCtx.hasInitialEditorView)) && (
                 <StudioLoading />
               )}
