@@ -465,3 +465,27 @@ test("hashed sub, live-frame, react-web, and canvas CSS runtime bundles are serv
     assert.equal(response.headers.get("Cache-Control"), expected, `${dir}/${file}`);
   }
 });
+
+test("prepareCanvasPackages hashes json assets (excluding aliases.json) and asset-handler caches them", async () => {
+  const { prepareCanvasPackages } = await import("../scripts/prepare-canvas-packages.mjs");
+  const dir = path.join(root, "static/canvas-packages/build");
+  await fs.mkdir(dir, { recursive: true });
+  const data = JSON.stringify({ PlusOutlined: ["plus", "outlined", { tag: "svg" }] });
+  await fs.writeFile(path.join(dir, "antd-icons-data.abc.json"), data);
+  await prepareCanvasPackages(dir);
+  const aliases = JSON.parse(await fs.readFile(path.join(dir, "aliases.json"), "utf8"));
+  assert.match(aliases["antd-icons-data.abc.json"], /^[a-f0-9]{64}\.json$/);
+  assert.equal(Object.hasOwn(aliases, "aliases.json"), false);
+  const freshHandler = createAssetHandler({
+    root,
+    ...config,
+    remoteFetch: () => assert.fail("JSON asset must be local"),
+  });
+  const response = await freshHandler(
+    new Request(`${config.canvasOrigin}/static/canvas-packages/build/antd-icons-data.abc.json`),
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Content-Type"), "application/json");
+  assert.equal(response.headers.get("Cache-Control"), "public, max-age=3600");
+  assert.equal(await response.text(), data);
+});

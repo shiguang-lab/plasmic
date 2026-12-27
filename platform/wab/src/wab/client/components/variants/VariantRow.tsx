@@ -113,7 +113,7 @@ const VariantRowContent = React.memo(function VariantRowContent(props: VariantRo
     modelSnapshot: _modelSnapshot,
     ...rest
   } = props;
-  useViewSelection(viewCtx, (state) => state.tpls);
+  const tplRef = useViewSelection(viewCtx, (state) => state.tpls[0]);
 
   const contextMenuProps = useContextMenu({ menu });
 
@@ -122,7 +122,8 @@ const VariantRowContent = React.memo(function VariantRowContent(props: VariantRo
   const isBase = isBaseVariant(variant);
   const isRecording = pinState?.startsWith("selected");
 
-  const tpl = viewCtx?.focusedTpl() ?? undefined;
+  const tpl =
+    viewCtx && tplRef ? studioCtx.modelSnapshots.resolve(tplRef) : undefined;
   useVariantLabelInputs(studioCtx, variant, { focusedTag: tpl && isTplVariantable(tpl) && "tag" in tpl ? tpl : undefined });
   const world = React.useMemo(() => captureVariantModelWorld(studioCtx), [studioCtx, Array.isArray(variant) ? variant[0] : variant]);
 

@@ -48,8 +48,12 @@ vi.mock("@/wab/shared/cached-selectors", async (original) => ({
 }));
 vi.mock("@/wab/client/components/studio/studio-bundles", () => ({
   execCachedLibraryScript: async (win: Window, _pkgKey: string, code: string) => mocks.exec(win, code),
+  execHostLessPackageTarget: async (win: Window, _pkgKey: string, target: { kind: "source"; code: string } | { kind: "url"; url: string }) =>
+    mocks.exec(win, target.kind === "source" ? target.code : target.url),
   getHostLessPkgIdentity: (pkg: { id: string }) => pkg.id,
   getSortedHostLessPkgs: mocks.sortedPackages,
+  getSortedHostLessPkgTargets: async (...args: Parameters<typeof mocks.sortedPackages>) =>
+    (await mocks.sortedPackages(...args)).map(([id, code]: [string, string]) => [id, { kind: "source", code }]),
   getVersionForCanvasPackages: () => "test",
 }));
 vi.mock("@/wab/client/script-exec", () => ({

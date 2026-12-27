@@ -3514,10 +3514,11 @@ function cloneVariantPropsToRealm(
       continue;
     }
     if (
-      val === null ||
-      typeof val === "boolean" ||
-      typeof val === "string" ||
-      (typeof val === "number" && Number.isFinite(val))
+      key !== "__proto__" &&
+      (val === null ||
+        typeof val === "boolean" ||
+        typeof val === "string" ||
+        (typeof val === "number" && Number.isFinite(val) && !Object.is(val, -0)))
     ) {
       out[key] = val;
     } else {

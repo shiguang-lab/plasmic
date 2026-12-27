@@ -21,6 +21,18 @@ export function useStudioSelection<Selected>(studio: StudioCtx | undefined, sele
 
 export const useFocusedViewCtx = (studio: StudioCtx | undefined) => useStudioSelection(studio, (state) => state.view);
 
+/** Reactive equivalent of `studio.focusedContentFrame()`. */
+export function useFocusedContentFrame(studio: StudioCtx | undefined) {
+  const [frameRefs, view] = useStudioSelection(
+    studio,
+    useShallow((state) => [state.frames, state.view] as const),
+  );
+  const arenaFrames = useStudioArena(studio, (state) => state.frames);
+  const firstFrameRef = frameRefs.find((ref) => arenaFrames.includes(ref));
+  const frame = studio && firstFrameRef ? studio.modelSnapshots.resolve(firstFrameRef) : undefined;
+  return frame ?? view?.arenaFrame();
+}
+
 /** The fallback owner is selected from immutable frame membership and registrations. */
 export function useFocusedOrFirstViewCtx(studio: StudioCtx) {
   const focused = useFocusedViewCtx(studio);

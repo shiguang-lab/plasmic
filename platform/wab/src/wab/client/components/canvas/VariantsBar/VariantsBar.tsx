@@ -3,7 +3,7 @@ import { useFrameHeights } from "@/wab/client/studio-ctx/frame-heights";
 import { useStudioOverlayState } from "@/wab/client/studio-ctx/studio-overlay-state";
 import { useStudioArena } from "@/wab/client/studio-ctx/arena-state";
 import { useViewVariants } from "@/wab/client/studio-ctx/variant-state";
-import { useFocusedViewSelection, useStudioSelection, useViewSelection } from "@/wab/client/studio-ctx/selection-state";
+import { useFocusedViewCtx, useFocusedViewSelection, useStudioSelection, useViewSelection } from "@/wab/client/studio-ctx/selection-state";
 import { useShallow } from "zustand/react/shallow";
 import { useStudioLiveMode } from "@/wab/client/studio-ctx/studio-mode-state";
 import { useCanvasGeometry, useCanvasTransforming } from "@/wab/client/studio-ctx/viewport-state";
@@ -57,7 +57,7 @@ const CANVAS_PADDING = 15;
 const GUTTER = 7;
 
 function useFocusedVariants(viewCtx: ViewCtx) {
-  useViewSelection(viewCtx, (state) => state.tpls);
+  const focusedTplRef = useViewSelection(viewCtx, (state) => state.tpls[0]);
   const { studioCtx } = usePlasmicCtx();
   const arenaKind = useStudioArena(studioCtx, (state) => state.kind);
   useStudioArena(studioCtx, (state) => state.current);
@@ -71,7 +71,9 @@ function useFocusedVariants(viewCtx: ViewCtx) {
     variantsController?.isTargeted(it),
   );
 
-  const focusedTpl = viewCtx?.focusedTpl();
+  const focusedTpl = focusedTplRef
+    ? studioCtx.modelSnapshots.resolve(focusedTplRef)
+    : undefined;
   const frame = viewCtx?.arenaFrame();
 
   const displayVariants = frame
@@ -314,16 +316,16 @@ export const VariantsBar = React.memo(function VariantsBar_({
 }) {
   const { studioCtx, viewCtx } = usePlasmicCtx();
   const arenaKind = useStudioArena(studioCtx, (state) => state.kind);
-  useViewSelection(viewCtx, useShallow((state) => [state.context, state.tpls]));
+  const [contextRef, focusedTplRef] = useViewSelection(viewCtx, useShallow((state) => [state.context, state.tpls[0]] as const));
   const liveMode = useStudioLiveMode(studioCtx);
   const transforming = useCanvasTransforming(studioCtx);
 
   useCanvasRenderCount(viewCtx);
   const recipe = React.useCallback<CanvasViewFieldRecipe>((field) => {
     if (!viewCtx) { return; }
-    canvasVariantChromeFields(viewCtx.site, viewCtx.currentComponent(), viewCtx.focusedTpl(), field);
+    canvasVariantChromeFields(viewCtx.site, viewCtx.currentComponent(), focusedTplRef ? studioCtx.modelSnapshots.resolve(focusedTplRef) : null, field);
     canvasVariantFrameFields(viewCtx, field);
-  }, [viewCtx]);
+  }, [viewCtx, studioCtx, contextRef, focusedTplRef]);
   const { alive } = useCanvasViewInputs(viewCtx, recipe);
   if (!alive || liveMode || viewCtx?.studioCtx !== studioCtx) {
     return null;
@@ -347,7 +349,7 @@ export const VariantsBar = React.memo(function VariantsBar_({
 
   const allAvailableVariants = getAllVariantsForTpl({
     component: viewCtx.currentComponent(),
-    tpl: viewCtx.focusedTpl(),
+    tpl: focusedTplRef ? studioCtx.modelSnapshots.resolve(focusedTplRef) : null,
     site: viewCtx.site,
   }).filter(
     // We do not show screen variants in the drawer in dedicated arenas
@@ -369,12 +371,12 @@ export const VariantsBar = React.memo(function VariantsBar_({
 
 const VariantsBarInner = React.memo(function VariantsBarInner_(props: { contained?: boolean; viewCtx: ViewCtx }) {
   const { viewCtx } = props;
-  const selection = useViewSelection(viewCtx, (state) => state.context);
+  const [selection, focusedTplRef] = useViewSelection(viewCtx, useShallow((state) => [state.context, state.tpls[0]] as const));
   useCanvasRenderCount(viewCtx);
   const recipe = React.useCallback<CanvasViewFieldRecipe>((field) => {
-    canvasVariantChromeFields(viewCtx.site, viewCtx.currentComponent(), viewCtx.focusedTpl(), field);
+    canvasVariantChromeFields(viewCtx.site, viewCtx.currentComponent(), focusedTplRef ? viewCtx.studioCtx.modelSnapshots.resolve(focusedTplRef) : null, field);
     canvasVariantFrameFields(viewCtx, field);
-  }, [viewCtx, selection]);
+  }, [viewCtx, selection, focusedTplRef]);
   const { alive } = useCanvasViewInputs(viewCtx, recipe);
   return alive ? <VariantsBarActive {...props} /> : null;
 });
@@ -398,8 +400,8 @@ function VariantsBarActive({
   const { studioCtx } = usePlasmicCtx();
   const arenaKind = useStudioArena(studioCtx, (state) => state.kind);
   const showVariantsDrawer = useStudioOverlayState(studioCtx, (state) => state.variantsDrawer);
-  useFocusedViewSelection(studioCtx, (state) => state.targets);
-  useStudioSelection(studioCtx, (state) => state.view);
+  const focusedTarget = useFocusedViewSelection(studioCtx, (state) => state.targets[0]);
+  const focusedViewCtx = useFocusedViewCtx(studioCtx);
   const { showPanel, panelRef } = useFloatingBarForFocusedFrame({
     activeVariants,
     viewCtx,
@@ -421,8 +423,8 @@ function VariantsBarActive({
       studioCtx.setShowVariantsDrawer(false);
     },
     [
-      studioCtx.focusedViewCtx()?.arenaFrame().uid,
-      studioCtx.focusedViewCtx()?.focusedSelectable()?.tpl?.uid,
+      focusedViewCtx?.arenaFrame().uid,
+      focusedTarget?.tpl.uid,
     ],
   );
 

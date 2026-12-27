@@ -9,8 +9,8 @@ import { syncDocsPreview } from "@/wab/client/components/docs/serialize-docs-pre
 import { onLoadInjectLiveRuntime } from "@/wab/client/components/live/live-syncer";
 import { usesNonBuiltinAntd6Locale } from "@/wab/client/components/canvas/canvas-hostless-inputs";
 import {
-  execCachedLibraryScript,
-  getSortedHostLessPkgs,
+  execHostLessPackageTarget,
+  getSortedHostLessPkgTargets,
   getVersionForCanvasPackages,
 } from "@/wab/client/components/studio/studio-bundles";
 import { UiText } from "@/wab/client/i18n/UiText";
@@ -34,7 +34,7 @@ import { useStore } from "zustand";
 export async function loadComponentPreviewRuntime(
   studioCtx: DocsPortalCtx["studioCtx"],
   iframe: HTMLIFrameElement,
-  packages: Parameters<typeof getSortedHostLessPkgs>[2],
+  packages: Parameters<typeof getSortedHostLessPkgTargets>[2],
   thumbnail = false,
 ) {
   const frameWindow = ensure(
@@ -82,7 +82,7 @@ export async function loadComponentPreviewRuntime(
     }
   };
 
-  const modules = await getSortedHostLessPkgs(
+  const modules = await getSortedHostLessPkgTargets(
     frameWindow,
     studioCtx.appCtx.api,
     packages,
@@ -90,12 +90,12 @@ export async function loadComponentPreviewRuntime(
     studioCtx.site,
     { canvasSlim: !usesNonBuiltinAntd6Locale(studioCtx.site) },
   );
-  for (const [pkg, pkgModule] of modules) {
+  for (const [pkg, target] of modules) {
     await yieldToMain();
-    await execCachedLibraryScript(
+    await execHostLessPackageTarget(
       frameWindow,
       pkg,
-      pkgModule,
+      target,
       studioCtx.appCtx.topFrameApi?.registerCanvasScript,
     );
   }
@@ -164,16 +164,16 @@ export function DocsPreviewCanvas(props: {
     const win = doc.defaultView;
     let active = true;
     spawn((async () => {
-      const modules = await getSortedHostLessPkgs(win, studioCtx.appCtx.api, packages.packages.slice(), getVersionForCanvasPackages(win), studioCtx.site, { canvasSlim: !usesNonBuiltinAntd6Locale(studioCtx.site) });
-      for (const [identity, source] of modules) {
+      const modules = await getSortedHostLessPkgTargets(win, studioCtx.appCtx.api, packages.packages.slice(), getVersionForCanvasPackages(win), studioCtx.site, { canvasSlim: !usesNonBuiltinAntd6Locale(studioCtx.site) });
+      for (const [identity, target] of modules) {
         if (!active) { return; }
         if (!installedPackages.includes(identity)) {
           await yieldToMain();
           if (!active) { return; }
-          await execCachedLibraryScript(
+          await execHostLessPackageTarget(
             win,
             identity,
-            source,
+            target,
             studioCtx.appCtx.topFrameApi?.registerCanvasScript,
           );
         }

@@ -15,10 +15,18 @@ const libs = vi.hoisted(() => ({
 }));
 vi.mock("@/wab/client/components/studio/studio-bundles", () => ({
   getSortedHostLessPkgs: libs.load,
+  getSortedHostLessPkgTargets: async (win: Window, api: unknown, names: string[], version: string, site: unknown) =>
+    (await libs.load(win, api, names, version, site)).map(([id, code]: [string, string]) => [id, { kind: "source", code }]),
   loadHostLessPackages: libs.loadNative,
+  loadHostLessPackageTargets: async (win: Window, api: unknown, requests: unknown[], version: string) =>
+    (await libs.loadNative(win, api, requests, version)).map(([id, code]: [string, string]) => [id, { kind: "source", code }]),
   getHostLessPkgIdentity: libs.identity,
   getVersionForCanvasPackages: () => "-v2",
   ensureCanvasRuntime: vi.fn(),
+  execHostLessPackageTarget: async (win: Window, _pkg: string, target: { kind: "source"; code: string } | { kind: "url"; url: string }) => {
+    const { scriptExecAsync } = await import("@/wab/client/script-exec");
+    await scriptExecAsync(win, target.kind === "source" ? target.code : target.url);
+  },
   execCachedLibraryScript: async (win: Window, _pkg: string, code: string) => {
     const { scriptExecAsync } = await import("@/wab/client/script-exec");
     await scriptExecAsync(win, code);
@@ -79,6 +87,8 @@ function fixture(kind: "studio" | "canvas", site: any) {
     hostlessPkgsStore,
     installedHostLessPkgs: installed,
     installedHostLessVariants: new Map<string, boolean>(),
+    installedPackageIcons: new Map<string, Set<string>>(),
+    installedPackageIconsAll: new Set<string>(),
     _hostLessPkgsLock: Promise.resolve(),
     hostLessPkgsFrame: { contentWindow: {} },
     _win: {},
@@ -135,6 +145,36 @@ it("does not execute downloaded registrations or start queued downloads after fr
   expect(canvas.registrations.loadingStore.getState()).toBe(false);
   expect(loading).toHaveBeenCalledTimes(1);
 });
+it("requests only newly missing antd-icons incrementally and upgrades to full when iconNames is omitted", async () => {
+  const site = { version: "1.0.0", hostLessPackageInfo: null };
+  const f = fixture("canvas", site);
+  const canvas = Object.assign(Object.create(CanvasCtx.prototype), {
+    installedHostLessPkgs: new Set<string>(),
+    installedHostLessVariants: new Map<string, boolean>(),
+    installedPackageIcons: new Map<string, Set<string>>(),
+    installedPackageIconsAll: new Set<string>(),
+    _hostLessPkgsLock: Promise.resolve(),
+    _win: {},
+    ccRegistry: { clear: f.clear },
+    registrations: new CanvasRegistrations(),
+  });
+  const studio = { appCtx: { api: {} } } as unknown as StudioCtx;
+
+  await canvas["updateCcRegistry"]([{ name: "antd-icons", identity: "antd-icons", iconNames: ["PlusOutlined"] }], studio);
+  await canvas["updateCcRegistry"]([{ name: "antd-icons", identity: "antd-icons", iconNames: ["PlusOutlined"] }], studio);
+  await canvas["updateCcRegistry"]([{ name: "antd-icons", identity: "antd-icons", iconNames: ["PlusOutlined", "SearchOutlined"] }], studio);
+  await canvas["updateCcRegistry"]([{ name: "antd-icons", identity: "antd-icons" }], studio);
+  await canvas["updateCcRegistry"]([{ name: "antd-icons", identity: "antd-icons", iconNames: ["StarOutlined"] }], studio);
+
+  expect(libs.loadNative.mock.calls.map((c) => c[2])).toEqual([
+    [{ name: "antd-icons", identity: "antd-icons", iconNames: ["PlusOutlined"] }],
+    [],
+    [{ name: "antd-icons", identity: "antd-icons", iconNames: ["SearchOutlined"] }],
+    [{ name: "antd-icons", identity: "antd-icons" }],
+    [],
+  ]);
+});
+
 it.each(["studio", "canvas"] as const)(
   "%s keeps authoring release refreshes even when registrations are already installed",
   async (kind) => {

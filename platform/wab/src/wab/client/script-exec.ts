@@ -120,16 +120,23 @@ export async function scriptExecUrl(
   }
   let hasRuntimeError = false;
   let runtimeError: unknown = undefined;
-  const errorHandler = (error: ErrorEvent) => {
-    if (error.filename === url) {
-      hasRuntimeError = true;
-      runtimeError = error.error ?? new Error(error.message);
-    }
-  };
   const script = doc.createElement("script");
   script.src = url;
   script.async = true;
   script.crossOrigin = "anonymous";
+  const resolvedUrl = script.src || url;
+  const errorHandler = (error: ErrorEvent) => {
+    if (error.filename === resolvedUrl || error.filename === url) {
+      hasRuntimeError = true;
+      runtimeError = error.error ?? new Error(error.message);
+    }
+  };
+  const cleanup = () => {
+    win.removeEventListener("error", errorHandler);
+    script.onload = null;
+    script.onerror = null;
+    script.remove();
+  };
   try {
     await new Promise<void>((resolve, reject) => {
       win.addEventListener("error", errorHandler);
@@ -137,7 +144,11 @@ export async function scriptExecUrl(
       script.onerror = () => reject(new Error(URL_SCRIPT_LOAD_FAILED));
       doc.head.appendChild(script);
     });
+    if (win.document !== doc) {
+      throw new Error("Target document changed while loading script");
+    }
   } catch (err) {
+    cleanup();
     if (
       loadFallback &&
       err instanceof Error &&
@@ -155,10 +166,7 @@ export async function scriptExecUrl(
     }
     throw err;
   } finally {
-    win.removeEventListener("error", errorHandler);
-    script.onload = null;
-    script.onerror = null;
-    script.remove();
+    cleanup();
   }
   if (hasRuntimeError) {
     throw runtimeError;

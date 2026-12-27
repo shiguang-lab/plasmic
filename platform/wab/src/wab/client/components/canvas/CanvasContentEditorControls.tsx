@@ -6,7 +6,7 @@ import { useShallow } from "zustand/react/shallow";
 import { isKnownTplComponent } from "@/wab/shared/model/classes";
 import { useCanvasExporting } from "@/wab/client/components/canvas/canvas-frame-info";
 import { useStudioRenderPolicy } from "@/wab/client/studio-ctx/studio-render-policy";
-import { useStudioSelection, useViewSelection } from "@/wab/client/studio-ctx/selection-state";
+import { useFocusedViewCtx, useViewSelection } from "@/wab/client/studio-ctx/selection-state";
 import { useStudioLiveMode } from "@/wab/client/studio-ctx/studio-mode-state";
 import { useCanvasZoom, useViewportValue } from "@/wab/client/studio-ctx/viewport-state";
 import { getVisibleFrameRect } from "@/wab/client/components/canvas/HoverBox/visible-bounds";
@@ -31,14 +31,14 @@ export const CanvasContentEditorControls = React.memo(function CanvasContentEdit
   }: {
     studioCtx: StudioCtx;
   }) {
-  useStudioSelection(studioCtx, (state) => state.view);
+  const focusedViewCtx = useFocusedViewCtx(studioCtx);
   const liveMode = useStudioLiveMode(studioCtx);
   const interactive = useStudioRenderPolicy(studioCtx, (policy) => policy.interactive);
     const activeEditor = useActiveContentEditor(studioCtx);
     useContentEditor(activeEditor, (state) => state.target);
     const ready = useContentEditor(activeEditor, (state) => state.ready);
     const active = activeEditor?.viewCtx;
-    const vc = active ?? studioCtx.focusedViewCtx();
+    const vc = active ?? focusedViewCtx;
     const exporting = useCanvasExporting(vc);
   const selection = useViewSelection(vc, useShallow((state) => [state.doms, state.tpls, state.targets, state.context]));
   useCanvasRenderCount(vc);
@@ -47,7 +47,7 @@ export const CanvasContentEditorControls = React.memo(function CanvasContentEdit
       (value: number) => value + 1,
       0,
     );
-    const focused = vc?.focusedDomElts();
+    const focused = selection[0];
     React.useEffect(() => {
       const doc = vc?.canvasCtx.viewport().contentDocument;
       const win = doc?.defaultView;
@@ -74,8 +74,8 @@ export const CanvasContentEditorControls = React.memo(function CanvasContentEdit
       const resize = new ResizeObserver(refresh);
       resize.observe(doc.documentElement);
       resize.observe(doc.body);
-      focused?.forEach((nodes) =>
-        nodes?.toArray().forEach((node) => resize.observe(node)),
+      focused.forEach((nodes) =>
+        nodes?.forEach((node) => resize.observe(node)),
       );
       refresh();
       return () => {

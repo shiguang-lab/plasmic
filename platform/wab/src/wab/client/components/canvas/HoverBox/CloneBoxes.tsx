@@ -3,7 +3,7 @@ import { useCloneVariantInputs } from "@/wab/client/components/canvas/HoverBox/c
 import { useFrameForceUpdate } from "@/wab/client/useForceUpdate";
 import { useStudioSaveState } from "@/wab/client/studio-ctx/save-state";
 import { useViewVariants } from "@/wab/client/studio-ctx/variant-state";
-import { useStudioSelection, useViewSelection } from "@/wab/client/studio-ctx/selection-state";
+import { useFocusedViewCtx, useViewSelection } from "@/wab/client/studio-ctx/selection-state";
 import { useShallow } from "zustand/react/shallow";
 import { CanvasTransformedBox } from "@/wab/client/components/canvas/CanvasTransformedBox";
 import { useRerenderOnUserBodyChange } from "@/wab/client/components/canvas/UserBodyObserver";
@@ -21,8 +21,7 @@ import $ from "jquery";
 import * as React from "react";
 export const CloneBoxes = React.memo(function CloneBoxes() {
   const studioCtx = useStudioCtx();
-  useStudioSelection(studioCtx, (state) => state.view);
-  const viewCtx = studioCtx.focusedViewCtx();
+  const viewCtx = useFocusedViewCtx(studioCtx);
   useViewSelection(viewCtx, useShallow((state) => [state.targets, state.cloneKeys]));
   useCanvasRenderCount(viewCtx);
   const scope = React.useMemo(() => viewCtx ? { models: studioCtx.modelSnapshots, signal: viewCtx.disposeSignal } : undefined, [viewCtx, studioCtx.modelSnapshots]);

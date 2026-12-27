@@ -19,12 +19,16 @@ const emptyViewport = createStore<ViewportSnapshot>(() => ({
   extraPadding: Pt.zero(),
 }));
 
+const emptyViewportOwner = createStore<null>(() => null);
+
 export function useViewportValue<Selected>(
   studio: StudioCtx,
   select: (state: ViewportSnapshot) => Selected,
 ) {
   const isArenaVisible = useIsArenaVisible();
-  const viewport = useStore(studio.viewportOwnerStore);
+  const viewport = useStore(
+    isArenaVisible ? studio.viewportOwnerStore : emptyViewportOwner,
+  );
   return useStore(
     isArenaVisible ? (viewport?.store ?? emptyViewport) : emptyViewport,
     select,

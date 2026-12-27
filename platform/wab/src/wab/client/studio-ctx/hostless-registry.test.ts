@@ -6,7 +6,7 @@ import $ from "jquery";
 it("rejects a failed registration load and allows the queued retry to finish", async () => {
   const { studioCtx } = fakeStudioCtx();
   const error = new Error("Library registration unavailable");
-  const load = vi.spyOn(studioBundles, "getSortedHostLessPkgs")
+  const load = vi.spyOn(studioBundles, "getSortedHostLessPkgTargets")
     .mockRejectedValueOnce(error)
     .mockResolvedValueOnce([]);
   const first = studioCtx.updateCcRegistry(["overseas"]);
@@ -19,11 +19,10 @@ it("rejects a failed registration load and allows the queued retry to finish", a
 it("propagates registration script failures and retries them without deadlocking", async () => {
   const { studioCtx } = fakeStudioCtx();
   const error = new Error("Invalid library registration");
-  const scriptUtils = await import("@/wab/client/script-exec");
-  const execute = vi.spyOn(scriptUtils, "scriptExecAsync")
+  const execute = vi.spyOn(studioBundles, "execHostLessPackageTarget")
     .mockRejectedValueOnce(error)
     .mockResolvedValueOnce(undefined);
-  vi.spyOn(studioBundles, "getSortedHostLessPkgs").mockResolvedValue([["react-ui", "registration"]]);
+  vi.spyOn(studioBundles, "getSortedHostLessPkgTargets").mockResolvedValue([["react-ui", { kind: "source", code: "registration" }]]);
   await expect(studioCtx.updateCcRegistry(["react-ui"])).rejects.toBe(error);
   await expect(studioCtx.updateCcRegistry(["react-ui"])).resolves.toBeUndefined();
   expect(execute).toHaveBeenCalledTimes(2);
@@ -31,16 +30,15 @@ it("propagates registration script failures and retries them without deadlocking
 
 it("reloads the original registration when undo returns a library to a previously loaded version", async () => {
   const { studioCtx } = fakeStudioCtx();
-  const scriptUtils = await import("@/wab/client/script-exec");
-  const execute = vi.spyOn(scriptUtils, "scriptExecAsync").mockResolvedValue(undefined);
-  vi.spyOn(studioBundles, "getSortedHostLessPkgs")
-    .mockResolvedValueOnce([["overseas@1.0.0", "version one"]])
-    .mockResolvedValueOnce([["overseas@2.0.0", "version two"]])
-    .mockResolvedValueOnce([["overseas@1.0.0", "version one"]]);
+  const execute = vi.spyOn(studioBundles, "execHostLessPackageTarget").mockResolvedValue(undefined);
+  vi.spyOn(studioBundles, "getSortedHostLessPkgTargets")
+    .mockResolvedValueOnce([["overseas@1.0.0", { kind: "source", code: "version one" }]])
+    .mockResolvedValueOnce([["overseas@2.0.0", { kind: "source", code: "version two" }]])
+    .mockResolvedValueOnce([["overseas@1.0.0", { kind: "source", code: "version one" }]]);
   await studioCtx.updateCcRegistry(["overseas"]);
   await studioCtx.updateCcRegistry(["overseas"]);
   await studioCtx.updateCcRegistry(["overseas"]);
-  expect(execute.mock.calls.map(([, source]) => source)).toEqual(["version one", "version two", "version one"]);
+  expect(execute.mock.calls.map(([, , target]) => target.kind === "source" ? target.code : target.url)).toEqual(["version one", "version two", "version one"]);
 });
 
 it("releases the canvas loading count after a failed registration and allows the next load", async () => {
@@ -48,7 +46,7 @@ it("releases the canvas loading count after a failed registration and allows the
   const canvas = new CanvasCtx({ $viewport: $(document.createElement("iframe")), name: "Audit" });
   canvas._win = window;
   const failure = new Error("Canvas registration unavailable");
-  vi.spyOn(studioBundles, "loadHostLessPackages").mockRejectedValueOnce(failure).mockResolvedValueOnce([]);
+  vi.spyOn(studioBundles, "loadHostLessPackageTargets").mockRejectedValueOnce(failure).mockResolvedValueOnce([]);
   const requests = [{ name: "react-ui", identity: "react-ui" }];
   await expect(canvas["updateCcRegistry"](requests, studioCtx)).rejects.toBe(failure);
   expect(canvas.isUpdatingCcRegistry()).toBe(false);

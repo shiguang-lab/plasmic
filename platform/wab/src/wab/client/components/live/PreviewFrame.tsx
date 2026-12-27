@@ -15,11 +15,15 @@ import {
 } from "@/wab/client/components/live/preview-viewport";
 import { installPreviewReadScan } from "@/wab/client/components/live/preview-read-scan";
 import { liveFrame, showPreviewLoadError } from "@/wab/client/components/live/preview-sync";
-import { usesMaterialUiIconInSite, usesNonBuiltinAntd6Locale } from "@/wab/client/components/canvas/canvas-hostless-inputs";
 import {
-  execCachedLibraryScript,
+  collectAntdIconsInSite,
+  collectMuiIconsInSite,
+  usesNonBuiltinAntd6Locale,
+} from "@/wab/client/components/canvas/canvas-hostless-inputs";
+import {
+  execHostLessPackageTarget,
   getHostLessPkgIdentity,
-  getSortedHostLessPkgs,
+  getSortedHostLessPkgTargets,
   getVersionForCanvasPackages,
 } from "@/wab/client/components/studio/studio-bundles";
 import { useHostFrameCtx } from "@/wab/client/frame-ctx/host-frame-ctx";
@@ -135,6 +139,28 @@ interface LivePreview {
   attachFrame: (window: Window | null) => void;
   onLoad: () => Promise<void>;
   reset: () => void;
+}
+
+interface PreviewInstallState {
+  readonly icons: Map<string, Set<string>>;
+  readonly iconsAll: Set<string>;
+  antd6Slim: boolean | undefined;
+}
+
+const previewInstallStates = new WeakMap<Document, PreviewInstallState>();
+
+function getPreviewInstallState(win: Window): PreviewInstallState {
+  const doc = win.document;
+  let state = previewInstallStates.get(doc);
+  if (!state) {
+    state = {
+      icons: new Map<string, Set<string>>(),
+      iconsAll: new Set<string>(),
+      antd6Slim: undefined,
+    };
+    previewInstallStates.set(doc, state);
+  }
+  return state;
 }
 
 export function useLivePreview(previewCtx: PreviewCtx): LivePreview {
@@ -317,52 +343,111 @@ export function useLivePreview(previewCtx: PreviewCtx): LivePreview {
     const isCurrentFrame = () =>
       isMounted() &&
       binding.isCurrent(win, generation);
+    const installState = getPreviewInstallState(win);
+    const antd6Slim = !usesNonBuiltinAntd6Locale(previewCtx.studioCtx.site);
+    const antdIconNames = collectAntdIconsInSite(previewCtx.studioCtx.site);
+    const muiIconNames = collectMuiIconsInSite(previewCtx.studioCtx.site);
+    const iconNeedsUpdate = (pkgName: string, names: readonly string[] | undefined) => {
+      if (!usedPkgs.includes(pkgName) || !installedPkgsSet.has(pkgName)) {
+        return false;
+      }
+      if (installState.iconsAll.has(pkgName)) {
+        return false;
+      }
+      if (names === undefined) {
+        return true;
+      }
+      const installed = installState.icons.get(pkgName);
+      return names.some((name) => !installed?.has(name));
+    };
+    const needsAntd6Upgrade =
+      usedPkgs.includes("antd6") &&
+      installedPkgsSet.has("antd6") &&
+      installState.antd6Slim === true &&
+      !antd6Slim;
     if (
       usedPkgs.some(
         (pkg) =>
           !installedPkgsSet.has(
             getHostLessPkgIdentity(pkg, previewCtx.studioCtx.site),
           ),
-      )
+      ) ||
+      needsAntd6Upgrade ||
+      iconNeedsUpdate("antd-icons", antdIconNames) ||
+      iconNeedsUpdate("material-ui", muiIconNames)
     ) {
       setInstallationStatus("loading");
       spawn(
         (async () => {
           const slimPackages: string[] = [];
-          if (!usesNonBuiltinAntd6Locale(previewCtx.studioCtx.site)) {
+          if (antd6Slim) {
             slimPackages.push("antd6");
           }
-          if (!usesMaterialUiIconInSite(previewCtx.studioCtx.site)) {
-            slimPackages.push("material-ui");
+          const iconNamesByPackage: Record<string, readonly string[] | undefined> = {};
+          if (antdIconNames) {
+            iconNamesByPackage["antd-icons"] = antdIconNames;
           }
-          const modules = await getSortedHostLessPkgs(
+          if (muiIconNames) {
+            iconNamesByPackage["material-ui"] = muiIconNames;
+          }
+          const hasIconOverrides = Object.keys(iconNamesByPackage).length > 0;
+          const modules = await getSortedHostLessPkgTargets(
             win,
           previewCtx.studioCtx.appCtx.api,
             usedPkgs,
             getVersionForCanvasPackages(win),
             previewCtx.studioCtx.site,
-            slimPackages.length ? { slimPackages } : undefined,
+            slimPackages.length || hasIconOverrides
+              ? {
+                  ...(slimPackages.length ? { slimPackages } : {}),
+                  ...(hasIconOverrides ? { iconNamesByPackage } : {}),
+                }
+              : undefined,
           );
           const currentPackages = new Set(modules.map(([pkg]) => pkg));
           const newInstalledPkgs = installedPkgs.filter((pkg) =>
             currentPackages.has(pkg),
           );
-          for (const [pkg, pkgModule] of modules) {
-            if (!installedPkgsSet.has(pkg)) {
+          for (const [pkg, target] of modules) {
+            const shouldExec =
+              !installedPkgsSet.has(pkg) ||
+              (pkg === "antd6" && needsAntd6Upgrade) ||
+              (pkg === "antd-icons" && iconNeedsUpdate("antd-icons", antdIconNames)) ||
+              (pkg === "material-ui" && iconNeedsUpdate("material-ui", muiIconNames));
+            if (shouldExec) {
               await yieldToMain();
               if (!isCurrentFrame()) {
                 return;
               }
-              await execCachedLibraryScript(
+              await execHostLessPackageTarget(
                 win,
                 pkg,
-                pkgModule,
+                target,
                 previewCtx.studioCtx.appCtx.topFrameApi?.registerCanvasScript,
               );
               if (!isCurrentFrame()) {
                 return;
               }
-              newInstalledPkgs.push(pkg);
+              if (!newInstalledPkgs.includes(pkg)) {
+                newInstalledPkgs.push(pkg);
+              }
+              if (pkg === "antd6") {
+                installState.antd6Slim = antd6Slim;
+              } else if (pkg === "antd-icons" || pkg === "material-ui") {
+                const names = pkg === "antd-icons" ? antdIconNames : muiIconNames;
+                if (names === undefined) {
+                  installState.iconsAll.add(pkg);
+                } else {
+                  let set = installState.icons.get(pkg);
+                  if (!set) {
+                    set = new Set<string>();
+                    installState.icons.set(pkg, set);
+                  }
+                  for (const name of names) {
+                    set.add(name);
+                  }
+                }
+              }
             }
           }
           if (isCurrentFrame()) {

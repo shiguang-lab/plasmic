@@ -1,4 +1,4 @@
-import { useStudioSelection } from "@/wab/client/studio-ctx/selection-state";
+import { useFocusedOrFirstViewCtx } from "@/wab/client/studio-ctx/selection-state";
 import { useCustomFunctionsSchema } from "@/wab/client/studio-ctx/custom-functions-schema-react";
 import { MenuBuilder } from "@/wab/client/components/menu-builder";
 import DataPicker from "@/wab/client/components/sidebar-tabs/DataBinding/DataPicker";
@@ -432,8 +432,7 @@ export function VariantDataPicker(props: {
     visibleDataPicker,
     setVisibleDataPicker,
   } = props;
-  useStudioSelection(studioCtx, (state) => state.view);
-  const viewCtx = studioCtx.focusedOrFirstViewCtx();
+  const viewCtx = useFocusedOrFirstViewCtx(studioCtx);
   const functionsSchema = useCustomFunctionsSchema(studioCtx);
   const canvasEnv = viewCtx?.getCanvasEnvForTpl(component.tplTree);
   return (

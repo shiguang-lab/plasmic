@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { JSDOM, VirtualConsole } = require("jsdom");
 
-for (const suffix of ["", "-v2"]) {
+for (const suffix of ["-v2"]) {
   test(`Material UI${suffix} renders, styles and responds in the shipped canvas runtime`, async () => {
     const errors = [];
     const console = new VirtualConsole();
@@ -34,10 +34,26 @@ for (const suffix of ["", "-v2"]) {
     );
     win.eval(
       fs.readFileSync(
-        path.join(__dirname, `build/material-ui${suffix}.js`),
+        path.join(__dirname, `build/material-ui-canvas${suffix}.js`),
         "utf8",
       ),
     );
+    const muiIconsData = JSON.parse(
+      fs.readFileSync(
+        path.join(__dirname, "build/material-ui-icons-data.json"),
+        "utf8",
+      ),
+    );
+    assert.equal(Object.keys(muiIconsData).length, 10750);
+    assert.equal(
+      win.__PlasmicComponentRegistry.find(
+        (r) => r.meta.name === "plasmic-material-ui-m-icon",
+      ).meta.props.name.options.length,
+      0,
+      "canvas shell ships zero eager icon options before JSON loads",
+    );
+    // Register only Search initially, then test incremental + Fragment + defs/use + updateMeta.
+    win.__PlasmicMuiIconsRuntime.register({ Search: muiIconsData.Search });
     const registrations = win.__PlasmicComponentRegistry.filter((r) =>
       r.meta.name.startsWith("plasmic-material-ui-"),
     );
@@ -217,6 +233,35 @@ for (const suffix of ["", "-v2"]) {
         ),
       );
       assert.equal(win.document.activeElement, steps[1]);
+      // Test TwoTone, Fragment, and defs/use MUI icons + incremental updateMeta.
+      await flush(() =>
+        root.render(
+          h(
+            Provider,
+            null,
+            h(get("MIcon"), { name: "StarTwoTone", id: "icon-twotone" }),
+            h(get("MIcon"), { name: "BatteryCharging20", id: "icon-frag" }),
+            h(get("MIcon"), { name: "MedicationLiquidTwoTone", id: "icon-defs" }),
+          ),
+        ),
+      );
+      assert.equal(win.document.getElementById("icon-twotone"), null, "unregistered icon renders null until loaded");
+      await flush(() => {
+        win.__PlasmicMuiIconsRuntime.register({
+          StarTwoTone: muiIconsData.StarTwoTone,
+          BatteryCharging20: muiIconsData.BatteryCharging20,
+          MedicationLiquidTwoTone: muiIconsData.MedicationLiquidTwoTone,
+        });
+      });
+      assert.equal(win.document.getElementById("icon-twotone").querySelectorAll("path").length, 2);
+      assert.equal(win.document.getElementById("icon-frag").querySelectorAll("path").length, 2);
+      assert.ok(win.document.getElementById("icon-defs").querySelector("defs path#a"));
+      assert.ok(win.document.getElementById("icon-defs").querySelector("use"));
+      assert.ok(win.document.getElementById("icon-defs").querySelector("ellipse"));
+      // Full registration updates MIcon dropdown metadata to all 10,750 options.
+      win.__PlasmicMuiIconsRuntime.register(muiIconsData, { updateMeta: true });
+      assert.equal(win.__PlasmicMuiIconsRuntime.isFull(), true);
+      assert.equal(meta("MIcon").props.name.options.length, 10750);
       assert.deepEqual(errors, []);
     } finally {
       root.unmount();

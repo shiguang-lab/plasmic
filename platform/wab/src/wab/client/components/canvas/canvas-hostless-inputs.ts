@@ -2,11 +2,12 @@ import { isManagedLibrary, needsCanvasRuntime, type HostLessPackageRequest } fro
 import type { ModelFieldStore } from "@/wab/client/studio-ctx/model-snapshots";
 import type { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import { assert } from "@/wab/shared/common";
+import { isBaseVariant } from "@/wab/shared/Variants";
 import { tryExtractJson } from "@/wab/shared/core/exprs";
 import { codeUsesGlobalObjects } from "@/wab/shared/eval/expression-parser";
 import { meta } from "@/wab/shared/model/classes-metas";
 import { instUtil } from "@/wab/shared/model/InstUtil";
-import { isKnownCodeComponentMeta, isKnownComponent, isKnownCustomCode, isKnownNodeMarker, isKnownTplComponent, isKnownTplRef, type ArenaFrame, type Component, type ObjInst, type ProjectDependency, type Site, type TplNode } from "@/wab/shared/model/classes";
+import { isKnownCodeComponentMeta, isKnownComponent, isKnownCustomCode, isKnownNodeMarker, isKnownTemplatedString, isKnownTplComponent, isKnownTplRef, type ArenaFrame, type Component, type ObjInst, type ProjectDependency, type Site, type TplNode } from "@/wab/shared/model/classes";
 import { isStrongRefField, type Type } from "@/wab/shared/model/model-meta";
 import { isEqual } from "lodash";
 
@@ -30,6 +31,209 @@ export function usesNonBuiltinAntd6Locale(site: Site | undefined): boolean {
     }
   }
   return false;
+}
+
+export const ANTD_ICON_COMPONENT_PREFIX = "plasmic-antd-icon-";
+
+/**
+ * Collects the exact Ant Design icon export names referenced across a Site
+ * (for PreviewFrame). Returns `undefined` when dynamic/opaque code is present
+ * or any icon component name does not match the official prefix, signalling
+ * that the full icon library should be loaded instead.
+ */
+export function collectAntdIconsInSite(site: Site | undefined): readonly string[] | undefined {
+  if (!site) {
+    return undefined;
+  }
+  const noop = () => undefined;
+  if (site.customFunctions.length || site.codeLibraries.length) {
+    return undefined;
+  }
+  const antdIconComponents = new Set<Component>();
+  const queue: ProjectDependency[] = [...site.projectDependencies];
+  const queued = new Set(queue.map((dep) => dep.projectId));
+  for (let i = 0; i < queue.length; i++) {
+    const depSite = queue[i].site;
+    if (depSite.customFunctions.length || depSite.codeLibraries.length) {
+      return undefined;
+    }
+    if (depSite.hostLessPackageInfo?.name === "antd-icons") {
+      for (const comp of depSite.components) {
+        antdIconComponents.add(comp);
+      }
+    }
+    for (const child of depSite.projectDependencies) {
+      if (!queued.has(child.projectId)) {
+        queued.add(child.projectId);
+        queue.push(child);
+      }
+    }
+  }
+  if (antdIconComponents.size === 0) {
+    return undefined;
+  }
+  const names = new Set<string>();
+  const roots: TplNode[] = [
+    ...site.globalContexts,
+    ...site.components.map((component) => component.tplTree),
+  ];
+  for (const tpl of roots) {
+    const refs = canvasReferences(tpl, noop);
+    if (refs.opaque) {
+      return undefined;
+    }
+    for (const comp of refs.components) {
+      if (antdIconComponents.has(comp)) {
+        if (!comp.name.startsWith(ANTD_ICON_COMPONENT_PREFIX)) {
+          return undefined;
+        }
+        names.add(comp.name.slice(ANTD_ICON_COMPONENT_PREFIX.length));
+      }
+    }
+  }
+  return Object.freeze([...names].sort());
+}
+
+export const MATERIAL_UI_ICON_COMPONENT_NAME = "plasmic-material-ui-m-icon";
+
+function collectMuiIconNamesFromRoot(
+  root: TplNode,
+  readIconNames: (tpl: ObjInst) => readonly string[] | undefined,
+  muiIconComponents: Set<Component>,
+  visited: Set<ObjInst>,
+  names: Set<string>,
+  readTplTree: (component: Component) => TplNode = (component) => component.tplTree,
+): boolean {
+  const visit = (value: unknown): boolean => {
+    if (instUtil.isObjInst(value)) {
+      if (visited.has(value)) {
+        return true;
+      }
+      visited.add(value);
+      if (isKnownTplComponent(value) && muiIconComponents.has(value.component)) {
+        const iconNames = readIconNames(value);
+        if (iconNames === undefined) {
+          return false;
+        }
+        for (const iconName of iconNames) {
+          names.add(iconName);
+        }
+      }
+      if (isKnownComponent(value) && !visit(readTplTree(value))) {
+        return false;
+      }
+      for (const entry of instUtil.allInstFields(value)) {
+        const target = Reflect.get(value, entry.name);
+        if (
+          isStrongRefField(entry) && containsModelReference(entry.type) ||
+          entry.name !== "page" && (containsComponentReference(entry.type) || isKnownComponent(target) || Array.isArray(target) && target.some(isKnownComponent)) ||
+          (isKnownTplRef(value) || isKnownNodeMarker(value)) && entry.name === "tpl"
+        ) {
+          if (!visit(target)) {
+            return false;
+          }
+        }
+      }
+    } else if (Array.isArray(value)) {
+      for (const item of value) {
+        if (!visit(item)) {
+          return false;
+        }
+      }
+    } else if (value && typeof value === "object") {
+      for (const item of Object.values(value)) {
+        if (!visit(item)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+  return visit(root);
+}
+
+/**
+ * Collects exact static `MIcon` export names referenced across a Site (for
+ * PreviewFrame). Returns `[]` when no `MIcon` is used (avoiding fetching the
+ * icons JSON completely), sorted icon names when all `name` props are static
+ * strings, or `undefined` when dynamic/opaque code requires all icons.
+ */
+export function collectMuiIconsInSite(site: Site | undefined): readonly string[] | undefined {
+  if (!site) {
+    return undefined;
+  }
+  const noop = () => undefined;
+  if (site.customFunctions.length || site.codeLibraries.length) {
+    return undefined;
+  }
+  const muiIconComponents = new Set<Component>();
+  const queue: ProjectDependency[] = [...site.projectDependencies];
+  const queued = new Set(queue.map((dep) => dep.projectId));
+  for (let i = 0; i < queue.length; i++) {
+    const depSite = queue[i].site;
+    if (depSite.customFunctions.length || depSite.codeLibraries.length) {
+      return undefined;
+    }
+    for (const comp of depSite.components) {
+      if (comp.name === MATERIAL_UI_ICON_COMPONENT_NAME) {
+        muiIconComponents.add(comp);
+      }
+    }
+    for (const child of depSite.projectDependencies) {
+      if (!queued.has(child.projectId)) {
+        queued.add(child.projectId);
+        queue.push(child);
+      }
+    }
+  }
+  if (muiIconComponents.size === 0) {
+    return Object.freeze([]);
+  }
+  const readIconNames = (tpl: ObjInst): readonly string[] | undefined => {
+    if (!isKnownTplComponent(tpl)) {
+      return undefined;
+    }
+    const found: string[] = [];
+    let hasBaseName = false;
+    for (const vsetting of tpl.vsettings) {
+      const isBase = vsetting.variants.length === 0 || isBaseVariant(vsetting.variants);
+      for (const arg of vsetting.args) {
+        if (arg.param.variable.name === "name") {
+          const val = tryExtractJson(arg.expr);
+          if (typeof val !== "string") {
+            return undefined;
+          }
+          if (isBase) {
+            hasBaseName = true;
+          }
+          found.push(val);
+        }
+      }
+    }
+    if (!hasBaseName) {
+      found.push("Search");
+    }
+    return found;
+  };
+  const names = new Set<string>();
+  const visited = new Set<ObjInst>();
+  for (const tpl of site.globalContexts) {
+    if (canvasReferences(tpl, noop).opaque) {
+      return undefined;
+    }
+    if (!collectMuiIconNamesFromRoot(tpl, readIconNames, muiIconComponents, visited, names)) {
+      return undefined;
+    }
+  }
+  for (const component of site.components) {
+    if (canvasReferences(component.tplTree, noop).opaque) {
+      return undefined;
+    }
+    if (!collectMuiIconNamesFromRoot(component.tplTree, readIconNames, muiIconComponents, visited, names)) {
+      return undefined;
+    }
+  }
+  return Object.freeze([...names].sort());
 }
 
 export function usesMaterialUiIconInSite(site: Site | undefined): boolean {
@@ -257,6 +461,8 @@ export class CanvasHostlessInputs {
     }
     const next: HostLessPackageRequest[] = author ? [Object.freeze({ name: author, identity: author, authoring: true })] : [];
     const names = new Set(author ? [author] : []);
+    const antdIconNames = new Set<string>();
+    let antdIconNamesUnknown = false;
     const queue: ProjectDependency[] = read(root, "projectDependencies").map((ref) => models.resolve(ref));
     const queued = new Set(queue.map((dependency) => read(dependency, "projectId")));
     for (let index = 0; index < queue.length; index++) {
@@ -266,7 +472,23 @@ export class CanvasHostlessInputs {
       const name = info ? read(models.resolve(info), "name") : undefined;
       if (name && info) {
         packageDeps.set(name, read(models.resolve(info), "deps"));
-        if (read(site, "components").some((ref) => used.has(models.resolve(ref)))) { requiredNames.add(name); }
+        const siteComponents = read(site, "components");
+        if (name === "antd-icons") {
+          for (const ref of siteComponents) {
+            const comp = models.resolve(ref);
+            if (used.has(comp)) {
+              requiredNames.add(name);
+              const compName = read(comp, "name");
+              if (compName.startsWith(ANTD_ICON_COMPONENT_PREFIX)) {
+                antdIconNames.add(compName.slice(ANTD_ICON_COMPONENT_PREFIX.length));
+              } else {
+                antdIconNamesUnknown = true;
+              }
+            }
+          }
+        } else if (siteComponents.some((ref) => used.has(models.resolve(ref)))) {
+          requiredNames.add(name);
+        }
       }
       loadAll ||= !!read(site, "customFunctions").length || !!read(site, "codeLibraries").length;
       if (name && !names.has(name)) {
@@ -286,7 +508,69 @@ export class CanvasHostlessInputs {
     }
     const usesMaterialUiIcon =
       loadAll ||
-      [...used].some((component) => read(component, "name") === "plasmic-material-ui-m-icon");
+      [...used].some((component) => read(component, "name") === MATERIAL_UI_ICON_COMPONENT_NAME);
+    let muiIconNames: readonly string[] | undefined;
+    if (!loadAll && !author) {
+      if (!usesMaterialUiIcon) {
+        muiIconNames = Object.freeze([]);
+      } else {
+        const muiIconComponents = new Set(
+          [...used].filter((component) => read(component, "name") === MATERIAL_UI_ICON_COMPONENT_NAME),
+        );
+        const readMuiNames = (tpl: ObjInst): readonly string[] | undefined => {
+          if (!isKnownTplComponent(tpl)) {
+            return undefined;
+          }
+          const found: string[] = [];
+          let hasBaseName = false;
+          for (const vsRef of read(tpl, "vsettings")) {
+            const vs = models.resolve(vsRef);
+            const variants = read(vs, "variants").map((vRef) => models.resolve(vRef));
+            const isBase = variants.length === 0 || isBaseVariant(variants);
+            for (const argRef of read(vs, "args")) {
+              const arg = models.resolve(argRef);
+              const param = models.resolve(read(arg, "param"));
+              if (read(models.resolve(read(param, "variable")), "name") === "name") {
+                const expr = models.resolve(read(arg, "expr"));
+                if (isKnownCustomCode(expr)) {
+                  read(expr, "code");
+                } else if (isKnownTemplatedString(expr)) {
+                  read(expr, "text");
+                }
+                const val = tryExtractJson(expr);
+                if (typeof val !== "string") {
+                  return undefined;
+                }
+                if (isBase) {
+                  hasBaseName = true;
+                }
+                found.push(val);
+              }
+            }
+          }
+          if (!hasBaseName) {
+            found.push("Search");
+          }
+          return found;
+        };
+        const collected = new Set<string>();
+        const visited = new Set<ObjInst>();
+        const roots = this.frame ? [this.frame.container, ...globalContexts.map((r) => models.resolve(r))] : [];
+        const allStatic = roots.every((tpl) =>
+          collectMuiIconNamesFromRoot(
+            tpl,
+            readMuiNames,
+            muiIconComponents,
+            visited,
+            collected,
+            (component) => models.resolve(read(component, "tplTree")),
+          ),
+        );
+        if (allStatic) {
+          muiIconNames = Object.freeze([...collected].sort());
+        }
+      }
+    }
     for (const [field, stop] of this.fields) {
       if (!fields.has(field)) { stop(); this.fields.delete(field); }
     }
@@ -304,8 +588,19 @@ export class CanvasHostlessInputs {
         if (request.name === "antd6" && !nonBuiltinAntd6Locale) {
           return Object.freeze({ ...request, canvasSlim: true });
         }
-        if (request.name === "material-ui" && !usesMaterialUiIcon) {
-          return Object.freeze({ ...request, canvasSlim: true });
+        if (request.name === "material-ui" && muiIconNames !== undefined) {
+          return Object.freeze({ ...request, iconNames: muiIconNames });
+        }
+        if (
+          request.name === "antd-icons" &&
+          !loadAll &&
+          !author &&
+          !antdIconNamesUnknown
+        ) {
+          return Object.freeze({
+            ...request,
+            iconNames: Object.freeze([...antdIconNames].sort()),
+          });
         }
         return request;
       });

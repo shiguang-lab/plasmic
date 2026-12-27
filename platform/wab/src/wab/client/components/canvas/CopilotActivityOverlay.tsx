@@ -14,7 +14,7 @@ import { createAgentCursor } from "@/wab/client/copilot/agent-cursor";
 import { useI18n } from "@/wab/client/i18n";
 import { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import { ViewCtx } from "@/wab/client/studio-ctx/view-ctx";
-import { getArenaFrames, getFrameHeight, getFrameWidth } from "@/wab/shared/Arenas";
+import { getFrameHeight, getFrameWidth } from "@/wab/shared/Arenas";
 import { componentToDeepReferenced, flattenComponent } from "@/wab/shared/cached-selectors";
 import { ensure } from "@/wab/shared/common";
 import { Box } from "@/wab/shared/geom";
@@ -307,7 +307,13 @@ export const CopilotActivityOverlay = React.memo(function CopilotActivityOverlay
   const current = useStudioArena(studioCtx, (state) => state.current);
   const arenaName = useStudioArena(studioCtx, (state) => state.name);
   const frameRefs = useStudioArena(studioCtx, (state) => state.frames);
-  const scopeFrames = React.useMemo(() => current ? getArenaFrames(studioCtx.currentArena) : [frame], [studioCtx, current, frameRefs, frame]);
+  const scopeFrames = React.useMemo(
+    () =>
+      current
+        ? frameRefs.map((ref) => studioCtx.modelSnapshots.resolve(ref))
+        : [frame],
+    [studioCtx, current, frameRefs, frame],
+  );
   useCopilotActivityInputs(studioCtx, scopeFrames);
   const matchesFrame = (target: ActivityTarget, candidate: ArenaFrame) =>
     (!target.canvasName || arenaName === target.canvasName) &&

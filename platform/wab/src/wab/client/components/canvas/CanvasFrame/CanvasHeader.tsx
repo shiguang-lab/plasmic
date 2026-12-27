@@ -2,7 +2,7 @@ import { useCanvasHeaderInputs } from "@/wab/client/components/canvas/CanvasFram
 import { useFrameWidth } from "@/wab/client/studio-ctx/frame-width";
 import { useStudioRenderPolicy } from "@/wab/client/studio-ctx/studio-render-policy";
 import { useStudioArena, useViewEntryForFrame } from "@/wab/client/studio-ctx/arena-state";
-import { useStudioSelection, useViewSelection } from "@/wab/client/studio-ctx/selection-state";
+import { useFocusedContentFrame, useFocusedViewCtx, useStudioSelection, useViewSelection } from "@/wab/client/studio-ctx/selection-state";
 import { useShallow } from "zustand/react/shallow";
 import { maybeShowContextMenu } from "@/wab/client/components/ContextMenu";
 import {
@@ -56,10 +56,11 @@ export const CanvasHeader = React.memo(function CanvasHeader(props: {
   const interactive = useStudioRenderPolicy(studioCtx, (state) => state.interactive);
   const focusedMode = useStudioArena(studioCtx, (state) => state.focusedMode);
   const width = useFrameWidth(studioCtx, frame);
+  const focusedContentFrame = useFocusedContentFrame(studioCtx);
   const isFocused =
-    studioCtx.focusedFrames().includes(frame) ||
-    studioCtx.focusedContentFrame() === frame;
-  const isFocusedFrame = studioCtx.focusedViewCtx()?.arenaFrame() === frame;
+    selectedFrames.some((selected) => selected.uid === frame.uid) ||
+    focusedContentFrame === frame;
+  const isFocusedFrame = selectedView?.arenaFrame() === frame;
   const shouldShowFrameConfigButton =
     !studioCtx.isPublishedTemplate &&
     !focusedMode && (!isComponentArena(arena) || isFocusedFrame);
@@ -99,6 +100,15 @@ export const CanvasHeader = React.memo(function CanvasHeader(props: {
     setForceTooltipOpen(false);
   }, []);
 
+  const showTooltip =
+    selectedView?.arenaFrame() !== frame && contentIsCollapsed;
+
+  useLayoutEffect(() => {
+    if (!showTooltip && forceTooltipOpen) {
+      setForceTooltipOpen(false);
+    }
+  }, [showTooltip, forceTooltipOpen]);
+
   const maxWidthStyle = React.useCallback(
     (zoom: number) => ({
       maxWidth: `${Math.max(0, width * zoom)}px`,
@@ -126,13 +136,11 @@ export const CanvasHeader = React.memo(function CanvasHeader(props: {
           },
         )}
         data-canvas-artboard-uid={frame.uid}
+        onPointerDown={handleLabelMouseLeave}
       >
         <CanvasHeaderContent
-          showTooltip={
-            studioCtx.focusedViewCtx()?.arenaFrame() !== frame &&
-            contentIsCollapsed
-          }
-          forceTooltipOpen={forceTooltipOpen}
+          showTooltip={showTooltip}
+          forceTooltipOpen={showTooltip && forceTooltipOpen}
           onLabelMouseEnter={handleLabelMouseEnter}
           onLabelMouseLeave={handleLabelMouseLeave}
           studioCtx={studioCtx}
@@ -169,10 +177,9 @@ const CanvasHeaderContent = React.memo(function CanvasHeaderContent(props: {
     titleRef,
   } = props;
   const arenaKind = useStudioArena(studioCtx, (state) => state.kind);
-  useStudioSelection(studioCtx, (state) => state.view);
-  const vc = studioCtx.focusedViewCtx();
-  useViewSelection(vc, (state) => state.tpls);
-  const focusedTpl = vc?.focusedTpl();
+  const vc = useFocusedViewCtx(studioCtx);
+  const focusedTplRef = useViewSelection(vc, (state) => state.tpls[0]);
+  const focusedTpl = vc && focusedTplRef ? studioCtx.modelSnapshots.resolve(focusedTplRef) : undefined;
   const header = useCanvasHeaderInputs(studioCtx, frame, isKnownTplTag(focusedTpl) ? focusedTpl : undefined, isPageArena(arena));
   if (!header) { return null; }
 
@@ -314,13 +321,13 @@ export const CanvasVariantsDesc = React.memo(function CanvasVariantsDesc(props: 
 }) {
   const { studioCtx, frame } = props;
   const vc = useViewEntryForFrame(studioCtx, frame)?.view;
-  useViewSelection(vc, (state) => state.tpls);
-  const focusedTpl = vc?.focusedTpl();
+  const focusedTplRef = useViewSelection(vc, (state) => state.tpls[0]);
+  const focusedTpl = vc && focusedTplRef ? studioCtx.modelSnapshots.resolve(focusedTplRef) : undefined;
   const header = useCanvasHeaderInputs(studioCtx, frame, isKnownTplTag(focusedTpl) ? focusedTpl : undefined, props.isPageArena);
-  useStudioSelection(studioCtx, (state) => state.view);
+  const focusedViewCtx = useFocusedViewCtx(studioCtx);
   if (!header) { return null; }
 
-  if (frame === studioCtx.focusedViewCtx()?.arenaFrame()) {
+  if (frame === focusedViewCtx?.arenaFrame()) {
     // Variants description in the recording panel instead
     return null;
   }

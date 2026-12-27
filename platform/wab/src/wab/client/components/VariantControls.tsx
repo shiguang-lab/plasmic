@@ -1,6 +1,6 @@
 import { captureVariantModelWorld, useVariantModelWorld } from "@/wab/client/components/variants/variant-model-world";
 import { useVariantLabelInputs } from "@/wab/client/components/variants/variant-label-inputs";
-import { useStudioSelection, useViewSelection } from "@/wab/client/studio-ctx/selection-state";
+import { useFocusedViewCtx, useViewSelection } from "@/wab/client/studio-ctx/selection-state";
 import { translate, translateUiLabel } from "@/wab/client/i18n/locales";
 
 import {
@@ -76,10 +76,12 @@ const VariantLabel_: ForwardRefRenderFunction<
   const { t: studioUiT } = useI18n();
 
   const studioCtx = useStudioCtx();
-  useStudioSelection(studioCtx, (state) => state.view);
-  const viewCtx = studioCtx.focusedViewCtx()!;
-  useViewSelection(viewCtx, (state) => state.tpls);
-  const focusedTpl = viewCtx?.focusedTpl();
+  const viewCtx = useFocusedViewCtx(studioCtx);
+  const focusedTplRef = useViewSelection(viewCtx, (state) => state.tpls[0]);
+  const focusedTpl =
+    viewCtx && focusedTplRef
+      ? studioCtx.modelSnapshots.resolve(focusedTplRef)
+      : undefined;
   const labels = useVariantLabelInputs(studioCtx, variant, { superComp, focusedTag: isTplTag(focusedTpl) ? focusedTpl : undefined, splitGroup: useGroupNameForSplits });
   const world = React.useMemo(() => captureVariantModelWorld(studioCtx), [studioCtx, variant]);
 

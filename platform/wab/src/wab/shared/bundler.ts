@@ -890,7 +890,17 @@ export class Bundler {
           const out: Record<string, any> = {};
           for (const k in valueOrRef) {
             if (Object.prototype.hasOwnProperty.call(valueOrRef, k)) {
-              out[k] = readValueOrRef(valueOrRef[k]);
+              const entry = readValueOrRef(valueOrRef[k]);
+              if (k === "__proto__") {
+                Object.defineProperty(out, k, {
+                  value: entry,
+                  enumerable: true,
+                  writable: true,
+                  configurable: true,
+                });
+              } else {
+                out[k] = entry;
+              }
             }
           }
           value = out;

@@ -1,4 +1,4 @@
-import { useStudioSelection, useViewSelection } from "@/wab/client/studio-ctx/selection-state";
+import { useFocusedViewCtx, useViewSelection } from "@/wab/client/studio-ctx/selection-state";
 import { getUiLocale, useI18n } from "@/wab/client/i18n";
 import { translateUiLabel } from "@/wab/client/i18n/locales";
 import { Scrollbar } from "@shiguang2/components/esm/scrollbar";
@@ -82,8 +82,7 @@ function VariantsDrawer_({
   const { t: studioUiT } = useI18n();
 
   const studioCtx = useStudioCtx();
-  useStudioSelection(studioCtx, (state) => state.view);
-  const viewCtx = studioCtx.focusedViewCtx();
+  const viewCtx = useFocusedViewCtx(studioCtx);
   const selection = useViewSelection(viewCtx, (state) => state.tpls);
   useCanvasRenderCount(viewCtx);
   const recipe = React.useCallback<CanvasViewFieldRecipe>((field) => canvasVariantChromeFields(studioCtx.site, component, viewCtx?.isDisposed ? undefined : viewCtx?.focusedTpl(), field, true), [studioCtx, component, viewCtx, selection]);

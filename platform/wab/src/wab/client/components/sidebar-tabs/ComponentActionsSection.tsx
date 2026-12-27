@@ -141,24 +141,27 @@ export function useStudioOps(
     if (!root.current) {
       root.current = sub.ReactDOMClient.createRoot(node);
     }
-    const renderElement = sub.React.createElement(
-      sub.StudioControlsProvider,
-      { studioDocument: node.ownerDocument, theme },
-      sub.React.createElement(
-        sub.GenericErrorBoundary,
-        {
-          className: "error-boundary",
+    const modalElement = sub.React.createElement(
+      sub.GenericErrorBoundary,
+      {
+        className: "error-boundary",
+      },
+      sub.React.createElement(FullScreenModal, {
+        ...modalProps,
+        show: !!modalProps,
+        onClose: () => {
+          modalProps?.onClose?.();
+          setModalProps(null);
         },
-        sub.React.createElement(FullScreenModal, {
-          ...modalProps,
-          show: !!modalProps,
-          onClose: () => {
-            modalProps?.onClose?.();
-            setModalProps(null);
-          },
-        }),
-      ),
+      }),
     );
+    const renderElement = sub.StudioControlsProvider
+      ? sub.React.createElement(
+          sub.StudioControlsProvider,
+          { studioDocument: node.ownerDocument, theme },
+          modalElement,
+        )
+      : modalElement;
     root.current.render(renderElement);
   }, [modalProps, sub, node, FullScreenModal, theme]);
 
@@ -496,23 +499,26 @@ function CustomAction<P>({
     if (!actionRoot.current) {
       actionRoot.current = sub.ReactDOMClient.createRoot(node);
     }
-    const renderElement = sub.React.createElement(
-      sub.StudioControlsProvider,
-      { studioDocument: node.ownerDocument, theme },
-      sub.React.createElement(
-        sub.GenericErrorBoundary,
-        {
-          className: "error-boundary",
-        },
-        sub.React.createElement(control, {
-          componentProps: componentPropValues,
-          contextData: ccContextData,
-          studioOps: studioOps,
-          projectData: projectData,
-          studioDocument: window.document,
-        }),
-      ),
+    const actionElement = sub.React.createElement(
+      sub.GenericErrorBoundary,
+      {
+        className: "error-boundary",
+      },
+      sub.React.createElement(control, {
+        componentProps: componentPropValues,
+        contextData: ccContextData,
+        studioOps: studioOps,
+        projectData: projectData,
+        studioDocument: window.document,
+      }),
     );
+    const renderElement = sub.StudioControlsProvider
+      ? sub.React.createElement(
+          sub.StudioControlsProvider,
+          { studioDocument: node.ownerDocument, theme },
+          actionElement,
+        )
+      : actionElement;
     actionRoot.current.render(renderElement);
   }, [
     actionContainer,

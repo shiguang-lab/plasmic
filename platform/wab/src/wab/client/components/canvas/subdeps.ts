@@ -86,7 +86,7 @@ interface CanvasPkgs {
   CanvasFrame: typeof import("../../../../../../canvas-packages/src/canvas-frame").CanvasFrame;
   CustomPropValueEcho: typeof import("../../../../../../canvas-packages/src/custom-prop-value-echo").CustomPropValueEcho;
   SlateString: React.ComponentType<{ isLast: boolean; leaf: slate.Text; parent: slate.Element; text: slate.Text }>;
-  StudioControlsProvider: React.ComponentType<{ studioDocument: Document; theme: ThemeConfig | undefined; children?: React.ReactNode }>;
+  StudioControlsProvider?: React.ComponentType<{ studioDocument: Document; theme: ThemeConfig | undefined; children?: React.ReactNode }>;
   ResizeObserver: typeof ResizeObserver;
   GenericErrorBoundary: React.ComponentType<{ className?: string }>;
   slate: typeof slate;

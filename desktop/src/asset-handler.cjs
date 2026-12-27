@@ -57,11 +57,15 @@ function createAssetHandler({
       cached.mtimeMs === stat.mtimeMs &&
       cached.size === stat.size
     ) {
+      smallAssetCache.delete(cacheKey);
+      smallAssetCache.set(cacheKey, cached);
       return cached.data;
     }
     const raw = await fs.readFile(file);
     const data = transform ? transform(raw) : raw;
-    if (smallAssetCache.size >= MAX_SMALL_CACHE_ENTRIES) {
+    if (smallAssetCache.has(cacheKey)) {
+      smallAssetCache.delete(cacheKey);
+    } else if (smallAssetCache.size >= MAX_SMALL_CACHE_ENTRIES) {
       const oldest = smallAssetCache.keys().next().value;
       if (oldest !== undefined) smallAssetCache.delete(oldest);
     }
@@ -120,29 +124,27 @@ function createAssetHandler({
       );
     }
     const canvas = url.origin === canvasOrigin;
-    if (studio || canvas) {
-      if (url.pathname.startsWith(SCRIPT_CACHE_PREFIX)) {
-        if (!["GET", "HEAD"].includes(request.method)) {
-          return new Response("Method not allowed", { status: 405 });
-        }
-        const digest = parseScriptCacheRequest(url.pathname);
-        const script = digest ? getScriptCache(digest) : undefined;
-        if (!script) {
-          return new Response("Script cache entry not found", {
-            status: 404,
-            headers: cors,
-          });
-        }
-        return new Response(request.method === "HEAD" ? null : script, {
-          headers: {
-            ...cors,
-            "Content-Type": "application/javascript; charset=utf-8",
-            "Content-Length": String(script.byteLength),
-            "Cache-Control": "private, max-age=3600",
-            "X-Plasmic-Desktop-Asset": "local-script-cache",
-          },
+    if (canvas && url.pathname.startsWith(SCRIPT_CACHE_PREFIX)) {
+      if (!["GET", "HEAD"].includes(request.method)) {
+        return new Response("Method not allowed", { status: 405 });
+      }
+      const digest = parseScriptCacheRequest(url.pathname);
+      const script = digest ? getScriptCache(digest) : undefined;
+      if (!script) {
+        return new Response("Script cache entry not found", {
+          status: 404,
         });
       }
+      return new Response(request.method === "HEAD" ? null : script, {
+        headers: {
+          "Content-Type": "application/javascript; charset=utf-8",
+          "Content-Length": String(script.byteLength),
+          "Cache-Control": "private, max-age=3600",
+          "X-Plasmic-Desktop-Asset": "local-script-cache",
+        },
+      });
+    }
+    if (studio || canvas) {
       const exportToken = parseExportHtmlToken(url.pathname);
       if (exportToken) {
         if (!["GET", "HEAD"].includes(request.method)) {
@@ -292,14 +294,14 @@ function createAssetHandler({
     try {
       const isHashedRuntimeBundle =
         (path.dirname(target) === path.join(root, "static", "react-web-bundle", "build") &&
-          /\.js$/.test(target)) ||
+          /\.[a-f0-9]{6,}\.js$/.test(target)) ||
         (path.dirname(target) === path.join(root, "static", "sub", "build") &&
-          /\.js$/.test(target)) ||
+          /\.[a-f0-9]{6,}\.js$/.test(target)) ||
         (path.dirname(target) === path.join(root, "static", "live-frame", "build") &&
-          /\.js$/.test(target)) ||
+          /\.[a-f0-9]{6,}\.js$/.test(target)) ||
         (path.dirname(target) === path.join(root, "static", "styles", "canvas") &&
-          /\.css$/.test(target));
-      if (path.dirname(target) === canvasPackages && /\.(js|txt)$/.test(target)) {
+          /\.[a-f0-9]{6,}\.css$/.test(target));
+      if (path.dirname(target) === canvasPackages && /\.(js|txt|json)$/.test(target)) {
         canvasAliases ??= fs.readFile(path.join(canvasPackages, "aliases.json"), "utf8")
           .then(JSON.parse, (error) => {
             if (error.code === "ENOENT") return {};
@@ -309,9 +311,9 @@ function createAssetHandler({
         const name = path.basename(target);
         if (Object.hasOwn(aliases, name)) {
           const resolved = aliases[name];
-          const isImmutableJs = /^[a-f0-9]{64}\.js$/.test(resolved);
+          const isImmutable = /^[a-f0-9]{64}\.(js|json|txt)$/.test(resolved);
           return await fileResponse(path.join(canvasPackages, resolved), {
-            cacheControl: isImmutableJs
+            cacheControl: isImmutable
               ? "public, max-age=3600"
               : "no-cache",
           });

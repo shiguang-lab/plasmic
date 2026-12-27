@@ -206,6 +206,7 @@ export class ViewEditorController {
       this.panRafId = undefined;
     }
     this.pendingPanEvent = undefined;
+    this.cancelPendingDrag();
     if (this.scrollRafId !== undefined) {
       cancelAnimationFrame(this.scrollRafId);
       this.scrollRafId = undefined;
@@ -233,6 +234,64 @@ private canvasScaler = createRef<HTMLDivElement>();
 private onClipperScrollListener: (() => void) | null = null;
 private pendingPanEvent?: MouseEvent;
 private panRafId?: number;
+private dragRafId?: number;
+private pendingDrag?: {
+  manager: DragMoveManager | DragMoveFrameManager;
+  clientPt: Pt;
+  modifiers: {
+    shiftKey: boolean;
+    metaKey: boolean;
+    altKey: boolean;
+    ctrlKey: boolean;
+  };
+};
+private cancelPendingDrag = () => {
+  if (this.dragRafId !== undefined) {
+    cancelAnimationFrame(this.dragRafId);
+    this.dragRafId = undefined;
+  }
+  this.pendingDrag = undefined;
+};
+private scheduleDragMove = (
+  manager: DragMoveManager | DragMoveFrameManager,
+  clientPt: Pt,
+  event: MouseEvent,
+) => {
+  this.pendingDrag = {
+    manager,
+    clientPt,
+    modifiers: {
+      shiftKey: event.shiftKey,
+      metaKey: event.metaKey,
+      altKey: event.altKey,
+      ctrlKey: event.ctrlKey,
+    },
+  };
+  if (this.dragRafId === undefined) {
+    this.dragRafId = requestAnimationFrame(() => {
+      this.dragRafId = undefined;
+      const pending = this.pendingDrag;
+      this.pendingDrag = undefined;
+      if (
+        !pending ||
+        this.disposed ||
+        this.dragState?.dragMoveManager !== pending.manager
+      ) {
+        return;
+      }
+      spawn(
+        pending.manager.drag(pending.clientPt, pending.modifiers).then(() => {
+          if (
+            pending.manager.aborted() &&
+            this.dragState?.dragMoveManager === pending.manager
+          ) {
+            this.endDrag();
+          }
+        }),
+      );
+    });
+  }
+};
 private scrollRafId?: number;
 private flushPendingScroll = () => {
     if (this.scrollRafId !== undefined) {
@@ -637,6 +696,14 @@ initializeCanvas = (canvasClipper: HTMLElement | null) => {
                 : "";
             }
           : undefined,
+        setTransforming: canvasSpacer
+          ? (isTransforming) => {
+              canvasScaler.classList.toggle(
+                "canvas-editor__scaler--transforming",
+                isTransforming,
+              );
+            }
+          : undefined,
         scrollTo: (scroll, smooth) => {
           if (smooth) {
             canvasClipper.scrollTo({
@@ -644,17 +711,26 @@ initializeCanvas = (canvasClipper: HTMLElement | null) => {
               top: scroll.y,
               behavior: "smooth",
             });
-          } else {
-            canvasClipper.scrollLeft = scroll.x;
-            canvasClipper.scrollTop = scroll.y;
+            return;
           }
+          canvasClipper.scrollLeft = scroll.x;
+          canvasClipper.scrollTop = scroll.y;
+          return new Pt(canvasClipper.scrollLeft, canvasClipper.scrollTop);
         },
         scrollBy: (scroll, smooth) => {
+          const prevLeft = canvasClipper.scrollLeft;
+          const prevTop = canvasClipper.scrollTop;
           canvasClipper.scrollBy({
             left: scroll.x,
             top: scroll.y,
-            behavior: smooth ? "smooth" : "auto",
+            behavior: smooth ? "smooth" : "instant",
           });
+          if (!smooth) {
+            return new Pt(
+              canvasClipper.scrollLeft - prevLeft,
+              canvasClipper.scrollTop - prevTop,
+            );
+          }
         },
       },
       initialArena: initArena,
@@ -708,6 +784,11 @@ initializeCanvas = (canvasClipper: HTMLElement | null) => {
     this.focusResetListener = this.props.studioCtx.focusReset.add(this.resetInput);
 
     this.onClipperScrollListener = () => {
+      if (!this.disposed && this.canvasClipper === canvasClipper) {
+        viewportCtx.syncLayerToScroll(
+          new Pt(canvasClipper.scrollLeft, canvasClipper.scrollTop),
+        );
+      }
       if (this.scrollRafId !== undefined) {
         return;
       }
@@ -1758,10 +1839,7 @@ private async handleMouseMove(e: MouseEvent, vc: ViewCtx | undefined | null) {
     }
     const dragMoveManager = this.dragState?.dragMoveManager;
     if (dragMoveManager) {
-      await dragMoveManager.drag(clientPt, e);
-      if (dragMoveManager.aborted() && this.dragState?.dragMoveManager === dragMoveManager) {
-        this.endDrag();
-      }
+      this.scheduleDragMove(dragMoveManager, clientPt, e);
     }
   }
 private handleDragEscape = (e: KeyboardEvent) => {
@@ -1773,6 +1851,7 @@ private handleDragEscape = (e: KeyboardEvent) => {
     }
   };
 private endDrag(cancelled = false) {
+    this.cancelPendingDrag();
     const s = ensure(this.dragState, () => "Expected dragState to exist");
     if (s.isDragging) {
       this.canvasClicks.reset();
@@ -2017,6 +2096,7 @@ private async handleMouseUp(e: MouseEvent, vc: ViewCtx | undefined | null) {
     }
     const s = this.dragState;
     if (s?.dragMoveManager) {
+      this.cancelPendingDrag();
       const end = isCanvasIframeEvent(e) && vc
         ? frameToClientPt(new Pt(e.clientX, e.clientY), vc)
         : new Pt(e.clientX, e.clientY);

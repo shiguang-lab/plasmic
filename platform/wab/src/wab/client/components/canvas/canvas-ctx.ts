@@ -16,11 +16,11 @@ import { SubDeps } from "@/wab/client/components/canvas/subdeps";
 import {
   ensureCanvasBaseRuntime,
   ensureCanvasRuntime,
-  execCachedLibraryScript,
+  execHostLessPackageTarget,
   HostLessPackageRequest,
   getReactWebBundle,
   getReactWebBundleUrl,
-  loadHostLessPackages,
+  loadHostLessPackageTargets,
   getVersionForCanvasPackages,
 } from "@/wab/client/components/studio/studio-bundles";
 import * as domMod from "@/wab/client/dom";
@@ -111,6 +111,8 @@ export class CanvasCtx {
   readonly registrations = new CanvasRegistrations();
   installedHostLessPkgs = new Set<string>();
   private installedHostLessVariants = new Map<string, boolean>();
+  private installedPackageIcons = new Map<string, Set<string>>();
+  private installedPackageIconsAll = new Set<string>();
   private usedPackages: CanvasHostlessInputs | undefined;
   private _hostLessPkgsLock = Promise.resolve();
 
@@ -139,15 +141,50 @@ export class CanvasCtx {
       .then(async () => {
         if (this._isDisposed) { return; }
         const currentPackages = new Set(requests.map((request) => request.identity));
-        const requestByIdentity = new Map(requests.map((request) => [request.identity, request]));
-        const needsInstall = (request: HostLessPackageRequest) =>
-          Boolean(request.authoring) ||
-          !this.installedHostLessPkgs.has(request.identity) ||
-          this.installedHostLessVariants.get(request.identity) !== Boolean(request.canvasSlim);
-        const pkgsData = await loadHostLessPackages(
+        const isIconScopedPackage = (request: HostLessPackageRequest) =>
+          (request.name === "antd-icons" || request.name === "material-ui") &&
+          !request.authoring &&
+          !request.release;
+        const packageIconsNeedsInstall = (request: HostLessPackageRequest) => {
+          if (!isIconScopedPackage(request)) {
+            return false;
+          }
+          if (this.installedPackageIconsAll.has(request.name)) {
+            return false;
+          }
+          if (!request.iconNames) {
+            return true;
+          }
+          const installed = this.installedPackageIcons.get(request.name);
+          return request.iconNames.some((name) => !installed?.has(name));
+        };
+        const toInstall = requests
+          .filter(
+            (request) =>
+              Boolean(request.authoring) ||
+              !this.installedHostLessPkgs.has(request.identity) ||
+              this.installedHostLessVariants.get(request.identity) !== Boolean(request.canvasSlim) ||
+              packageIconsNeedsInstall(request),
+          )
+          .map((request) => {
+            if (
+              isIconScopedPackage(request) &&
+              request.iconNames &&
+              this.installedHostLessPkgs.has(request.identity)
+            ) {
+              const installed = this.installedPackageIcons.get(request.name);
+              const missing = request.iconNames.filter(
+                (name) => !installed?.has(name),
+              );
+              return Object.freeze({ ...request, iconNames: Object.freeze(missing) });
+            }
+            return request;
+          });
+        const requestByIdentity = new Map(toInstall.map((request) => [request.identity, request]));
+        const pkgsData = await loadHostLessPackageTargets(
           this._win,
           sc.appCtx.api,
-          requests.filter(needsInstall),
+          toInstall,
           getVersionForCanvasPackages(this._win),
         );
         if (this._isDisposed) { return; }
@@ -155,24 +192,50 @@ export class CanvasCtx {
             if (!currentPackages.has(pkg)) {
               this.installedHostLessPkgs.delete(pkg);
               this.installedHostLessVariants.delete(pkg);
+              if (pkg === "antd-icons" || pkg === "material-ui") {
+                this.installedPackageIcons.delete(pkg);
+                this.installedPackageIconsAll.delete(pkg);
+              }
             }
           }
-          for (const [pkg, pkgModule] of pkgsData) {
+          for (const [pkg, target] of pkgsData) {
             if (this._isDisposed) { return; }
             const request = requestByIdentity.get(pkg);
             const nextSlim = Boolean(request?.canvasSlim);
-            if (!this.installedHostLessPkgs.has(pkg) || this.installedHostLessVariants.get(pkg) !== nextSlim) {
+            const needsIcons = request ? packageIconsNeedsInstall(request) : false;
+            if (
+              !this.installedHostLessPkgs.has(pkg) ||
+              this.installedHostLessVariants.get(pkg) !== nextSlim ||
+              needsIcons
+            ) {
               await yieldToMain();
               if (this._isDisposed) { return; }
-              await execCachedLibraryScript(
+              await execHostLessPackageTarget(
                 this._win,
                 pkg,
-                pkgModule,
+                target,
                 sc.appCtx.topFrameApi?.registerCanvasScript,
               );
               if (this._isDisposed) { return; }
               this.installedHostLessPkgs.add(pkg);
               this.installedHostLessVariants.set(pkg, nextSlim);
+              if (request && isIconScopedPackage(request)) {
+                if (
+                  !request.iconNames ||
+                  (request.name === "antd-icons" && (this._win as any).__PlasmicAntdIconsFull)
+                ) {
+                  this.installedPackageIconsAll.add(request.name);
+                } else {
+                  let installed = this.installedPackageIcons.get(request.name);
+                  if (!installed) {
+                    installed = new Set<string>();
+                    this.installedPackageIcons.set(request.name, installed);
+                  }
+                  for (const name of request.iconNames) {
+                    installed.add(name);
+                  }
+                }
+              }
             }
           }
           // Clear the memoized map

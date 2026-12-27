@@ -159,10 +159,8 @@ function useCustomPropEditor(
     if (!container) {
       return;
     }
-    const renderElement = sub.React.createElement(
-      sub.StudioControlsProvider,
-      { studioDocument: container.ownerDocument, theme },
-      sub.React.createElement(sub.GenericErrorBoundary,
+    const controlElement = sub.React.createElement(
+      sub.GenericErrorBoundary,
       {
         className: "error-boundary",
       },
@@ -179,8 +177,15 @@ function useCustomPropEditor(
           projectData,
           studioDocument: window.document,
         },
-      })),
+      }),
     );
+    const renderElement = sub.StudioControlsProvider
+      ? sub.React.createElement(
+          sub.StudioControlsProvider,
+          { studioDocument: container.ownerDocument, theme },
+          controlElement,
+        )
+      : controlElement;
     root.current?.render(renderElement);
   }, [
     container,

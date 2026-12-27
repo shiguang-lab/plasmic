@@ -735,7 +735,7 @@ function SelectedOutline({ studioCtx }: { studioCtx: StudioCtx }) {
 }
 
 const SUB_RUNTIME_SCRIPT_REGEXP =
-  /(<script\b[^>]*\bsrc=["'][^"']*\/static\/sub\/build\/)client(\.[^"'/]+\.js["'])/;
+  /(<script\b[^>]*\s+src=["'][^"']*\/static\/sub\/build\/)client(\.[^"'/]+\.js["'])/;
 
 /**
  * Selects the lightweight `client-lite` host runtime for built-in artboards

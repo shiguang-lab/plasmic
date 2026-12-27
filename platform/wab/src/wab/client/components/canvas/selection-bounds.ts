@@ -14,6 +14,7 @@ import { subscribeViewport } from "@/wab/client/studio-ctx/viewport-state";
 import { useShallow } from "zustand/react/shallow";
 import { useStudioArena } from "@/wab/client/studio-ctx/arena-state";
 import ResizeObserver from "resize-observer-polyfill";
+import $ from "jquery";
 
 /** Selection bounds in the artboard's CSS pixels, independent of Studio zoom. */
 export function getSelectionBounds(doms: readonly (JQuery | null)[]): Box | undefined {
@@ -44,9 +45,12 @@ export function getVisibleSelectionBounds(
 }
 
 export function useSelectionBounds(viewCtx: ViewCtx) {
-  useViewSelection(viewCtx, (state) => state.doms);
+  const domRefs = useViewSelection(viewCtx, (state) => state.doms);
   const forceUpdate = useFrameForceUpdate();
-  const doms = viewCtx.focusedDomElts();
+  const doms = useMemo(
+    () => domRefs.map((elts) => (elts ? $(elts as HTMLElement[]) : null)),
+    [domRefs],
+  );
   const body = viewCtx.canvasCtx.$userBody()?.[0];
   useEffect(() => {
     const doc = viewCtx.canvasCtx.doc();

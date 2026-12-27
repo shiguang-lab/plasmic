@@ -480,7 +480,7 @@ test("loads an exact captured dependency request without looking up a newer rele
   expect(scriptExec).not.toHaveBeenCalled();
 });
 
-test("execCachedLibraryScript loads unmanaged packages via direct static URL with rollback and replacement", async () => {
+test("execHostLessPackageTarget loads unmanaged packages straight from static URL without fetch, with rollback and replacement", async () => {
   const fetchMock = vi.fn(async () => ({
     ok: true,
     text: async () => "window.__loadCount = (window.__loadCount || 0) + 1; window.__PlasmicComponentRegistry = (window.__PlasmicComponentRegistry || []).concat([{ name: 'Btn', version: window.__loadCount }]);",
@@ -491,9 +491,18 @@ test("execCachedLibraryScript loads unmanaged packages via direct static URL wit
   win.__PlasmicComponentRegistry = [{ name: "Other", version: 0 }];
   const registerScript = vi.fn(async () => "https://unused.example/script.js");
 
-  const code = await bundles.getHostLessPkg(win as unknown as Window, api, "unmanaged", "-v2");
-  await bundles.execCachedLibraryScript(win as unknown as Window, "unmanaged", code, registerScript);
+  // Happy path: scriptExecUrl succeeds directly via URL without calling fetch().
+  vi.mocked(scriptExecUrl).mockImplementationOnce(async (targetWin) => {
+    runInNewContext("window.__loadCount = (window.__loadCount || 0) + 1; window.__PlasmicComponentRegistry = (window.__PlasmicComponentRegistry || []).concat([{ name: 'Btn', version: window.__loadCount }]);", { window: targetWin });
+  });
+  const [[identity, target]] = await bundles.getSortedHostLessPkgTargets(win as unknown as Window, api, ["unmanaged"], "-v2");
+  expect(identity).toBe("unmanaged");
+  expect(target.kind).toBe("url");
+  expect(fetchMock).not.toHaveBeenCalled();
+
+  await bundles.execHostLessPackageTarget(win as unknown as Window, "unmanaged", target, registerScript);
   expect(registerScript).not.toHaveBeenCalled();
+  expect(fetchMock).not.toHaveBeenCalled();
   expect(scriptExecUrl).toHaveBeenCalledWith(
     win,
     "http://localhost/static/canvas-packages/build/unmanaged-v2.test.js",
@@ -506,49 +515,51 @@ test("execCachedLibraryScript loads unmanaged packages via direct static URL wit
 
   // Rollback restores prior registry on execution failure.
   vi.mocked(scriptExecUrl).mockRejectedValueOnce(new Error("boom"));
-  await expect(bundles.execCachedLibraryScript(win as unknown as Window, "unmanaged", code, registerScript)).rejects.toThrow("boom");
+  await expect(bundles.execHostLessPackageTarget(win as unknown as Window, "unmanaged", target, registerScript)).rejects.toThrow("boom");
   expect(win.__PlasmicComponentRegistry).toEqual([
     { name: "Other", version: 0 },
     { name: "Btn", version: 1 },
   ]);
 
-  // Re-executing replaces the package's previous entries without duplicating them.
-  await bundles.execCachedLibraryScript(win as unknown as Window, "unmanaged", code, registerScript);
+  // Re-executing via fallback fetches once and replaces previous entries without duplication.
+  await bundles.execHostLessPackageTarget(win as unknown as Window, "unmanaged", target, registerScript);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(win.__PlasmicComponentRegistry).toEqual([
     { name: "Other", version: 0 },
     { name: "Btn", version: 2 },
   ]);
 });
 
-test("canvasSlim selects antd6-canvas-v2 and coexists cleanly with full antd6-v2", async () => {
+test("canvasSlim selects antd6-canvas-v2 target with full fallback and coexists cleanly with full antd6-v2", async () => {
   const fetchMock = vi.fn(async (url: string) => ({
-    ok: true,
-    text: async () => url.includes("antd6-canvas") ? "/*slim*/ window.__variant = 'slim';" : "/*full*/ window.__variant = 'full';",
+    ok: !url.includes("antd6-canvas"),
+    status: 404,
+    text: async () => "window.__variant = 'full-fallback';",
   }));
   vi.stubGlobal("fetch", fetchMock);
   const win = targetWindow() as unknown as Record<string, any>;
   win.__CanvasPkgs = { Antd6: {} };
 
-  const slimModules = await bundles.getSortedHostLessPkgs(win as unknown as Window, api, ["antd6"], "-v2", undefined, { canvasSlim: true });
-  const fullModules = await bundles.getSortedHostLessPkgs(win as unknown as Window, api, ["antd6"], "-v2");
+  const slimTargets = await bundles.getSortedHostLessPkgTargets(win as unknown as Window, api, ["antd6"], "-v2", undefined, { canvasSlim: true });
+  const fullTargets = await bundles.getSortedHostLessPkgTargets(win as unknown as Window, api, ["antd6"], "-v2");
+  expect(fetchMock).not.toHaveBeenCalled();
+
+  expect(slimTargets[0][1].kind === "url" && slimTargets[0][1].url).toBe("http://localhost/static/canvas-packages/build/antd6-canvas-v2.test.js");
+  expect(fullTargets[0][1].kind === "url" && fullTargets[0][1].url).toBe("http://localhost/static/canvas-packages/build/antd6-v2.test.js");
+
+  // Direct URL load of slim succeeds with zero fetch calls.
+  vi.mocked(scriptExecUrl).mockImplementationOnce(async (targetWin) => {
+    runInNewContext("window.__variant = 'slim';", { window: targetWin });
+  });
+  await bundles.execHostLessPackageTarget(win as unknown as Window, "antd6", slimTargets[0][1]);
+  expect(win.__variant).toBe("slim");
+  expect(fetchMock).not.toHaveBeenCalled();
+
+  // If slim URL returns 404 during fallback, alternate full URL loads transparently.
+  await bundles.execHostLessPackageTarget(win as unknown as Window, "antd6", slimTargets[0][1]);
+  expect(win.__variant).toBe("full-fallback");
   expect(fetchMock).toHaveBeenCalledWith("http://localhost/static/canvas-packages/build/antd6-canvas-v2.test.js");
   expect(fetchMock).toHaveBeenCalledWith("http://localhost/static/canvas-packages/build/antd6-v2.test.js");
-
-  await bundles.execCachedLibraryScript(win as unknown as Window, "antd6", slimModules[0][1]);
-  expect(win.__variant).toBe("slim");
-  expect(scriptExecUrl).toHaveBeenLastCalledWith(
-    win,
-    "http://localhost/static/canvas-packages/build/antd6-canvas-v2.test.js",
-    expect.any(Function),
-  );
-
-  await bundles.execCachedLibraryScript(win as unknown as Window, "antd6", fullModules[0][1]);
-  expect(win.__variant).toBe("full");
-  expect(scriptExecUrl).toHaveBeenLastCalledWith(
-    win,
-    "http://localhost/static/canvas-packages/build/antd6-v2.test.js",
-    expect.any(Function),
-  );
 });
 
 test("ensureCanvasBaseRuntime loads only client.js and upgrades cleanly via ensureCanvasRuntime", async () => {
@@ -609,52 +620,239 @@ test("concurrent ensureCanvasBaseRuntime and ensureCanvasRuntime share base init
   expect(scriptExec).toHaveBeenCalledTimes(2);
 });
 
-test("slimPackages selects material-ui-canvas-v2 and coexists cleanly with full material-ui-v2", async () => {
-  const fetchMock = vi.fn(async (url: string) => ({
-    ok: true,
-    text: async () =>
-      url.includes("material-ui-canvas")
-        ? "window.__muiVariant = 'slim';"
-        : "window.__muiVariant = 'full';",
-  }));
+test("material-ui loads material-ui-canvas-v2 without JSON when no MIcon is used, shares JSON once for subsets, and sets updateMeta on full mode", async () => {
+  const iconData = {
+    Search: "M15 15",
+    Home: "M10 20",
+    StarTwoTone: [["$", "path", { d: "M1 1", opacity: ".3" }, "0"], ["$", "path", { d: "M2 2" }, "1"]],
+  };
+  let dataFetches = 0;
+  const fetchMock = vi.fn(async (url: string) => {
+    if (url.includes("material-ui-icons-data")) {
+      dataFetches++;
+      return { ok: true, json: async () => iconData };
+    }
+    throw new Error(`Unexpected fetch: ${url}`);
+  });
   vi.stubGlobal("fetch", fetchMock);
-  const win = targetWindow() as unknown as Record<string, any>;
-  win.__CanvasPkgs = { Antd6: {} };
 
-  const slimModules = await bundles.getSortedHostLessPkgs(
-    win as unknown as Window,
+  const calls: Array<{ names: string[]; updateMeta?: boolean }> = [];
+  const makeMuiWin = () => {
+    const win = targetWindow() as unknown as Record<string, any>;
+    win.__CanvasPkgs = { Antd6: {} };
+    const registered = new Set<string>();
+    let full = false;
+    win.__PlasmicMuiIconsRuntime = {
+      has: (name: string) => registered.has(name),
+      isFull: () => full,
+      getRegisteredNames: () => [...registered],
+      register: (defs: Record<string, unknown>, opts?: { updateMeta?: boolean }) => {
+        const names = Object.keys(defs);
+        calls.push({ names, updateMeta: opts?.updateMeta });
+        for (const name of names) registered.add(name);
+        if (opts?.updateMeta) full = true;
+        return names.length;
+      },
+    };
+    return win;
+  };
+
+  // No MIcon -> JSON is NOT fetched at all.
+  const win0 = makeMuiWin();
+  const emptyTargets = await bundles.getSortedHostLessPkgTargets(
+    win0 as unknown as Window,
     api,
     ["material-ui"],
     "-v2",
     undefined,
-    { slimPackages: ["material-ui"] },
+    { iconNamesByPackage: { "material-ui": [] } },
   );
-  const fullModules = await bundles.getSortedHostLessPkgs(
-    win as unknown as Window,
+  await bundles.execHostLessPackageTarget(win0 as unknown as Window, "material-ui", emptyTargets[0][1]);
+  expect(dataFetches).toBe(0);
+  expect(calls).toEqual([]);
+
+  // Static MIcon subset -> fetches JSON once, registers only requested names.
+  const win1 = makeMuiWin();
+  const subsetTargets = await bundles.getSortedHostLessPkgTargets(
+    win1 as unknown as Window,
+    api,
+    ["material-ui"],
+    "-v2",
+    undefined,
+    { iconNamesByPackage: { "material-ui": ["Search"] } },
+  );
+  await bundles.execHostLessPackageTarget(win1 as unknown as Window, "material-ui", subsetTargets[0][1]);
+  expect(dataFetches).toBe(1);
+  expect(calls.at(-1)).toEqual({ names: ["Search"], updateMeta: undefined });
+
+  // Incremental icon in same window reuses cached JSON.
+  const incTargets = await bundles.getSortedHostLessPkgTargets(
+    win1 as unknown as Window,
+    api,
+    ["material-ui"],
+    "-v2",
+    undefined,
+    { iconNamesByPackage: { "material-ui": ["Search", "Home"] } },
+  );
+  await bundles.execHostLessPackageTarget(win1 as unknown as Window, "material-ui", incTargets[0][1]);
+  expect(dataFetches).toBe(1);
+  expect(calls.at(-1)).toEqual({ names: ["Home"], updateMeta: undefined });
+
+  // Full mode (StudioCtx / dynamic MIcon) passes updateMeta: true with zero extra fetch.
+  const win2 = makeMuiWin();
+  const fullTargets = await bundles.getSortedHostLessPkgTargets(
+    win2 as unknown as Window,
     api,
     ["material-ui"],
     "-v2",
   );
-  expect(fetchMock).toHaveBeenCalledWith(
-    "http://localhost/static/canvas-packages/build/material-ui-canvas-v2.test.js",
-  );
-  expect(fetchMock).toHaveBeenCalledWith(
-    "http://localhost/static/canvas-packages/build/material-ui-v2.test.js",
-  );
+  await bundles.execHostLessPackageTarget(win2 as unknown as Window, "material-ui", fullTargets[0][1]);
+  expect(dataFetches).toBe(1);
+  expect(calls.at(-1)?.updateMeta).toBe(true);
+  expect(calls.at(-1)?.names.sort()).toEqual(["Home", "Search", "StarTwoTone"]);
+});
 
-  await bundles.execCachedLibraryScript(win as unknown as Window, "material-ui", slimModules[0][1]);
-  expect(win.__muiVariant).toBe("slim");
-  expect(scriptExecUrl).toHaveBeenLastCalledWith(
-    win,
-    "http://localhost/static/canvas-packages/build/material-ui-canvas-v2.test.js",
-    expect.any(Function),
-  );
+test("antd-icons loads canvas runtime and shared json data once, registers subsets incrementally, and rejects unknown icons", async () => {
+  const iconData = {
+    PlusOutlined: ["plus", "outlined", { tag: "svg", attrs: { viewBox: "64 64 896 896" }, children: [] }],
+    SearchOutlined: ["search", "outlined", { tag: "svg", attrs: { viewBox: "64 64 896 896" }, children: [] }],
+    AccountBookTwoTone: ["account-book", "twotone", { tag: "svg", attrs: { viewBox: "64 64 896 896" }, children: [] }],
+  };
+  let dataFetches = 0;
+  const fetchMock = vi.fn(async (url: string) => {
+    if (url.includes("antd-icons-data")) {
+      dataFetches++;
+      return { ok: true, json: async () => iconData };
+    }
+    throw new Error(`Unexpected fetch: ${url}`);
+  });
+  vi.stubGlobal("fetch", fetchMock);
 
-  await bundles.execCachedLibraryScript(win as unknown as Window, "material-ui", fullModules[0][1]);
-  expect(win.__muiVariant).toBe("full");
-  expect(scriptExecUrl).toHaveBeenLastCalledWith(
-    win,
-    "http://localhost/static/canvas-packages/build/material-ui-v2.test.js",
-    expect.any(Function),
+  const registeredCalls: string[][] = [];
+  const makeIconWin = () => {
+    const win = targetWindow() as unknown as Record<string, any>;
+    const registered = new Set<string>();
+    win.__PlasmicComponentRegistry = [];
+    win.__PlasmicAntdIconsCanvas = {
+      has: (name: string) => registered.has(name),
+      getRegisteredNames: () => [...registered],
+      register: (defs: Record<string, unknown>) => {
+        const names = Object.keys(defs);
+        registeredCalls.push(names);
+        for (const name of names) {
+          registered.add(name);
+          win.__PlasmicComponentRegistry.push({ meta: { name: `plasmic-antd-icon-${name}` } });
+        }
+        return names.length;
+      },
+    };
+    return win;
+  };
+
+  // Frame 1: subset [PlusOutlined], then incremental [SearchOutlined], then full (all 3).
+  const win1 = makeIconWin();
+  const [[, t1]] = await bundles.loadHostLessPackageTargets(
+    win1 as unknown as Window,
+    api,
+    [{ name: "antd-icons", identity: "antd-icons", iconNames: ["PlusOutlined"] }],
+    "-v2",
   );
+  await bundles.execHostLessPackageTarget(win1 as unknown as Window, "antd-icons", t1);
+  expect(registeredCalls).toEqual([["PlusOutlined"]]);
+  expect(win1.__PlasmicHostlessRegistrations["antd-icons"].__PlasmicComponentRegistry).toHaveLength(1);
+  expect(win1.__PlasmicAntdIconsFull).toBeUndefined();
+
+  const [[, t2]] = await bundles.loadHostLessPackageTargets(
+    win1 as unknown as Window,
+    api,
+    [{ name: "antd-icons", identity: "antd-icons", iconNames: ["PlusOutlined", "SearchOutlined"] }],
+    "-v2",
+  );
+  await bundles.execHostLessPackageTarget(win1 as unknown as Window, "antd-icons", t2);
+  expect(registeredCalls).toEqual([["PlusOutlined"], ["SearchOutlined"]]);
+  expect(win1.__PlasmicHostlessRegistrations["antd-icons"].__PlasmicComponentRegistry).toHaveLength(2);
+
+  // Frame 2 reuses the exact same cached JSON with zero extra fetch.
+  const win2 = makeIconWin();
+  const [[, t3]] = await bundles.loadHostLessPackageTargets(
+    win2 as unknown as Window,
+    api,
+    [{ name: "antd-icons", identity: "antd-icons" }],
+    "-v2",
+  );
+  await bundles.execHostLessPackageTarget(win2 as unknown as Window, "antd-icons", t3);
+  expect(dataFetches).toBe(1);
+  expect(win2.__PlasmicAntdIconsFull).toBe(true);
+  expect(registeredCalls.at(-1)?.sort()).toEqual(["AccountBookTwoTone", "PlusOutlined", "SearchOutlined"]);
+
+  // Unknown icon name rejects explicitly instead of fetching a removed fallback bundle.
+  const win3 = makeIconWin();
+  const [[, tUnknown]] = await bundles.loadHostLessPackageTargets(
+    win3 as unknown as Window,
+    api,
+    [{ name: "antd-icons", identity: "antd-icons", iconNames: ["NonExistentIcon"] }],
+    "-v2",
+  );
+  await expect(
+    bundles.execHostLessPackageTarget(win3 as unknown as Window, "antd-icons", tUnknown),
+  ).rejects.toThrow("Unknown Ant Design icon: NonExistentIcon");
+  expect(win3.__PlasmicAntdIconsFull).toBeUndefined();
+});
+
+test("antd-icons evicts failed antd-icons-data.json cache so a retry succeeds", async () => {
+  let failJson = true;
+  const fetchMock = vi.fn(async (url: string) => {
+    if (url.includes("antd-icons-data")) {
+      if (failJson) {
+        return { ok: false, status: 404 };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          PlusOutlined: ["plus", "outlined", { tag: "svg", attrs: { viewBox: "64 64 896 896" }, children: [] }],
+        }),
+      };
+    }
+    throw new Error(`Unexpected fetch: ${url}`);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  const registered: string[] = [];
+  const makeIconWin = () => {
+    const win = targetWindow() as unknown as Record<string, any>;
+    win.__PlasmicComponentRegistry = [];
+    win.__PlasmicAntdIconsCanvas = {
+      has: (name: string) => registered.includes(name),
+      getRegisteredNames: () => [...registered],
+      register: (defs: Record<string, unknown>) => {
+        const names = Object.keys(defs);
+        registered.push(...names);
+        return names.length;
+      },
+    };
+    return win;
+  };
+
+  const win1 = makeIconWin();
+  const [[, t404]] = await bundles.loadHostLessPackageTargets(
+    win1 as unknown as Window,
+    api,
+    [{ name: "antd-icons", identity: "antd-icons", iconNames: ["PlusOutlined"] }],
+    "-v2",
+  );
+  await expect(
+    bundles.execHostLessPackageTarget(win1 as unknown as Window, "antd-icons", t404),
+  ).rejects.toThrow("Unable to load antd-icons data: 404");
+
+  // Failed JSON cache entry was evicted so a later load succeeds.
+  failJson = false;
+  const win2 = makeIconWin();
+  const [[, tRetry]] = await bundles.loadHostLessPackageTargets(
+    win2 as unknown as Window,
+    api,
+    [{ name: "antd-icons", identity: "antd-icons", iconNames: ["PlusOutlined"] }],
+    "-v2",
+  );
+  await bundles.execHostLessPackageTarget(win2 as unknown as Window, "antd-icons", tRetry);
+  expect(registered).toEqual(["PlusOutlined"]);
 });

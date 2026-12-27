@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { JSDOM } = require("jsdom");
 const base = path.resolve(__dirname, "..");
-for (const suffix of ["", "-v2"]) {
+for (const suffix of ["-v2"]) {
   test(`React UI registers only through its installed bundle${suffix}`, () => {
     const dom = new JSDOM('<div id="root"></div>', {
       url: "http://localhost/",

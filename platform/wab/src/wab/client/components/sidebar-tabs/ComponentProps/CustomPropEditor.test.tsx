@@ -64,3 +64,35 @@ it("forwards live Studio theme changes to the isolated custom control root", asy
   expect(onChange).toHaveBeenCalledWith("Updated");
   } finally { view.unmount(); lifetime.abort(); models.dispose(); }
 });
+
+it("renders custom control without crashing when StudioControlsProvider is absent (client-lite)", async () => {
+  vi.spyOn(frameWindows, "getRootSub").mockReturnValue({
+    React,
+    ReactDOMClient,
+    CustomPropValueEcho: ValueEcho,
+    StudioControlsProvider: undefined,
+    GenericErrorBoundary: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+    createModal: () => () => null,
+  } as unknown as SubDeps);
+  const models = new ModelSnapshots(), lifetime = new AbortController();
+  const studioCtx = { site: createSite(), modelSnapshots: models, arenaState: { lifetime: () => lifetime.signal }, getProjectData: () => ({ components: [], pages: [] }) } as unknown as StudioCtx;
+  const onChange = vi.fn();
+  const view = render(
+    <StudioCtxContext.Provider value={studioCtx}>
+      <CustomPropEditor
+        tpl={{} as TplComponent}
+        value="Lite"
+        onChange={onChange}
+        impl={TextControl}
+        componentPropValues={{}}
+        ccContextData={undefined}
+        propName="Caption"
+      />
+    </StudioCtxContext.Provider>,
+  );
+  try {
+    await waitFor(() => expect(view.getByDisplayValue("Lite")).toBeTruthy());
+    fireEvent.change(view.getByDisplayValue("Lite"), { target: { value: "Updated" } });
+    expect(onChange).toHaveBeenCalledWith("Updated");
+  } finally { view.unmount(); lifetime.abort(); models.dispose(); }
+});

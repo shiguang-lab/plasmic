@@ -1,5 +1,5 @@
 import { useStudioArena } from "@/wab/client/studio-ctx/arena-state";
-import { useStudioSelection } from "@/wab/client/studio-ctx/selection-state";
+import { useFocusedOrFirstViewCtx } from "@/wab/client/studio-ctx/selection-state";
 import { useAppRoles } from "@/wab/client/components/app-auth/app-auth-contexts";
 import {
   ItemOrGroup,
@@ -99,11 +99,11 @@ const SiteIssuesList = React.memo(function SiteIssuesList() {
 function SiteIssuesContent({inputs, version}: {inputs: LintDocumentInputs; version: number}) {
   const { t: uiT } = useI18n();
   const studioCtx = useStudioCtx();
-  useStudioSelection(studioCtx, (state) => state.view);
   useStudioArena(studioCtx, (state) => state.current);
   useStudioArena(studioCtx, (state) => state.frames[0]);
   const site = studioCtx.site;
   const view = useFocusedViewCtx(studioCtx);
+  const focusedOrFirstView = useFocusedOrFirstViewCtx(studioCtx);
   useCanvasRenderCount(view);
   useViewSelection(view, (state) => state.context);
   useViewRegistry(studioCtx, (entries) => entries);
@@ -200,7 +200,7 @@ function SiteIssuesContent({inputs, version}: {inputs: LintDocumentInputs; versi
         >
           <UiText message={"Deep inspect current"} />{" "}
           {maybe(
-            studioCtx.focusedOrFirstViewCtx()?.component,
+            focusedOrFirstView?.component,
             getPageOrComponentLabel,
           )}
         </Button>

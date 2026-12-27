@@ -13,8 +13,8 @@ export interface DomActions {
   updateCanvasPadding: (padding: Pt) => void;
   updateArenaSize: (arenaSize: Pt) => void;
   scaleTo: (scale: number, smooth: boolean) => void;
-  scrollTo: (scroll: Pt, smooth: boolean) => void;
-  scrollBy: (scroll: Pt, smooth: boolean) => void;
+  scrollTo: (scroll: Pt, smooth: boolean) => Pt | void;
+  scrollBy: (scroll: Pt, smooth: boolean) => Pt | void;
   /**
    * Optional decoupled-layer transform (Option B): moves and scales the
    * artboard layer strictly via GPU `translate3d + scale`, keeping the
@@ -22,6 +22,12 @@ export interface DomActions {
    * zoom gestures.
    */
   applyLayerTransform?: (translate: Pt, scale: number, smooth: boolean) => void;
+  /**
+   * Optional gesture-scoped layer promotion hint: toggled on only while a
+   * pan/zoom gesture is active so Chromium scales the cached texture instead
+   * of re-rasterizing every iframe node per wheel tick, then cleared on settle.
+   */
+  setTransforming?: (isTransforming: boolean) => void;
 }
 
 interface Transform {
@@ -74,6 +80,7 @@ export class ViewportCtx {
   private lastDomScale: number | undefined;
   private lastDomSmooth: boolean | undefined;
   private lastDomTranslate: Pt | undefined;
+  private lastDomTransforming = false;
   private spacerDirty = false;
   private readonly state: StoreApi<ViewportSnapshot>;
   private snapshot: ViewportSnapshot;
@@ -128,6 +135,7 @@ export class ViewportCtx {
   dispose = () => {
     this.disposed = true;
     this.debouncedUnsetIsTransforming.cancel();
+    this.syncDomTransforming(false);
     this.stopDom();
   };
 
@@ -144,6 +152,7 @@ export class ViewportCtx {
       this.lastDomScale = undefined;
       this.lastDomSmooth = undefined;
       this.lastDomTranslate = undefined;
+      this.syncDomTransforming(false);
       this.spacerDirty = false;
     }
     this.currentArena = arena;
@@ -219,6 +228,26 @@ export class ViewportCtx {
   setArenaScalerSize = (arenaScalerSize: Pt) =>
     this.commit({ arenaScalerSize });
 
+  /** Synchronously repositions the decoupled canvas layer during native scroll without triggering React subscribers. */
+  syncLayerToScroll = (scroll: Pt) => {
+    if (
+      this.disposed ||
+      this.spacerDirty ||
+      this.lastDomSmooth ||
+      !this.dom.applyLayerTransform
+    ) {
+      return;
+    }
+    this.syncLayerTransform({ ...this.snapshot, scroll }, false);
+  };
+
+  private syncDomTransforming(isTransforming: boolean) {
+    if (this.lastDomTransforming !== isTransforming) {
+      this.lastDomTransforming = isTransforming;
+      this.dom.setTransforming?.(isTransforming);
+    }
+  }
+
   flushPendingSpacer = () => {
     if (this.disposed || !this.spacerDirty || !this.dom.applyLayerTransform) {
       return;
@@ -226,7 +255,11 @@ export class ViewportCtx {
     this.spacerDirty = false;
     const state = this.snapshot;
     this.syncSpacerDom(state);
-    this.dom.scrollTo(state.scroll, false);
+    const appliedScroll = this.dom.scrollTo(state.scroll, false);
+    if (appliedScroll && !appliedScroll.equals(state.scroll)) {
+      this.commit({ scroll: appliedScroll });
+      return;
+    }
     this.syncLayerTransform(state, false);
   };
 
@@ -387,6 +420,7 @@ export class ViewportCtx {
     const transform = this.pendingTransform;
     this.pendingTransform = undefined;
     if (this.dom.applyLayerTransform) {
+      this.syncDomTransforming(next.isTransforming);
       if (transform) {
         const isZoomGesture =
           next.isTransforming &&
@@ -441,10 +475,11 @@ export class ViewportCtx {
         this.syncSpacerDom(next);
         if (previous && paddingChanged) {
           const paddingDelta = next.canvasPadding.sub(previous.canvasPadding);
-          this.dom.scrollBy(paddingDelta, false);
-          // Match the synchronous scrollBy offset so the canvas layer does not
-          // flash by paddingDelta while waiting for the async DOM scroll event.
-          effectiveState = { ...next, scroll: next.scroll.plus(paddingDelta) };
+          const appliedDelta =
+            this.dom.scrollBy(paddingDelta, false) ?? paddingDelta;
+          // Match the actual (clamped) synchronous scrollBy offset so the canvas
+          // layer does not drift when scrollLeft/scrollTop hits 0 or maxScroll.
+          effectiveState = { ...next, scroll: next.scroll.plus(appliedDelta) };
         }
       }
       this.syncLayerTransform(effectiveState, false);
@@ -569,6 +604,18 @@ export class ViewportCtx {
         isTransforming: true,
         scroll: targetScroll.plus(growth),
         extraPadding: state.extraPadding.plus(growth),
+      });
+      return;
+    }
+    if (
+      this.dom.applyLayerTransform &&
+      !opts?.smooth &&
+      growth.equals(Pt.zero())
+    ) {
+      const appliedDelta = this.dom.scrollBy(delta, false) ?? delta;
+      this.commit({
+        isTransforming: true,
+        scroll: state.scroll.plus(appliedDelta),
       });
       return;
     }

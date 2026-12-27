@@ -2,7 +2,7 @@ import { InspectorReadOnly, InspectorEdit } from "@/wab/client/components/studio
 import { useServerFunctionCatalog, useServerFunctionMetadata, useServerFunctionRegistration, useQueryDataTokenNames, useQueryPickerComponentInputs } from "@/wab/client/components/sidebar-tabs/ServerQuery/server-query-inputs";
 import { useCanvasRenderCount } from "@/wab/client/hooks/useCanvasRenderStatus";
 import { useStore } from "zustand";
-import { useStudioSelection } from "@/wab/client/studio-ctx/selection-state";
+import { useFocusedViewCtx } from "@/wab/client/studio-ctx/selection-state";
 import { showError } from "@/wab/client/ErrorNotifications";
 
 import { BottomModalButtons } from "@/wab/client/components/BottomModal";
@@ -229,8 +229,7 @@ export const ServerQueryOpDraftForm = React.memo(function ServerQueryOpDraftForm
       currGlobalThis,
     } = props;
     const studioCtx = useStudioCtx();
-  useStudioSelection(studioCtx, (state) => state.view);
-    const viewCtx = studioCtx.focusedViewCtx();
+    const viewCtx = useFocusedViewCtx(studioCtx);
     const {snapshot: functionCatalog, source: functionSource} = useServerFunctionCatalog(studioCtx);
     const functionVersion = useServerFunctionMetadata(studioCtx, value.fnExpr?.func);
     const registrationInput = useServerFunctionRegistration(viewCtx, value.fnExpr?.func);

@@ -232,6 +232,7 @@ async function startDesktop() {
     });
     desktopIdentity.on("changed", () => {
       workspace?.clearStartupData();
+      clearScriptCache();
     });
     app.once("will-quit", () => desktopIdentity.dispose());
     const proxy = process.env.HTTPS_PROXY || process.env.HTTP_PROXY;

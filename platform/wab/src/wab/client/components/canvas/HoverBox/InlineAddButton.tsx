@@ -8,7 +8,7 @@ import { useShallow } from "zustand/react/shallow";
 import type { ViewCtx } from "@/wab/client/studio-ctx/view-ctx";
 import type { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import type { TplNode } from "@/wab/shared/model/classes";
-import { useStudioSelection, useViewSelection } from "@/wab/client/studio-ctx/selection-state";
+import { useFocusedViewCtx, useViewSelection } from "@/wab/client/studio-ctx/selection-state";
 import { useEditingTextContext } from "@/wab/client/studio-ctx/editing-text-state";
 import { useCanvasZoom } from "@/wab/client/studio-ctx/viewport-state";
 import styles from "@/wab/client/components/canvas/HoverBox/InlineAddButton.module.scss";
@@ -42,10 +42,8 @@ export const InlineAddButton = React.memo(function InlineAddButton({
   dimensionsBoxWidth?: number;
 }) {
   const studioCtx = useStudioCtx();
-  useStudioSelection(studioCtx, (state) => state.view);
+  const viewCtx = useFocusedViewCtx(studioCtx);
   const viewportZoom = useCanvasZoom(studioCtx);
-
-  const viewCtx = studioCtx.focusedViewCtx();
   const selection = useViewSelection(viewCtx, useShallow((state) => [state.targets, state.tpls, state.context]));
   const variants = useViewVariants(viewCtx, useShallow((state) => [state.frames, state.global]));
   const renderCount = useCanvasRenderCount(viewCtx);

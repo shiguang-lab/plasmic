@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { JSDOM, VirtualConsole } = require("jsdom");
 
-for (const suffix of ["", "-v2"]) {
+for (const suffix of ["-v2"]) {
   for (const hostRuntime of [true, false]) {
     test(`preview bundles${suffix} with ${hostRuntime ? "host" : "canvas"} runtime retain theme styles across account switches`, async () => {
       const dom = new JSDOM('<div id="root"></div>', {

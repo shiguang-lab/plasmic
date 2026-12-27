@@ -850,4 +850,99 @@ describe("ViewportCtx decoupled layer transform (Option B)", () => {
       ctx.dispose();
     }
   });
+
+  it("uses the actual clamped scrollBy delta when padding shrinks at scroll origin", () => {
+    const applyLayerTransform = vi.fn();
+    const dom = mock<DomActions>({ applyLayerTransform });
+    dom.scrollBy.mockImplementation(() => Pt.zero());
+    const ctx = new ViewportCtx({
+      dom,
+      initialArena: pageArena,
+      initialClipperBox: new Box(0, 0, 1000, 600),
+      initialClipperScroll: Pt.zero(),
+    });
+    try {
+      ctx.setArenaScalerSize(new Pt(2000, 1500));
+      applyLayerTransform.mockClear();
+      dom.scrollBy.mockClear();
+
+      ctx.setClipperBox(new Box(0, 0, 800, 600));
+      expect(dom.scrollBy).toHaveBeenCalledTimes(1);
+      const nextPadding = ctx.canvasPadding();
+      const lastTranslate = applyLayerTransform.mock.calls.at(-1)?.[0] as Pt;
+      // Scroll remained clamped at (0, 0), so translate must equal nextPadding - (0, 0).
+      expect(lastTranslate.equals(nextPadding)).toBe(true);
+    } finally {
+      vi.runAllTimers();
+      ctx.dispose();
+    }
+  });
+
+  it("reconciles virtual scroll with clamped DOM scroll when flushing a dirty spacer", () => {
+    const applyLayerTransform = vi.fn();
+    const dom = mock<DomActions>({ applyLayerTransform });
+    dom.scrollTo.mockImplementation((pt) => new Pt(Math.max(0, pt.x), Math.max(0, pt.y)));
+    const ctx = new ViewportCtx({
+      dom,
+      initialArena: pageArena,
+      initialClipperBox: new Box(0, 0, 1000, 600),
+      initialClipperScroll: Pt.zero(),
+    });
+    try {
+      ctx.setArenaScalerSize(new Pt(2000, 1500));
+      ctx.scaleAtMidPt(0.5);
+      expect(ctx.isSpacerDirty()).toBe(true);
+
+      // Simulate shrinking the viewport mid-zoom while scrollLeft is clamped at 0.
+      ctx.setClipperBox(new Box(0, 0, 400, 600));
+      expect(ctx.scroll().x).toBeLessThan(0);
+
+      applyLayerTransform.mockClear();
+      ctx.flushPendingSpacer();
+      expect(ctx.isSpacerDirty()).toBe(false);
+      expect(ctx.scroll().x).toBe(0);
+      const settledTranslate = applyLayerTransform.mock.calls.at(-1)?.[0] as Pt;
+      expect(settledTranslate.equals(ctx.canvasPadding().sub(ctx.scroll()))).toBe(true);
+    } finally {
+      vi.runAllTimers();
+      ctx.dispose();
+    }
+  });
+
+  it("toggles setTransforming during pan/zoom gestures and moves layer synchronously on pan", () => {
+    const applyLayerTransform = vi.fn();
+    const setTransforming = vi.fn();
+    const dom = mock<DomActions>({ applyLayerTransform, setTransforming });
+    dom.scrollBy.mockImplementation((delta) => delta);
+    const ctx = new ViewportCtx({
+      dom,
+      initialArena: pageArena,
+      initialClipperBox: new Box(0, 0, 1000, 600),
+      initialClipperScroll: Pt.zero(),
+    });
+    try {
+      ctx.setArenaScalerSize(new Pt(2000, 1500));
+      applyLayerTransform.mockClear();
+      setTransforming.mockClear();
+
+      ctx.scrollBy(new Pt(40, 25));
+      expect(setTransforming).toHaveBeenCalledWith(true);
+      expect(applyLayerTransform).toHaveBeenCalledTimes(1);
+      const panTranslate = applyLayerTransform.mock.calls[0]?.[0] as Pt;
+      expect(panTranslate.equals(ctx.canvasPadding().sub(new Pt(40, 25)))).toBe(true);
+
+      // Sync scroll helper moves layer immediately and skips duplicate update during smooth transitions.
+      applyLayerTransform.mockClear();
+      ctx.syncLayerToScroll(new Pt(60, 40));
+      expect(applyLayerTransform).toHaveBeenCalledTimes(1);
+      expect((applyLayerTransform.mock.calls[0]?.[0] as Pt).equals(ctx.canvasPadding().sub(new Pt(60, 40)))).toBe(true);
+
+      setTransforming.mockClear();
+      vi.runAllTimers();
+      expect(setTransforming).toHaveBeenCalledWith(false);
+    } finally {
+      vi.runAllTimers();
+      ctx.dispose();
+    }
+  });
 });

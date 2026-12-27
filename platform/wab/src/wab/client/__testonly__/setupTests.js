@@ -30,6 +30,11 @@ vi.mock(
     getHostLessPkg: async () => "",
     getSortedHostLessPkgs: async (_win, _api, pkgs) =>
       pkgs.map((pkg) => [pkg, ""]),
+    getSortedHostLessPkgTargets: async (_win, _api, pkgs) =>
+      pkgs.map((pkg) => [pkg, { kind: "source", code: "" }]),
+    loadHostLessPackageTargets: async (_win, _api, requests) =>
+      requests.map((request) => [request.identity, { kind: "source", code: "" }]),
+    execHostLessPackageTarget: async () => undefined,
   }),
 );
 

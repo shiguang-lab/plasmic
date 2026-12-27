@@ -17,10 +17,16 @@ import React, { useState } from "react";
 export function AnnotationControls() {
   const { t: uiT } = useI18n();
   const vc = useViewCtx();
-  useViewSelection(vc, useShallow((state) => [state.targets, state.tpls]));
+  const target = useViewSelection(vc, (state) => state.targets[0]);
+  const tplRef = useViewSelection(vc, (state) => state.tpls[0]);
   const [expanded, setExpanded] = useState<string | undefined>(undefined);
 
-  const tpl = ensure(vc.focusedTpl(true), "A focused template node is required to edit annotations");
+  const focusedTplRef =
+    target?.kind === "slot" ? (target.slotOwner ?? target.tpl) : tplRef;
+  const tpl = ensure(
+    focusedTplRef ? vc.modelSnapshots.resolve(focusedTplRef) : null,
+    "A focused template node is required to edit annotations",
+  );
 
   return (
     <PanelSection title={uiT("Annotations")}>

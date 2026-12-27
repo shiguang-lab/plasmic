@@ -1203,8 +1203,15 @@ function TplComponentNameSection_(props: {
   const world = useVariantModelWorld(studioCtx, tpl, viewCtx);
   useElementPropInputs(viewCtx, tpl);
   useStore(studioCtx.uiEnvironment.store, (state) => state.contentEditorMode);
-  useViewVariants(viewCtx, useShallow((state) => [state.frames, state.global]));
+  const viewVariants = useViewVariants(viewCtx, useShallow((state) => [state.frames, state.global] as const));
   const selectionContext = useViewSelection(viewCtx, (state) => state.context);
+  const placeholder = React.useMemo(
+    () =>
+      viewVariants && selectionContext !== undefined
+        ? summarizeUnnamedTpl(tpl, viewCtx.effectiveCurrentVariantSetting(tpl).rsh())
+        : "",
+    [viewCtx, tpl, viewVariants, selectionContext],
+  );
   const provider = React.useMemo(() => new TplExpsProvider(viewCtx, tpl), [viewCtx, tpl, selectionContext]);
   useStyleCells(provider, ["display", "flex-direction"]);
 
@@ -1251,10 +1258,7 @@ function TplComponentNameSection_(props: {
             { tpl, viewCtx },
           );
         }}
-        placeholder={summarizeUnnamedTpl(
-          tpl,
-          viewCtx.effectiveCurrentVariantSetting(tpl).rsh(),
-        )}
+        placeholder={placeholder}
         subtitle={subtitle}
         description={tpl.component.codeComponentMeta?.description ?? undefined}
         suffix={<ApplyMenu menu={applyMenu} />}

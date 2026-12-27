@@ -75,9 +75,9 @@ import {
 import { TraitRegistry } from "@/wab/client/components/splits/TraitRegistry";
 import gridFramesLayoutStyles from "@/wab/client/components/studio/arenas/GridFramesLayout.module.sass";
 import {
-  execCachedLibraryScript,
+  execHostLessPackageTarget,
   getHostLessPkgIdentity,
-  getSortedHostLessPkgs,
+  getSortedHostLessPkgTargets,
   getVersionForCanvasPackages,
 } from "@/wab/client/components/studio/studio-bundles";
 import { adjustGridStyleForCurZoom } from "@/wab/client/components/style-controls/GridEditor";
@@ -1208,7 +1208,7 @@ export class StudioCtx extends WithDbCtx {
         const currentPackages = new Set(
           pkgs.map((pkg) => getHostLessPkgIdentity(pkg, this.site)),
         );
-        const pkgsData = await getSortedHostLessPkgs(
+        const pkgsData = await getSortedHostLessPkgTargets(
           ensure(
             this.hostLessPkgsFrame.contentWindow,
             "Missing hostless window",
@@ -1232,17 +1232,17 @@ export class StudioCtx extends WithDbCtx {
         }
         // Install everything before clearing the registry so revision-keyed
         // derivations recompute once, after the whole batch lands.
-        for (const [pkg, pkgModule] of pkgsData) {
+        for (const [pkg, target] of pkgsData) {
           if (this.canvasLoadingDisposed) { return; }
           if (!hasInstalledHostlessPkg(this, pkg)) {
             const hostLessWindow = this.hostLessPkgsFrame.contentWindow;
             if (!hostLessWindow) { return; }
             await yieldToMain();
             if (this.canvasLoadingDisposed) { return; }
-            await execCachedLibraryScript(
+            await execHostLessPackageTarget(
               hostLessWindow,
               pkg,
-              pkgModule,
+              target,
               this.appCtx.topFrameApi?.registerCanvasScript,
             );
             if (this.canvasLoadingDisposed) { return; }

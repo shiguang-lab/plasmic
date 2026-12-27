@@ -181,7 +181,6 @@ function HoverBoxInner_({ viewProps }: { viewProps: HoverBoxViewProps }) {
   );
   useFocusedViewSelection(studioCtx, useShallow((state) => [state.context, state.targets, state.tpls]));
   useStudioSelection(studioCtx, useShallow((state) => [state.frames, state.view]));
-  const visibleScalerBox = useViewportValue(studioCtx, (state) => state.visibleScalerBox);
   const viewportZoom = useCanvasZoom(studioCtx);
   const arenaKind = useStudioArena(studioCtx, (state) => state.kind);
   const draggingObject = useStore(studioCtx.draggingObjectStore);
@@ -189,7 +188,7 @@ function HoverBoxInner_({ viewProps }: { viewProps: HoverBoxViewProps }) {
   useStore(studioCtx.uiEnvironment.store, (state) => state.componentSectionPermissions);
   const scope = useCanvasViewInputs(plasmicCtx.viewCtx, noCanvasModelFields);
   const viewCtx = scope.alive && plasmicCtx.viewCtx && !plasmicCtx.viewCtx.isDisposed ? plasmicCtx.viewCtx : undefined;
-  useViewSelection(viewCtx, useShallow((state) => [state.doms, state.measure, state.targets]));
+  const [doms, , targets] = useViewSelection(viewCtx, useShallow((state) => [state.doms, state.measure, state.targets] as const));
   const revealed = useCanvasReveals(viewCtx);
   const autoOpenedUuid = useAutoOpenedUuid(viewCtx);
   const editingTextContext = useEditingTextContext(viewCtx);
@@ -201,7 +200,7 @@ function HoverBoxInner_({ viewProps }: { viewProps: HoverBoxViewProps }) {
     SpacingEdgeDragState | undefined
   >(undefined);
 
-  const isMultiSelection = (viewCtx?.focusedSelectables().length || 0) > 1;
+  const isMultiSelection = targets.length > 1;
 
   const [suppressSpacingToast, setSuppressSpacingToast] = useLocalStorage(
     "HoverBox.suppressSpacingToast",
@@ -310,7 +309,7 @@ function HoverBoxInner_({ viewProps }: { viewProps: HoverBoxViewProps }) {
 
   const state = viewProps.displayProps;
 
-  const focusedElt = viewCtx?.focusedDomElt()?.get()[0];
+  const focusedElt = doms[0]?.[0];
 
   const controlledObj = studioCtx.hoverBoxControlledObj;
   const controlledTpl =
@@ -866,7 +865,7 @@ function HoverBoxInner_({ viewProps }: { viewProps: HoverBoxViewProps }) {
                   !spacingDragState &&
                   !draggingObject && (
                     <ClippedEdgeIndicators
-                      elements={viewCtx.focusedDomElt()?.get() ?? []}
+                      elements={doms[0] ? [...doms[0]] : []}
                       geometry={state}
                       visible={visibleBox}
                       clippedSides={clippedSides}
@@ -914,22 +913,13 @@ function HoverBoxInner_({ viewProps }: { viewProps: HoverBoxViewProps }) {
               />
             )}
             {canManipulate && viewCtx && state && !state.isComponentPart && shouldShowDimBadge && (
-              <div
-                className={styles.elementActions}
-                style={{
-                  left: Math.max(
-                    -28,
-                    ((visibleScalerBox.left() ??
-                      state.visibleBox.left) -
-                      state.visibleBox.left) *
-                      viewportZoom +
-                      (leftTabKey ? leftPaneWidth : 0) +
-                      4,
-                  ),
-                }}
-              >
-                <CanvasOverlayToolbar viewCtx={viewCtx} />
-              </div>
+              <StickyElementActions
+                studioCtx={studioCtx}
+                viewCtx={viewCtx}
+                visibleBoxLeft={state.visibleBox.left}
+                viewportZoom={viewportZoom}
+                leftOffset={leftTabKey ? leftPaneWidth : 0}
+              />
             )}
             {canManipulate && !isMultiSelection && !state?.isComponentPart && (
               <InlineAddButton
@@ -943,6 +933,38 @@ function HoverBoxInner_({ viewProps }: { viewProps: HoverBoxViewProps }) {
           </div>
   );
 }
+
+const StickyElementActions = memo(function StickyElementActions({
+  studioCtx,
+  viewCtx,
+  visibleBoxLeft,
+  viewportZoom,
+  leftOffset,
+}: {
+  studioCtx: StudioCtx;
+  viewCtx: ViewCtx;
+  visibleBoxLeft: number;
+  viewportZoom: number;
+  leftOffset: number;
+}) {
+  const visibleLeft = useViewportValue(
+    studioCtx,
+    (state) => state.visibleScalerBox.left() ?? visibleBoxLeft,
+  );
+  return (
+    <div
+      className={styles.elementActions}
+      style={{
+        left: Math.max(
+          -28,
+          (visibleLeft - visibleBoxLeft) * viewportZoom + leftOffset + 4,
+        ),
+      }}
+    >
+      <CanvasOverlayToolbar viewCtx={viewCtx} />
+    </div>
+  );
+});
 
 export const HoverBox = memo(HoverBox_);
 function HoverBox_(props: { viewCtx: ViewCtx; target: HoverBoxTarget }) {

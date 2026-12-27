@@ -3,7 +3,6 @@ import { useFrameHeight } from "@/wab/client/studio-ctx/frame-heights";
 import { useStudioArena, useViewEntryForFrame, useViewRegistry } from "@/wab/client/studio-ctx/arena-state";
 import { useStudioSelection } from "@/wab/client/studio-ctx/selection-state";
 import { useShallow } from "zustand/react/shallow";
-import { useViewportValue } from "@/wab/client/studio-ctx/viewport-state";
 import { FramePanel } from "@/wab/client/components/sidebar-tabs/frame-tab";
 import { getGlobalCssVariableValue } from "@/wab/client/components/studio/GlobalCssVariables";
 import { useScaledElementRef } from "@/wab/client/hooks/useScaledElementRef";
@@ -37,12 +36,9 @@ export function CanvasConfigButton(props: {
     10,
   );
   const minScaleThreshold = _hoverBoxTagHeight / _gridSpacing;
-  const minZoom = useViewportValue(studioCtx, (state) =>
-    Math.max(state.scale, minScaleThreshold),
-  );
 
   const buttonRef = useScaledElementRef<HTMLButtonElement>({
-    minZoom,
+    minZoom: minScaleThreshold,
     extraTransformation: props.contained ? "" : "rotate(90deg)",
     disableScaling: props.contained,
   });

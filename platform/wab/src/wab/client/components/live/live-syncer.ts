@@ -144,12 +144,16 @@ export async function onLoadInjectLiveRuntime(
   previewHref?: (href: string) => string | undefined,
 ) {
   await waitForLiveHost(frameWindow);
+  const doc = frameWindow.document;
   if (!(frameWindow as any).__PlasmicReactWebBundle) {
     await scriptExecUrl(
       frameWindow,
       getReactWebBundleUrl(),
       () => getReactWebBundle(),
     );
+    if (frameWindow.document !== doc) {
+      return;
+    }
   }
   (frameWindow as any).__PlasmicBuiltinRegistry = Object.values(
     getBuiltinComponentRegistrations({
@@ -181,6 +185,9 @@ export async function onLoadInjectLiveRuntime(
     getLiveFrameClientJsUrl(),
     () => getLiveFrameClientJs(),
   );
+  if (frameWindow.document !== doc) {
+    return;
+  }
   liveFrame(frameWindow).setErrorTitle(translate(getUiLocale(), "Preview unavailable"));
   swallowAnchorClicks(frameWindow.document, onAnchorClick, previewHref);
   (

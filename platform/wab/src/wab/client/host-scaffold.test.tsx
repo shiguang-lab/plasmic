@@ -3,12 +3,13 @@ import { readFileSync } from "fs";
 import { resolve } from "path";
 
 const source = readFileSync(
-  resolve(process.cwd(), "../sub/src/index.tsx"),
+  resolve(process.cwd(), "../sub/src/host-scaffold.tsx"),
   "utf8",
 );
 // Execute the real bootstrap with its React dependencies supplied explicitly.
 const script = transformSync(
-  source.slice(source.indexOf("export function renderHostScaffold")),
+  source.slice(source.indexOf("export function renderHostScaffold")) +
+    "\nautoRenderHostScaffold();",
   { loader: "tsx", format: "iife" },
 ).code;
 const render = vi.fn();

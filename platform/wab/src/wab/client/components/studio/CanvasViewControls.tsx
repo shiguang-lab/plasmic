@@ -2,7 +2,7 @@ import styles from "./CanvasViewControls.module.less";
 import { cx } from "@/wab/shared/common";
 import { useActiveContentEditor } from "@/wab/client/studio-ctx/canvas-content-editor";
 import { useStudioRenderPolicy } from "@/wab/client/studio-ctx/studio-render-policy";
-import { useStudioSelection } from "@/wab/client/studio-ctx/selection-state";
+import { useFocusedContentFrame } from "@/wab/client/studio-ctx/selection-state";
 import { useShallow } from "zustand/react/shallow";
 import { ZoomButton } from "@/wab/client/components/top-bar/ZoomButton";
 import { useI18n } from "@/wab/client/i18n";
@@ -16,10 +16,7 @@ export const CanvasViewControls = React.memo(function CanvasViewControls({
 }: {
   studioCtx?: StudioCtx;
 }) {
-  useStudioSelection(
-    studioCtx,
-    useShallow((state) => [state.frames, state.view]),
-  );
+  const focusedFrame = useFocusedContentFrame(studioCtx);
   const current = useStudioArena(studioCtx, (state) => state.current);
   const firstFrame = useStudioArena(studioCtx, (state) => state.frames[0]);
   const arenaEmpty = useStudioArena(
@@ -33,7 +30,6 @@ export const CanvasViewControls = React.memo(function CanvasViewControls({
     useShallow((state) => [state.interactive, state.fullPageHeight] as const),
   );
   const contentView = useActiveContentEditor(studioCtx)?.viewCtx;
-  const focusedFrame = studioCtx?.focusedContentFrame();
   const hasFrame = !!focusedFrame || (current !== null && !!firstFrame);
   return (
     <div

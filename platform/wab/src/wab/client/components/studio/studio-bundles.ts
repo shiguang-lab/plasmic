@@ -26,6 +26,49 @@ export function getUnmanagedHostLessPkgUrl(pkg: string, version: string) {
   return `${getStaticBaseUrl()}/canvas-packages/build/${pkg}${version}.${ENV.COMMITHASH}.js`;
 }
 
+export function getAntdIconsDataUrl() {
+  return `${getStaticBaseUrl()}/canvas-packages/build/antd-icons-data.${ENV.COMMITHASH}.json`;
+}
+
+export function getMaterialUiIconsDataUrl() {
+  return `${getStaticBaseUrl()}/canvas-packages/build/material-ui-icons-data.${ENV.COMMITHASH}.json`;
+}
+
+type AntdIconsDataMap = Record<
+  string,
+  readonly [string, "outlined" | "filled" | "twotone", Record<string, unknown>]
+>;
+
+type MaterialUiIconsDataMap = Record<string, unknown>;
+
+const fetchAntdIconsData = memoize((url: string) =>
+  fetch(url)
+    .then((res) => {
+      if (!res.ok) {
+        throw new Error(`Unable to load antd-icons data: ${res.status}`);
+      }
+      return res.json() as Promise<AntdIconsDataMap>;
+    })
+    .catch((error) => {
+      fetchAntdIconsData.cache.delete(url);
+      throw error;
+    }),
+);
+
+const fetchMaterialUiIconsData = memoize((url: string) =>
+  fetch(url)
+    .then((res) => {
+      if (!res.ok) {
+        throw new Error(`Unable to load material-ui icons data: ${res.status}`);
+      }
+      return res.json() as Promise<MaterialUiIconsDataMap>;
+    })
+    .catch((error) => {
+      fetchMaterialUiIconsData.cache.delete(url);
+      throw error;
+    }),
+);
+
 const fetchCanvasRuntime = memoize((bundle: "client" | "antd6-runtime") => {
   const request = new AbortController();
   return withTimeout(
@@ -82,16 +125,15 @@ export function isManagedLibrary(pkg: string) {
 
 type LibraryApi = Pick<Api, "getHostlessLibraryRelease" | "getHostlessLibraryCanvas">;
 
-const unmanagedLibrarySources = new Map<
-  string,
-  { url: string; rawSource: string; wrappedCode: string }
->();
+const SLIM_CANVAS_PACKAGES = new Set(["antd6"]);
 
-function unmanagedSourceKey(pkg: string, bundleName: string) {
-  return `${pkg}\0${bundleName}`;
+async function fetchRawUnmanagedHostLessPkg(url: string, pkg: string): Promise<string> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Unable to load component library ${pkg}: ${response.status}`);
+  }
+  return response.text();
 }
-
-const SLIM_CANVAS_PACKAGES = new Set(["antd6", "material-ui"]);
 
 const fetchUnmanagedHostLessPkg = memoize(
   async (pkg: string, version: string, canvasSlim = false) => {
@@ -99,21 +141,8 @@ const fetchUnmanagedHostLessPkg = memoize(
       canvasSlim && SLIM_CANVAS_PACKAGES.has(pkg) ? `${pkg}-canvas` : pkg;
     const url = getUnmanagedHostLessPkgUrl(bundleName, version);
     try {
-      const response = await fetch(url);
-      if (!response.ok) {
-        if (bundleName !== pkg) {
-          return fetchUnmanagedHostLessPkg(pkg, version, false);
-        }
-        throw new Error(`Unable to load component library ${pkg}: ${response.status}`);
-      }
-      const rawSource = await response.text();
-      const wrappedCode = withLibraryRegistrations(pkg, rawSource);
-      unmanagedLibrarySources.set(unmanagedSourceKey(pkg, bundleName), {
-        url,
-        rawSource,
-        wrappedCode,
-      });
-      return wrappedCode;
+      const rawSource = await fetchRawUnmanagedHostLessPkg(url, pkg);
+      return withLibraryRegistrations(pkg, rawSource);
     } catch (error) {
       fetchUnmanagedHostLessPkg.cache.delete(JSON.stringify([pkg, version, canvasSlim]));
       if (bundleName !== pkg) {
@@ -124,6 +153,91 @@ const fetchUnmanagedHostLessPkg = memoize(
   },
   (pkg, version, canvasSlim = false) => JSON.stringify([pkg, version, canvasSlim]),
 );
+
+/**
+ * Lightweight load descriptor for hostless packages. Unmanaged static packages
+ * point straight at their immutable versioned URL so canvas/preview frames
+ * skip a redundant `fetch()` and avoid permanently retaining multi-MB script
+ * strings in the Studio JS heap.
+ */
+export type HostLessPackageTarget =
+  | {
+      readonly kind: "url";
+      readonly pkg: string;
+      readonly url: string;
+      readonly fallback: () => Promise<string>;
+      readonly alternate?: {
+        readonly url: string;
+        readonly fallback: () => Promise<string>;
+      };
+    }
+  | {
+      readonly kind: "antd-icons";
+      readonly pkg: "antd-icons";
+      readonly runtimeUrl: string;
+      readonly runtimeFallback: () => Promise<string>;
+      readonly iconNames?: readonly string[];
+    }
+  | {
+      readonly kind: "material-ui";
+      readonly pkg: "material-ui";
+      readonly runtimeUrl: string;
+      readonly runtimeFallback: () => Promise<string>;
+      readonly iconNames?: readonly string[];
+    }
+  | {
+      readonly kind: "source";
+      readonly code: string;
+    };
+
+function buildUnmanagedTarget(
+  pkg: string,
+  version: string,
+  canvasSlim = false,
+  iconNames?: readonly string[],
+  authoring = false,
+): HostLessPackageTarget {
+  if (pkg === "antd-icons") {
+    const runtimeUrl = getUnmanagedHostLessPkgUrl("antd-icons-canvas", version);
+    return {
+      kind: "antd-icons",
+      pkg: "antd-icons",
+      runtimeUrl,
+      runtimeFallback: () => fetchRawUnmanagedHostLessPkg(runtimeUrl, "antd-icons-canvas"),
+      ...(iconNames !== undefined && !authoring ? { iconNames } : {}),
+    };
+  }
+  if (pkg === "material-ui") {
+    const runtimeUrl = getUnmanagedHostLessPkgUrl("material-ui-canvas", version);
+    return {
+      kind: "material-ui",
+      pkg: "material-ui",
+      runtimeUrl,
+      runtimeFallback: () => fetchRawUnmanagedHostLessPkg(runtimeUrl, "material-ui-canvas"),
+      ...(iconNames !== undefined && !authoring ? { iconNames } : {}),
+    };
+  }
+  const useSlim = canvasSlim && SLIM_CANVAS_PACKAGES.has(pkg);
+  const primaryBundle = useSlim ? `${pkg}-canvas` : pkg;
+  const primaryUrl = getUnmanagedHostLessPkgUrl(primaryBundle, version);
+  const primary = {
+    url: primaryUrl,
+    fallback: () => fetchRawUnmanagedHostLessPkg(primaryUrl, pkg),
+  };
+  if (!useSlim) {
+    return { kind: "url", pkg, ...primary };
+  }
+  const fullUrl = getUnmanagedHostLessPkgUrl(pkg, version);
+  return {
+    kind: "url",
+    pkg,
+    ...primary,
+    alternate: {
+      url: fullUrl,
+      fallback: () => fetchRawUnmanagedHostLessPkg(fullUrl, pkg),
+    },
+  };
+}
 
 async function fetchHostLessPkg(
   api: LibraryApi,
@@ -332,6 +446,44 @@ function getDependencyRelease(pkg: string, site: Site): LibraryRelease | undefin
   return { pkgId: dep.pkgId, version: dep.version };
 }
 
+async function buildHostLessPackageRequests(
+  win: Window,
+  api: LibraryApi,
+  pkgs: string[],
+  site?: Site,
+  opts?: {
+    canvasSlim?: boolean;
+    slimPackages?: readonly string[];
+    iconNamesByPackage?: Readonly<Record<string, readonly string[] | undefined>>;
+  },
+) {
+  const doc = win.document;
+  const slimAntd6 = !!opts?.canvasSlim;
+  const slimSet = opts?.slimPackages ? new Set(opts.slimPackages) : undefined;
+  const requests = await Promise.all(pkgs.map(async (name) => {
+    const dependency = site ? getDependencyRelease(name, site) : undefined;
+    const identity = site ? getHostLessPkgIdentity(name, site) : undefined;
+    const authoring = site?.hostLessPackageInfo?.name === name ? true : undefined;
+    const release = dependency ?? (isManagedLibrary(name) ? await api.getHostlessLibraryRelease(name) : undefined);
+    const canvasSlim =
+      (slimSet ? slimSet.has(name) : slimAntd6 && name === "antd6")
+        ? true
+        : undefined;
+    const iconNames =
+      !authoring && !release ? opts?.iconNamesByPackage?.[name] : undefined;
+    return Object.freeze({
+      name,
+      identity: identity ?? (release ? `${name}@${release.pkgId}:${release.version}` : name),
+      release,
+      ...(authoring ? { authoring } : {}),
+      ...(canvasSlim ? { canvasSlim } : {}),
+      ...(iconNames !== undefined ? { iconNames } : {}),
+    });
+  }));
+  assert(win.document === doc, "Component library target navigated while loading");
+  return requests;
+}
+
 export async function getSortedHostLessPkgs(
   win: Window,
   api: LibraryApi,
@@ -340,26 +492,28 @@ export async function getSortedHostLessPkgs(
   site?: Site,
   opts?: { canvasSlim?: boolean; slimPackages?: readonly string[] },
 ) {
-  const doc = win.document;
-  const slimAntd6 = !!opts?.canvasSlim;
-  const slimSet = opts?.slimPackages ? new Set(opts.slimPackages) : undefined;
-  const requests = await Promise.all(pkgs.map(async (name) => {
-    const dependency = site ? getDependencyRelease(name, site) : undefined;
-    const identity = site ? getHostLessPkgIdentity(name, site) : undefined;
-    const release = dependency ?? (isManagedLibrary(name) ? await api.getHostlessLibraryRelease(name) : undefined);
-    const canvasSlim =
-      (slimSet ? slimSet.has(name) : slimAntd6 && name === "antd6")
-        ? true
-        : undefined;
-    return Object.freeze({
-      name,
-      identity: identity ?? (release ? `${name}@${release.pkgId}:${release.version}` : name),
-      release,
-      ...(canvasSlim ? { canvasSlim } : {}),
-    });
-  }));
-  assert(win.document === doc, "Component library target navigated while loading");
+  const requests = await buildHostLessPackageRequests(win, api, pkgs, site, opts);
   return loadHostLessPackages(win, api, requests, version);
+}
+
+/**
+ * Like `getSortedHostLessPkgs`, but returns URL descriptors for unmanaged
+ * static packages instead of pre-fetching and retaining their JS source strings.
+ */
+export async function getSortedHostLessPkgTargets(
+  win: Window,
+  api: LibraryApi,
+  pkgs: string[],
+  version: string,
+  site?: Site,
+  opts?: {
+    canvasSlim?: boolean;
+    slimPackages?: readonly string[];
+    iconNamesByPackage?: Readonly<Record<string, readonly string[] | undefined>>;
+  },
+) {
+  const requests = await buildHostLessPackageRequests(win, api, pkgs, site, opts);
+  return loadHostLessPackageTargets(win, api, requests, version);
 }
 
 export interface HostLessPackageRequest {
@@ -368,6 +522,8 @@ export interface HostLessPackageRequest {
   readonly release?: Readonly<LibraryRelease>;
   readonly authoring?: boolean;
   readonly canvasSlim?: boolean;
+  /** When set for `antd-icons`, register only these official icon export names. */
+  readonly iconNames?: readonly string[];
 }
 
 /** Loads a captured package request without consulting the mutable Studio model. */
@@ -395,13 +551,51 @@ export async function loadHostLessPackages(
   return modules;
 }
 
-// Versioning based on bundling made on platform/canvas-packages/esbuild.js
-export function getVersionForCanvasPackages(window: Window | null) {
-  if (!!(window as any)?.__Sub?.jsxRuntime) {
-    return "-v2";
-  }
+/**
+ * Loads captured package requests as lightweight execution targets. Unmanaged
+ * packages never trigger a `fetch()` or retain their source in Studio memory
+ * unless `<script src>` fails and falls back.
+ */
+export async function loadHostLessPackageTargets(
+  win: Window,
+  api: LibraryApi,
+  requests: readonly HostLessPackageRequest[],
+  version: string,
+): Promise<Array<[string, HostLessPackageTarget]>> {
+  const doc = win.document;
+  const sorted = sortAs([...requests], fstPartyHostLessComponents, (request) => request.name);
+  const [targets] = await Promise.all([
+    Promise.all(
+      sorted.map(async (request): Promise<[string, HostLessPackageTarget]> => {
+        if (!isManagedLibrary(request.name)) {
+          return [
+            request.identity,
+            buildUnmanagedTarget(
+              request.name,
+              version,
+              request.canvasSlim,
+              request.iconNames,
+              request.authoring,
+            ),
+          ];
+        }
+        const release = request.release ?? await api.getHostlessLibraryRelease(request.name);
+        const code = await fetchHostLessPkg(api, request.name, version, release, request.canvasSlim);
+        return [request.identity, { kind: "source", code }];
+      }),
+    ),
+    sorted.some((request) => needsCanvasRuntime(request.name))
+      ? ensureCanvasRuntime(win)
+      : undefined,
+  ]);
+  assert(win.document === doc, "Component library target navigated while loading");
+  return targets;
+}
 
-  return "";
+// Versioning based on bundling made on platform/canvas-packages/esbuild.js.
+// Browser builds only emit -v2 bundles reusing __Sub.jsxRuntime.
+export function getVersionForCanvasPackages(_window: Window | null) {
+  return "-v2";
 }
 
 const cachedLibraryScriptUrls = new Map<
@@ -460,17 +654,30 @@ async function execLibraryScriptUrlWithRegistrations(
   win: Window,
   pkg: string,
   url: string,
-  rawSource: string,
+  loadFallback: () => Promise<string>,
+  alternate?: { readonly url: string; readonly fallback: () => Promise<string> },
 ): Promise<void> {
   const doc = win.document;
   const previous = libraryRegistrationLocks.get(doc) ?? Promise.resolve();
   const task = previous.catch(() => undefined).then(async () => {
     const before = beginLibraryRegistration(win, pkg);
     try {
-      await scriptExecUrl(win, url, async () => rawSource);
+      await scriptExecUrl(win, url, async () => {
+        try {
+          return await loadFallback();
+        } catch (error) {
+          if (alternate) {
+            return alternate.fallback();
+          }
+          throw error;
+        }
+      });
+      assert(win.document === doc, "Component library target navigated while loading");
       commitLibraryRegistration(win, pkg, before);
     } catch (error) {
-      rollbackLibraryRegistration(win, before);
+      if (win.document === doc) {
+        rollbackLibraryRegistration(win, before);
+      }
       throw error;
     }
   });
@@ -484,12 +691,191 @@ async function execLibraryScriptUrlWithRegistrations(
   }
 }
 
+interface AntdIconsCanvasRuntime {
+  register(defs: AntdIconsDataMap): number;
+  has(exportName: string): boolean;
+  getRegisteredNames(): string[];
+}
+
+async function execAntdIconsTarget(
+  win: Window,
+  target: Extract<HostLessPackageTarget, { kind: "antd-icons" }>,
+): Promise<void> {
+  if (target.iconNames && target.iconNames.length === 0) {
+    return;
+  }
+  const winRecord = win as unknown as Record<string, any>;
+  if (winRecord.__PlasmicAntdIconsFull) {
+    return;
+  }
+  const doc = win.document;
+  const previous = libraryRegistrationLocks.get(doc) ?? Promise.resolve();
+  const task = previous.catch(() => undefined).then(async () => {
+    if (winRecord.__PlasmicAntdIconsFull) {
+      return;
+    }
+    const runtimeReady = winRecord.__PlasmicAntdIconsCanvas
+      ? Promise.resolve()
+      : scriptExecUrl(win, target.runtimeUrl, target.runtimeFallback);
+    const [data] = await Promise.all([
+      fetchAntdIconsData(getAntdIconsDataUrl()),
+      runtimeReady,
+    ]);
+    assert(win.document === doc, "Component library target navigated while loading");
+    const runtime = winRecord.__PlasmicAntdIconsCanvas as AntdIconsCanvasRuntime | undefined;
+    if (!runtime) {
+      throw new Error("Missing antd-icons canvas runtime");
+    }
+    const names = target.iconNames ?? Object.keys(data);
+    const subset: AntdIconsDataMap = {};
+    for (const name of names) {
+      if (!runtime.has(name)) {
+        const def = data[name];
+        if (!def) {
+          throw new Error(`Unknown Ant Design icon: ${name}`);
+        }
+        subset[name] = def;
+      }
+    }
+    if (Object.keys(subset).length > 0) {
+      const registry: unknown[] | undefined = winRecord.__PlasmicComponentRegistry;
+      const beforeLen = Array.isArray(registry) ? registry.length : 0;
+      try {
+        runtime.register(subset);
+      } catch (error) {
+        if (Array.isArray(registry)) {
+          registry.length = beforeLen;
+        }
+        throw error;
+      }
+      if (Array.isArray(registry) && registry.length > beforeLen) {
+        const owned: Record<string, LibraryRegistrySnapshot> =
+          winRecord.__PlasmicHostlessRegistrations ||
+          (winRecord.__PlasmicHostlessRegistrations = {});
+        const entry = owned["antd-icons"] || (owned["antd-icons"] = {});
+        const list = entry.__PlasmicComponentRegistry || (entry.__PlasmicComponentRegistry = []);
+        list.push(...registry.slice(beforeLen));
+      }
+    }
+    if (target.iconNames === undefined) {
+      winRecord.__PlasmicAntdIconsFull = true;
+    }
+  });
+  libraryRegistrationLocks.set(doc, task);
+  try {
+    await task;
+  } finally {
+    if (libraryRegistrationLocks.get(doc) === task) {
+      libraryRegistrationLocks.delete(doc);
+    }
+  }
+}
+
+interface MaterialUiIconsRuntime {
+  has(name: string): boolean;
+  isFull(): boolean;
+  getRegisteredNames(): string[];
+  register(defs: MaterialUiIconsDataMap, opts?: { updateMeta?: boolean }): number;
+}
+
+async function execMaterialUiTarget(
+  win: Window,
+  target: Extract<HostLessPackageTarget, { kind: "material-ui" }>,
+): Promise<void> {
+  const winRecord = win as unknown as Record<string, any>;
+  const doc = win.document;
+  const previous = libraryRegistrationLocks.get(doc) ?? Promise.resolve();
+  const task = previous.catch(() => undefined).then(async () => {
+    const needIcons = target.iconNames === undefined || target.iconNames.length > 0;
+    const dataPromise = needIcons
+      ? fetchMaterialUiIconsData(getMaterialUiIconsDataUrl())
+      : Promise.resolve(undefined);
+    if (!winRecord.__PlasmicMuiIconsRuntime) {
+      const before = beginLibraryRegistration(win, "material-ui");
+      try {
+        await scriptExecUrl(win, target.runtimeUrl, target.runtimeFallback);
+        assert(win.document === doc, "Component library target navigated while loading");
+        commitLibraryRegistration(win, "material-ui", before);
+      } catch (error) {
+        if (win.document === doc) {
+          rollbackLibraryRegistration(win, before);
+        }
+        throw error;
+      }
+    }
+    const data = await dataPromise;
+    assert(win.document === doc, "Component library target navigated while loading");
+    if (!needIcons || !data) {
+      return;
+    }
+    const runtime = winRecord.__PlasmicMuiIconsRuntime as MaterialUiIconsRuntime | undefined;
+    if (!runtime) {
+      throw new Error("Missing material-ui icons runtime");
+    }
+    if (runtime.isFull()) {
+      return;
+    }
+    if (target.iconNames === undefined) {
+      runtime.register(data, { updateMeta: true });
+      return;
+    }
+    const subset: MaterialUiIconsDataMap = {};
+    for (const name of target.iconNames) {
+      if (!runtime.has(name) && Object.hasOwn(data, name)) {
+        subset[name] = data[name];
+      }
+    }
+    if (Object.keys(subset).length > 0) {
+      runtime.register(subset);
+    }
+  });
+  libraryRegistrationLocks.set(doc, task);
+  try {
+    await task;
+  } finally {
+    if (libraryRegistrationLocks.get(doc) === task) {
+      libraryRegistrationLocks.delete(doc);
+    }
+  }
+}
+
+/**
+ * Executes a `HostLessPackageTarget` via a stable HTTP(S) URL so Chromium can
+ * share HTTP cache and V8 compiled bytecode across iframes (Web and Desktop)
+ * without redundant `fetch()` calls or double-retained source strings.
+ */
+export async function execHostLessPackageTarget(
+  win: Window,
+  pkgKey: string,
+  target: HostLessPackageTarget,
+  registerScript?: (source: string) => Promise<string | null>,
+): Promise<void> {
+  if (target.kind === "antd-icons") {
+    await execAntdIconsTarget(win, target);
+    return;
+  }
+  if (target.kind === "material-ui") {
+    await execMaterialUiTarget(win, target);
+    return;
+  }
+  if (target.kind === "url") {
+    await execLibraryScriptUrlWithRegistrations(
+      win,
+      target.pkg,
+      target.url,
+      target.fallback,
+      target.alternate,
+    );
+    return;
+  }
+  await execCachedLibraryScript(win, pkgKey, target.code, registerScript);
+}
+
 /**
  * Executes a library script via a stable HTTP(S) URL so Chromium can share
  * HTTP cache and V8 compiled bytecode across iframes (Web and Desktop)
- * instead of recompiling multi-MB ephemeral Blob URLs per frame. Unmanaged
- * hostless packages load straight from their immutable versioned static URL;
- * managed libraries register once per Studio session with Desktop's in-memory
+ * instead of recompiling multi-MB ephemeral Blob URLs per frame. Managed
+ * libraries register once per Studio session with Desktop's in-memory
  * script cache. Falls back seamlessly to scriptExecAsync when unavailable.
  */
 export async function execCachedLibraryScript(
@@ -498,24 +884,7 @@ export async function execCachedLibraryScript(
   code: string,
   registerScript?: (source: string) => Promise<string | null>,
 ): Promise<void> {
-  const unmanaged =
-    unmanagedLibrarySources.get(unmanagedSourceKey(pkgKey, `${pkgKey}-canvas`)) ??
-    unmanagedLibrarySources.get(unmanagedSourceKey(pkgKey, pkgKey));
-  const matchedUnmanaged = unmanaged?.wrappedCode === code
-    ? unmanaged
-    : (() => {
-        const alt = unmanagedLibrarySources.get(unmanagedSourceKey(pkgKey, pkgKey));
-        return alt?.wrappedCode === code ? alt : undefined;
-      })();
-  if (matchedUnmanaged) {
-    await execLibraryScriptUrlWithRegistrations(
-      win,
-      pkgKey,
-      matchedUnmanaged.url,
-      matchedUnmanaged.rawSource,
-    );
-    return;
-  }
+  const doc = win.document;
   if (!registerScript) {
     await scriptExecAsync(win, code);
     return;
@@ -527,6 +896,7 @@ export async function execCachedLibraryScript(
     cachedLibraryScriptUrls.set(pkgKey, entry);
   }
   const url = await entry.urlPromise;
+  assert(win.document === doc, "Component library target navigated while loading");
   if (!url) {
     // Allow future retries if registration returned null (e.g. transient error).
     if (cachedLibraryScriptUrls.get(pkgKey) === entry) {

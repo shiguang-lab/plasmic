@@ -157,17 +157,25 @@ test("entry names its owner and keeps a visible generic exit independent of the 
   expect(mode.style.top).toBe("60px");
   label.remove();
   padding.left = 320;
-  fireEvent.transitionEnd(panel);
+  await act(async () => {
+    fireEvent.transitionEnd(panel);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
   expect(mode.style.left).toBe("640px");
   expect(mode.style.maxWidth).toBe("560px");
   padding.left = 80;
-  fireEvent.transitionEnd(panel);
+  await act(async () => {
+    fireEvent.transitionEnd(panel);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
   expect(mode.style.left).toBe("640px");
   expect(mode.style.maxWidth).toBe("800px");
   // Reduced-motion panels update their open state without a transition event.
   await act(async () => {
     padding.left = 320;
     panel.setAttribute("data-open", "true");
+    await Promise.resolve();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
   });
   expect(mode.style.left).toBe("640px");
   expect(mode.style.maxWidth).toBe("560px");

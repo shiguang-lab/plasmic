@@ -1,10 +1,10 @@
-import { CanvasHostlessInputs, frameNeedsCanvasRuntime, usesMaterialUiIconInSite } from "@/wab/client/components/canvas/canvas-hostless-inputs";
+import { CanvasHostlessInputs, collectAntdIconsInSite, collectMuiIconsInSite, frameNeedsCanvasRuntime, usesMaterialUiIconInSite } from "@/wab/client/components/canvas/canvas-hostless-inputs";
 import type { HostLessPackageRequest } from "@/wab/client/components/studio/studio-bundles";
 import { ModelSnapshots } from "@/wab/client/studio-ctx/model-snapshots";
 import type { ModelCommit, StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
 import { ensure } from "@/wab/shared/common";
 import { mkArenaFrame } from "@/wab/shared/Arenas";
-import { mkVariantSetting } from "@/wab/shared/Variants";
+import { mkVariant, mkVariantSetting } from "@/wab/shared/Variants";
 import { ComponentType, mkComponent } from "@/wab/shared/core/components";
 import { mkParam } from "@/wab/shared/core/lang";
 import { mkTplComponent, mkTplTagX } from "@/wab/shared/core/tpls";
@@ -12,7 +12,7 @@ import { mkCodeComponent } from "@/wab/shared/code-components/code-components";
 import type { ModelChange } from "@/wab/shared/core/observable-model";
 import { createSite } from "@/wab/shared/core/sites";
 import { DEVFLAGS } from "@/wab/shared/devflags";
-import { HostLessPackageInfo, ObjInst, ProjectDependency, CustomCode, ObjectPath, RenderExpr, VirtualRenderExpr, TplRef, RawText, NodeMarker, CustomFunction, CodeLibrary } from "@/wab/shared/model/classes";
+import { HostLessPackageInfo, ObjInst, ProjectDependency, CustomCode, ObjectPath, RenderExpr, VirtualRenderExpr, TplRef, RawText, NodeMarker, CustomFunction, CodeLibrary, Arg } from "@/wab/shared/model/classes";
 import { typeFactory } from "@/wab/shared/model/model-util";
 import type { ChangeSummary } from "@/wab/shared/model/model-change-util";
 
@@ -347,31 +347,174 @@ describe("frameNeedsCanvasRuntime", () => {
       listeners.forEach((listener) => listener({ type: "commit", summary: { changes } as ChangeSummary }));
     };
     try {
-      // Plain mobile page with only MUI Button -> slim material-ui-canvas.
+      // Plain mobile page with only MUI Button -> iconNames: [] (zero icons JSON fetched).
       root.children.push(mkTplComponent(muiBtn, component.variants[0]));
       commit(root, "children");
-      expect(changed.mock.lastCall?.[0]).toEqual([{ name: "material-ui", identity: "material-ui", canvasSlim: true }]);
+      expect(changed.mock.lastCall?.[0]).toEqual([{ name: "material-ui", identity: "material-ui", iconNames: [] }]);
       expect(usesMaterialUiIconInSite(site)).toBe(false);
+      expect(collectMuiIconsInSite(site)).toEqual([]);
 
-      // Inserting MIcon immediately switches to full material-ui bundle.
-      root.children.push(mkTplComponent(muiIcon, component.variants[0]));
+      // Inserting MIcon without explicit name arg defaults to ["Search"].
+      const iconTpl = mkTplComponent(muiIcon, component.variants[0]);
+      root.children.push(iconTpl);
       commit(root, "children");
-      expect(changed.mock.lastCall?.[0]).toEqual([{ name: "material-ui", identity: "material-ui" }]);
+      expect(changed.mock.lastCall?.[0]).toEqual([{ name: "material-ui", identity: "material-ui", iconNames: ["Search"] }]);
       expect(usesMaterialUiIconInSite(site)).toBe(true);
+      expect(collectMuiIconsInSite(site)).toEqual(["Search"]);
 
-      // Removing MIcon returns to slim.
+      // Removing MIcon returns to iconNames: [].
       root.children.pop();
       commit(root, "children");
-      expect(changed.mock.lastCall?.[0]).toEqual([{ name: "material-ui", identity: "material-ui", canvasSlim: true }]);
+      expect(changed.mock.lastCall?.[0]).toEqual([{ name: "material-ui", identity: "material-ui", iconNames: [] }]);
       expect(usesMaterialUiIconInSite(site)).toBe(false);
+      expect(collectMuiIconsInSite(site)).toEqual([]);
 
-      // Transitive customFunctions forces full bundle conservatively.
+      // Transitive customFunctions omits iconNames (full icons map).
       const extraSite = createSite();
       extraSite.customFunctions.push(new CustomFunction({ namespace: null, importName: "dyn", importPath: "test", defaultExport: false, params: [], isQuery: false, isMutation: false, displayName: null }));
       muiSite.projectDependencies.push(new ProjectDependency({ uuid: "dep-extra", projectId: "proj-extra", pkgId: "pkg-extra", version: "1", name: "extra", site: extraSite }));
       commit(muiSite, "projectDependencies");
       expect(changed.mock.lastCall?.[0]).toEqual([{ name: "material-ui", identity: "material-ui" }]);
       expect(usesMaterialUiIconInSite(site)).toBe(true);
+      expect(collectMuiIconsInSite(site)).toBeUndefined();
+    } finally {
+      owner.dispose();
+      models.dispose();
+    }
+  });
+
+  it("collects exact sorted iconNames for antd-icons and falls back to full on opaque or unknown icon names", () => {
+    DEVFLAGS.hostLessComponents = originalPackages;
+    const iconsInfo = new HostLessPackageInfo({
+      name: "antd-icons",
+      npmPkg: ["@ant-design/icons"],
+      cssImport: [],
+      deps: [],
+      registerCalls: [],
+      minimumReactVersion: "18.0.0",
+    });
+    const plusIcon = mkCodeComponent("plasmic-antd-icon-PlusOutlined", { name: "plasmic-antd-icon-PlusOutlined", importPath: "@ant-design/icons", props: {} }, {});
+    const searchIcon = mkCodeComponent("plasmic-antd-icon-SearchOutlined", { name: "plasmic-antd-icon-SearchOutlined", importPath: "@ant-design/icons", props: {} }, {});
+    const weirdIcon = mkCodeComponent("custom-icon-without-prefix", { name: "custom-icon-without-prefix", importPath: "@ant-design/icons", props: {} }, {});
+    ensure(plusIcon.codeComponentMeta, "plus meta").isHostLess = true;
+    ensure(searchIcon.codeComponentMeta, "search meta").isHostLess = true;
+    ensure(weirdIcon.codeComponentMeta, "weird meta").isHostLess = true;
+    const iconsSite = createSite({ hostLessPackageInfo: iconsInfo });
+    iconsSite.components.push(plusIcon, searchIcon, weirdIcon);
+
+    const root = mkTplTagX("div");
+    root.vsettings.push(mkVariantSetting({ variants: [] }));
+    const component = mkComponent({ name: "Page", type: ComponentType.Plain, tplTree: root });
+    const site = createSite();
+    site.components.push(component);
+    site.projectDependencies.push(new ProjectDependency({ uuid: "dep-icons", projectId: "proj-icons", pkgId: "pkg-icons", version: "1", name: "antd-icons", site: iconsSite }));
+    const frame = mkArenaFrame({ site, component, name: "Page", width: 393, height: 852 });
+    const models = new ModelSnapshots();
+    const listeners = new Set<(event: ModelCommit) => void>();
+    const studio = {
+      site,
+      modelSnapshots: models,
+      subscribeModelChanges: (listener: (event: ModelCommit) => void) => {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+    } as unknown as StudioCtx;
+    const changed = vi.fn<(requests: readonly HostLessPackageRequest[]) => void>();
+    const owner = new CanvasHostlessInputs(studio, changed, frame);
+    const commit = (inst: ObjInst, field: string) => {
+      const changes: ModelChange[] = [{ type: "update", oldValue: undefined, newValue: Reflect.get(inst, field), changeNode: { inst, field } }];
+      models.sync(changes);
+      listeners.forEach((listener) => listener({ type: "commit", summary: { changes } as ChangeSummary }));
+    };
+
+    try {
+      root.children.push(mkTplComponent(searchIcon, component.variants[0]));
+      commit(root, "children");
+      expect(changed.mock.lastCall?.[0]).toEqual([
+        { name: "antd-icons", identity: "antd-icons", iconNames: ["SearchOutlined"] },
+      ]);
+      expect(collectAntdIconsInSite(site)).toEqual(["SearchOutlined"]);
+
+      // Adding PlusOutlined updates sorted iconNames.
+      root.children.push(mkTplComponent(plusIcon, component.variants[0]));
+      commit(root, "children");
+      expect(changed.mock.lastCall?.[0]).toEqual([
+        { name: "antd-icons", identity: "antd-icons", iconNames: ["PlusOutlined", "SearchOutlined"] },
+      ]);
+      expect(collectAntdIconsInSite(site)).toEqual(["PlusOutlined", "SearchOutlined"]);
+
+      // Unexpected component prefix falls back to full bundle (iconNames omitted).
+      root.children.push(mkTplComponent(weirdIcon, component.variants[0]));
+      commit(root, "children");
+      expect(changed.mock.lastCall?.[0]).toEqual([{ name: "antd-icons", identity: "antd-icons" }]);
+      expect(collectAntdIconsInSite(site)).toBeUndefined();
+
+      // Removing weird icon restores subset mode.
+      root.children.pop();
+      commit(root, "children");
+      expect(changed.mock.lastCall?.[0]).toEqual([
+        { name: "antd-icons", identity: "antd-icons", iconNames: ["PlusOutlined", "SearchOutlined"] },
+      ]);
+
+      // Adding customFunctions forces full bundle conservatively.
+      site.customFunctions.push(new CustomFunction({ namespace: null, importName: "dyn", importPath: "test", defaultExport: false, params: [], isQuery: false, isMutation: false, displayName: null }));
+      commit(site, "customFunctions");
+      expect(changed.mock.lastCall?.[0]).toEqual([{ name: "antd-icons", identity: "antd-icons" }]);
+      expect(collectAntdIconsInSite(site)).toBeUndefined();
+    } finally {
+      owner.dispose();
+      models.dispose();
+    }
+  });
+
+  it("collects static MIcon names across multiple variant settings and falls back on dynamic variant arg", () => {
+    DEVFLAGS.hostLessComponents = originalPackages;
+    const info = new HostLessPackageInfo({ name: "material-ui", npmPkg: [], cssImport: [], deps: [], registerCalls: [], minimumReactVersion: null });
+    const site = createSite();
+    const muiSite = createSite({ hostLessPackageInfo: info });
+    const nameParam = mkParam({ name: "name", paramType: "prop", type: typeFactory.text() });
+    const muiIcon = mkCodeComponent("plasmic-material-ui-m-icon", { name: "plasmic-material-ui-m-icon", importPath: "mui", props: {} }, {});
+    muiIcon.params.push(nameParam);
+    ensure(muiIcon.codeComponentMeta, "icon meta").isHostLess = true;
+    muiSite.components.push(muiIcon);
+    site.projectDependencies.push(new ProjectDependency({ uuid: "dep-mui", projectId: "proj-mui", pkgId: "pkg-mui", version: "1", name: "material-ui", site: muiSite }));
+    const root = mkTplTagX("div");
+    root.vsettings.push(mkVariantSetting({ variants: [] }));
+    const component = mkComponent({ name: "Mobile", type: ComponentType.Plain, tplTree: root });
+    const hoverVariant = mkVariant({ name: "Hover" });
+    component.variants.push(hoverVariant);
+    site.components.push(component);
+    const frame = mkArenaFrame({ site, component, name: "Mobile", width: 393, height: 852 });
+    const iconTpl = mkTplComponent(muiIcon, component.variants[0]);
+    iconTpl.vsettings[0].args.push(new Arg({ param: nameParam, expr: new CustomCode({ code: JSON.stringify("Home"), fallback: null }) }));
+    const hoverVs = mkVariantSetting({ variants: [hoverVariant] });
+    hoverVs.args.push(new Arg({ param: nameParam, expr: new CustomCode({ code: JSON.stringify("Close"), fallback: null }) }));
+    iconTpl.vsettings.push(hoverVs);
+    root.children.push(iconTpl);
+
+    const models = new ModelSnapshots();
+    const listeners = new Set<(event: ModelCommit) => void>();
+    const studio = {
+      site,
+      modelSnapshots: models,
+      subscribeModelChanges: (listener: (event: ModelCommit) => void) => {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+    } as unknown as StudioCtx;
+    const changed = vi.fn<(requests: readonly HostLessPackageRequest[]) => void>();
+    const owner = new CanvasHostlessInputs(studio, changed, frame);
+    try {
+      expect(changed.mock.lastCall?.[0]).toEqual([{ name: "material-ui", identity: "material-ui", iconNames: ["Close", "Home"] }]);
+      expect(collectMuiIconsInSite(site)).toEqual(["Close", "Home"]);
+
+      // Dynamic expression in a non-base variant forces full icon set conservatively.
+      hoverVs.args[0].expr = new CustomCode({ code: "ctx.iconName", fallback: null });
+      const changes: ModelChange[] = [{ type: "update", oldValue: undefined, newValue: hoverVs.args[0].expr, changeNode: { inst: hoverVs.args[0], field: "expr" } }];
+      models.sync(changes);
+      listeners.forEach((listener) => listener({ type: "commit", summary: { changes } as ChangeSummary }));
+      expect(changed.mock.lastCall?.[0]).toEqual([{ name: "material-ui", identity: "material-ui" }]);
+      expect(collectMuiIconsInSite(site)).toBeUndefined();
     } finally {
       owner.dispose();
       models.dispose();

@@ -1,6 +1,6 @@
 import { useViewVariants } from "@/wab/client/studio-ctx/variant-state";
 import { useShallow } from "zustand/react/shallow";
-import { useStudioSelection, useViewSelection } from "@/wab/client/studio-ctx/selection-state";
+import { useFocusedViewCtx, useViewSelection } from "@/wab/client/studio-ctx/selection-state";
 import { reportError } from "@/wab/client/ErrorNotifications";
 import S from "@/wab/client/components/sidebar-tabs/ColumnsSection.module.scss";
 import { FlexContainerControls } from "@/wab/client/components/sidebar-tabs/FlexContainerControls";
@@ -56,16 +56,21 @@ export const ColumnsPanelSection = React.memo(function ColumnsPanelSection(
   const { tpl, expsProvider } = props;
   const childrenLength = props.tpl.children.length;
   const studioCtx = props.studioCtx;
-  useStudioSelection(studioCtx, (state) => state.view);
   const viewCtx = ensure(
-    studioCtx.focusedViewCtx(),
+    useFocusedViewCtx(studioCtx),
     "must have focused viewctx",
   );
-  useViewVariants(viewCtx, useShallow((variantState) => [variantState.frames, variantState.global]));
-  useViewSelection(viewCtx, (state) => state.context);
+  const viewVariants = useViewVariants(viewCtx, useShallow((variantState) => [variantState.frames, variantState.global] as const));
+  const selectionContext = useViewSelection(viewCtx, (state) => state.context);
   const inputs = useTargetedStylePanelInputs(studioCtx, { kind: "columns", view: viewCtx, tpl });
-  if (!inputs.active) { return null; }
-  const effectiveVs = viewCtx.effectiveCurrentVariantSetting(tpl);
+  const effectiveVs = React.useMemo(
+    () =>
+      inputs.active && viewVariants && selectionContext !== undefined
+        ? viewCtx.effectiveCurrentVariantSetting(tpl)
+        : undefined,
+    [inputs.active, viewCtx, tpl, viewVariants, selectionContext],
+  );
+  if (!inputs.active || !effectiveVs) { return null; }
 
   if (!effectiveVs.columnsConfig) {
     // only capture the error, but don't crash the studio because of it

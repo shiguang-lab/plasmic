@@ -4,6 +4,7 @@ import { useFrameHeight } from "@/wab/client/studio-ctx/frame-heights";
 import { useFrameWidth } from "@/wab/client/studio-ctx/frame-width";
 import type { ArenaFrame } from "@/wab/shared/model/classes";
 import { useStudioSelection } from "@/wab/client/studio-ctx/selection-state";
+import { useShallow } from "zustand/react/shallow";
 import { useFrameSelectionBounds } from "@/wab/client/components/canvas/selection-bounds";
 import { useI18n } from "@/wab/client/i18n";
 import { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
@@ -15,11 +16,15 @@ export const FrameSelectionPanel = React.memo(function FrameSelectionPanel({
 }: {
   studioCtx: StudioCtx;
 }) {
-  useStudioSelection(studioCtx, (state) => state.frames);
+  const frames = useStudioSelection(
+    studioCtx,
+    useShallow((state) =>
+      state.frames.map((ref) => studioCtx.modelSnapshots.resolve(ref)),
+    ),
+  );
   const { t } = useI18n();
 
   const bounds = useFrameSelectionBounds(studioCtx);
-  const frames = studioCtx.focusedFrames();
   return (
     <Scrollbar
       scrollX={false}

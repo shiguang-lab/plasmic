@@ -5,7 +5,7 @@ import { useStudioRenderPolicy } from "@/wab/client/studio-ctx/studio-render-pol
 import { useStudioArena } from "@/wab/client/studio-ctx/arena-state";
 import { useShallow } from "zustand/react/shallow";
 import { useStore } from "zustand";
-import { useStudioSelection } from "@/wab/client/studio-ctx/selection-state";
+import { useFocusedViewCtx } from "@/wab/client/studio-ctx/selection-state";
 import { runEditorViewMenuAction } from "@/wab/client/components/top-bar/editor-view-menu";
 import {
   DefaultViewButtonProps,
@@ -87,8 +87,7 @@ const ViewButton = React.memo(function ViewButton(props: ViewButtonProps) {
     studioCtx.uiEnvironment.store,
     (state) => state.contentEditorMode,
   );
-  useStudioSelection(studioCtx, (state) => state.view);
-  const vc = studioCtx.focusedViewCtx();
+  const vc = useFocusedViewCtx(studioCtx);
   const showMultiplayerSelections = useStudioOverlayState(studioCtx, (state) => state.multiplayerSelections);
   const showAncestorsHoverBoxes = useStudioOverlayState(studioCtx, (state) => state.ancestorsHoverBoxes);
   const showCommentsOverlay = useStudioOverlayState(studioCtx, (state) => state.commentsOverlay);

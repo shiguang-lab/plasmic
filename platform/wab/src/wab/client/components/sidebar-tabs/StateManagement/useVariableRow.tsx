@@ -1,6 +1,6 @@
 import { useVariableRowInputs, type VariableRowSnapshot } from "@/wab/client/studio-ctx/state-management-inputs";
 import { useInspectorStateValue } from "@/wab/client/studio-ctx/inspector-state";
-import { useStudioSelection } from "@/wab/client/studio-ctx/selection-state";
+import { useFocusedViewCtx } from "@/wab/client/studio-ctx/selection-state";
 import { COMMANDS } from "@/wab/client/commands/command";
 import { MenuBuilder } from "@/wab/client/components/menu-builder";
 import {
@@ -101,9 +101,9 @@ export function useVariableRow({
     menuButton: { menu: React.JSX.Element };
   };
 } {
-  useStudioSelection(studioCtx, (selection) => selection.view);
+  const focusedViewCtx = useFocusedViewCtx(studioCtx);
   const vc = ensure(
-    viewCtx || studioCtx.focusedViewCtx(),
+    viewCtx || focusedViewCtx,
     "Must have a focusedViewCtx",
   );
 

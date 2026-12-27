@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { JSDOM } = require("jsdom");
 
-for (const suffix of ["", "-v2"]) {
+for (const suffix of ["-v2"]) {
   test(`icons are loaded only by the installed library${suffix}`, () => {
     const dom = new JSDOM('<div id="root"></div>', {
       url: "http://localhost/",
@@ -28,7 +28,12 @@ for (const suffix of ["", "-v2"]) {
         0,
         "the default host and Antd 6 have no icon library",
       );
-      evaluate(path.join(__dirname, "build", `antd-icons${suffix}.js`));
+      evaluate(path.join(__dirname, "build", `antd-icons-canvas${suffix}.js`));
+      assert.equal(icons().length, 0, "the shell registers zero icons on load");
+      const iconData = JSON.parse(
+        fs.readFileSync(path.join(__dirname, "build", "antd-icons-data.json"), "utf8"),
+      );
+      win.__PlasmicAntdIconsCanvas.register(iconData);
       assert.equal(icons().length, 848);
       assert(icons().every((entry) => entry.meta.thumbnailUrl === undefined), "built registrations do not duplicate icon previews");
       const plus = icons().find(

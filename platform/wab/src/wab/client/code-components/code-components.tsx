@@ -4,11 +4,10 @@ import { confirmRemovedCodeComponentVariants, confirmRemovedTokens, fixInvalidRe
 import { updateSiteCustomFunctions } from "@/wab/client/components/modals/customFunctionModals";
 import { reactConfirm } from "@/wab/client/components/quick-modals";
 import {
-  getHostLessPkg,
-  getSortedHostLessPkgs,
+  execHostLessPackageTarget,
+  getSortedHostLessPkgTargets,
   getVersionForCanvasPackages,
 } from "@/wab/client/components/studio/studio-bundles";
-import { scriptExec } from "@/wab/client/script-exec";
 import { getUiLocale } from "@/wab/client/i18n";
 import { UiText } from "@/wab/client/i18n/UiText";
 import { translate } from "@/wab/client/i18n/locales";
@@ -325,13 +324,20 @@ export async function maybeConvertToHostLessProject(studioCtx: StudioCtx) {
       await clearSite();
 
       // First, install the deps
-      for (const [_depName, depModule] of await getSortedHostLessPkgs(
-        getHostWindow(),
+      const hostWin = getHostWindow();
+      const pkgVersion = getVersionForCanvasPackages(hostWin);
+      for (const [depIdentity, depTarget] of await getSortedHostLessPkgTargets(
+        hostWin,
         studioCtx.appCtx.api,
         pkg.deps,
-        getVersionForCanvasPackages(getHostWindow()),
+        pkgVersion,
       )) {
-        scriptExec(getHostWindow(), depModule);
+        await execHostLessPackageTarget(
+          hostWin,
+          depIdentity,
+          depTarget,
+          studioCtx.appCtx.topFrameApi?.registerCanvasScript,
+        );
       }
       studioCtx.codeComponentsRegistry.clear();
       await syncCodeComponentsAndHandleErrors(studioCtx, { force: true });
@@ -356,15 +362,19 @@ export async function maybeConvertToHostLessProject(studioCtx: StudioCtx) {
       const depLibs = new Set(studioCtx.site.codeLibraries);
 
       // Now install the actual package
-      scriptExec(
-        getHostWindow(),
-        await getHostLessPkg(
-          getHostWindow(),
+      for (const [pkgIdentity, pkgTarget] of await getSortedHostLessPkgTargets(
+        hostWin,
         studioCtx.appCtx.api,
-          pkg.name,
-          getVersionForCanvasPackages(getHostWindow()),
-        ),
-      );
+        [pkg.name],
+        pkgVersion,
+      )) {
+        await execHostLessPackageTarget(
+          hostWin,
+          pkgIdentity,
+          pkgTarget,
+          studioCtx.appCtx.topFrameApi?.registerCanvasScript,
+        );
+      }
       studioCtx.codeComponentsRegistry.clear();
       await syncCodeComponentsAndHandleErrors(studioCtx, { force: true });
       assert(

@@ -14,6 +14,7 @@ export async function prepareCanvasPackages(directory) {
   const names = (await readdir(directory)).sort();
   const aliases = Object.create(null);
   const stored = new Set();
+  const licenseBannerRe = /\/\*! For license information please see ([\w.-]+) \*\//g;
   async function store(name, data) {
     const file = createHash("sha256").update(data).digest("hex") + path.extname(name);
     if (!stored.has(file)) {
@@ -27,10 +28,13 @@ export async function prepareCanvasPackages(directory) {
   for (const name of names.filter(name => name.endsWith(".txt"))) {
     await store(name, await readFile(path.join(directory, name)));
   }
+  for (const name of names.filter(name => name.endsWith(".json") && name !== "aliases.json")) {
+    await store(name, await readFile(path.join(directory, name)));
+  }
   for (const name of names.filter(name => name.endsWith(".js"))) {
     const text = await readFile(path.join(directory, name), "utf8");
     const script = stripSourceMap(text).replace(
-      /^\/\*! For license information please see ([\w.-]+) \*\//,
+      licenseBannerRe,
       (banner, license) => aliases[license] ? banner.replace(license, aliases[license]) : banner,
     );
     await store(name, script);

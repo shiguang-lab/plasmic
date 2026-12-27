@@ -8,7 +8,7 @@ import { useStore } from "zustand";
 import { useViewVariants } from "@/wab/client/studio-ctx/variant-state";
 import { useEditingTextContext } from "@/wab/client/studio-ctx/editing-text-state";
 import { useShallow } from "zustand/react/shallow";
-import { useStudioSelection, useViewSelection } from "@/wab/client/studio-ctx/selection-state";
+import { useFocusedViewCtx, useViewSelection } from "@/wab/client/studio-ctx/selection-state";
 import { useInspectorCanvasEnv } from "@/wab/client/studio-ctx/inspector-state";
 import ContextMenuIndicator from "@/wab/client/components/ContextMenuIndicator/ContextMenuIndicator";
 import { DataPickerEditor } from "@/wab/client/components/sidebar-tabs/ComponentProps/DataPickerEditor";
@@ -118,8 +118,7 @@ function TypographySection_(props: {
     props;
 
   const sc = expsProvider.studioCtx;
-  useStudioSelection(sc, (state) => state.view);
-  const vc = sc.focusedViewCtx();
+  const vc = useFocusedViewCtx(sc);
   const tpl =
     expsProvider instanceof TplExpsProvider ? expsProvider.tpl : undefined;
   const canEditProject = useStore(sc.uiEnvironment.store, (state) => state.canEditProject);
