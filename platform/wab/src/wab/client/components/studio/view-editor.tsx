@@ -294,15 +294,19 @@ private scheduleDragMove = (
 };
 private scrollRafId?: number;
 private flushPendingScroll = () => {
+    const viewportCtx = this.props.studioCtx.viewportCtx;
     if (this.scrollRafId !== undefined) {
       cancelAnimationFrame(this.scrollRafId);
       this.scrollRafId = undefined;
-      const viewportCtx = this.props.studioCtx.viewportCtx;
       if (!this.disposed && this.canvasClipper && viewportCtx) {
         viewportCtx.setScroll(
           new Pt(this.canvasClipper.scrollLeft, this.canvasClipper.scrollTop),
         );
       }
+      return;
+    }
+    if (!this.disposed && viewportCtx) {
+      viewportCtx.flushPendingDomScroll();
     }
   };
 private flushPendingPan = () => {
@@ -540,8 +544,8 @@ initializeCanvas = (canvasClipper: HTMLElement | null) => {
 
     this.listeners.push(this.bindCanvasInputs(canvasStage));
     if (canvasSpacer) {
-      // Flush any deferred zoom spacer in capture phase so OverlayScrollbars
-      // reads up-to-date scroll bounds before starting a thumb drag.
+      // Flush pending wheel deltas and any deferred zoom spacer in capture phase
+      // so OverlayScrollbars reads up-to-date scroll bounds before starting a thumb drag.
       this.registerListener(
         "pointerdown",
         (event) => {
@@ -549,6 +553,8 @@ initializeCanvas = (canvasClipper: HTMLElement | null) => {
             event.target instanceof Element &&
             event.target.closest(".canvas-editor__canvas-scrollbar .os-scrollbar")
           ) {
+            this.props.studioCtx.clearWheelZoomState();
+            this.props.studioCtx.flushPendingWheelScroll();
             this.props.studioCtx.viewportCtx?.flushPendingSpacer();
           }
         },
@@ -713,10 +719,14 @@ initializeCanvas = (canvasClipper: HTMLElement | null) => {
             });
             return;
           }
-          canvasClipper.scrollLeft = scroll.x;
-          canvasClipper.scrollTop = scroll.y;
+          canvasClipper.scrollTo({
+            left: scroll.x,
+            top: scroll.y,
+            behavior: "instant",
+          });
           return new Pt(canvasClipper.scrollLeft, canvasClipper.scrollTop);
         },
+        getScroll: () => new Pt(canvasClipper.scrollLeft, canvasClipper.scrollTop),
         scrollBy: (scroll, smooth) => {
           const prevLeft = canvasClipper.scrollLeft;
           const prevTop = canvasClipper.scrollTop;
@@ -731,6 +741,7 @@ initializeCanvas = (canvasClipper: HTMLElement | null) => {
               canvasClipper.scrollTop - prevTop,
             );
           }
+          return undefined;
         },
       },
       initialArena: initArena,
@@ -785,9 +796,12 @@ initializeCanvas = (canvasClipper: HTMLElement | null) => {
 
     this.onClipperScrollListener = () => {
       if (!this.disposed && this.canvasClipper === canvasClipper) {
-        viewportCtx.syncLayerToScroll(
+        const shouldSchedule = viewportCtx.syncLayerToScroll(
           new Pt(canvasClipper.scrollLeft, canvasClipper.scrollTop),
         );
+        if (!shouldSchedule) {
+          return;
+        }
       }
       if (this.scrollRafId !== undefined) {
         return;
@@ -1306,6 +1320,8 @@ private async handleMouseDown(
       e.target instanceof Element &&
       e.target.closest(".canvas-editor__canvas-scrollbar .os-scrollbar")
     ) {
+      this.props.studioCtx.clearWheelZoomState();
+      this.props.studioCtx.flushPendingWheelScroll();
       this.props.studioCtx.viewportCtx?.flushPendingSpacer();
       return;
     }

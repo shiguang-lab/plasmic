@@ -756,6 +756,7 @@ describe("ViewportCtx decoupled layer transform (Option B)", () => {
   it("avoids a 1-frame layer jump when padding grows on pan edge expansion", () => {
     const applyLayerTransform = vi.fn();
     const dom = mock<DomActions>({ applyLayerTransform });
+    dom.scrollTo.mockImplementation((pt) => pt);
     const ctx = new ViewportCtx({
       dom,
       initialArena: pageArena,
@@ -764,17 +765,20 @@ describe("ViewportCtx decoupled layer transform (Option B)", () => {
     });
     try {
       ctx.setArenaScalerSize(new Pt(2000, 1500));
-      const beforeTranslate = applyLayerTransform.mock.calls.at(-1)?.[0] as Pt;
+      const beforeWorld = ctx.visibleScalerBox().topLeft();
       applyLayerTransform.mockClear();
-      dom.scrollBy.mockClear();
+      dom.scrollTo.mockClear();
 
       ctx.scrollBy(new Pt(-50, 0));
-      expect(dom.scrollBy).toHaveBeenCalledTimes(2);
-      // Layer translate must NOT jump by the extraPadding chunk before the DOM scroll event arrives.
-      const lastCall = applyLayerTransform.mock.calls.at(-1);
-      if (lastCall) {
-        expect((lastCall[0] as Pt).equals(beforeTranslate)).toBe(true);
-      }
+      expect(dom.scrollTo).toHaveBeenCalledTimes(1);
+      expect(dom.scrollTo).toHaveBeenCalledWith(ctx.scroll(), false);
+      expect(ctx.visibleScalerBox().topLeft()).toEqual(
+        beforeWorld.moveBy(-50, 0),
+      );
+      const lastTranslate = applyLayerTransform.mock.calls.at(-1)?.[0] as Pt;
+      expect(lastTranslate.equals(ctx.canvasPadding().sub(ctx.scroll()))).toBe(
+        true,
+      );
     } finally {
       vi.runAllTimers();
       ctx.dispose();
@@ -913,7 +917,7 @@ describe("ViewportCtx decoupled layer transform (Option B)", () => {
     const applyLayerTransform = vi.fn();
     const setTransforming = vi.fn();
     const dom = mock<DomActions>({ applyLayerTransform, setTransforming });
-    dom.scrollBy.mockImplementation((delta) => delta);
+    dom.scrollTo.mockImplementation((pt) => pt);
     const ctx = new ViewportCtx({
       dom,
       initialArena: pageArena,
@@ -931,15 +935,429 @@ describe("ViewportCtx decoupled layer transform (Option B)", () => {
       const panTranslate = applyLayerTransform.mock.calls[0]?.[0] as Pt;
       expect(panTranslate.equals(ctx.canvasPadding().sub(new Pt(40, 25)))).toBe(true);
 
-      // Sync scroll helper moves layer immediately and skips duplicate update during smooth transitions.
+      // Echo of our own DOM write is ignored; real user scroll moves the layer immediately.
       applyLayerTransform.mockClear();
-      ctx.syncLayerToScroll(new Pt(60, 40));
+      expect(ctx.syncLayerToScroll(new Pt(40, 25))).toBe(false);
+      expect(applyLayerTransform).not.toHaveBeenCalled();
+
+      expect(ctx.syncLayerToScroll(new Pt(60, 40))).toBe(true);
       expect(applyLayerTransform).toHaveBeenCalledTimes(1);
       expect((applyLayerTransform.mock.calls[0]?.[0] as Pt).equals(ctx.canvasPadding().sub(new Pt(60, 40)))).toBe(true);
 
       setTransforming.mockClear();
       vi.runAllTimers();
       expect(setTransforming).toHaveBeenCalledWith(false);
+    } finally {
+      vi.runAllTimers();
+      ctx.dispose();
+    }
+  });
+
+  it("keeps snapshot.scroll and extraPadding exact across alternating edge pans without waiting for scroll events", () => {
+    const applyLayerTransform = vi.fn();
+    let domScroll = Pt.zero();
+    const dom = mock<DomActions>({ applyLayerTransform });
+    dom.scrollTo.mockImplementation((pt) => {
+      domScroll = new Pt(Math.round(pt.x), Math.round(pt.y));
+      return domScroll;
+    });
+    const ctx = new ViewportCtx({
+      dom,
+      initialArena: pageArena,
+      initialClipperBox: new Box(0, 0, 1000, 600),
+      initialClipperScroll: Pt.zero(),
+    });
+    try {
+      ctx.setArenaScalerSize(new Pt(2000, 1500));
+      ctx.scrollTo(new Pt(40, 40));
+      const startWorld = ctx.visibleScalerBox().topLeft();
+      let expectedDeltaX = 0;
+
+      for (const dx of [-80, -80, 50, 50, -80, 50]) {
+        ctx.scrollBy(new Pt(dx, 0));
+        expectedDeltaX += dx;
+        expect(ctx.scroll().equals(domScroll)).toBe(true);
+        expect(ctx.visibleScalerBox().left()).toBeCloseTo(
+          startWorld.x + expectedDeltaX,
+        );
+        const lastTranslate = applyLayerTransform.mock.calls.at(-1)?.[0] as Pt;
+        expect(lastTranslate.equals(ctx.canvasPadding().sub(ctx.scroll()))).toBe(
+          true,
+        );
+      }
+      // Only a single 4x clipper chunk should have been added.
+      expect(ctx.store.getState().extraPadding.x).toBe(4000);
+    } finally {
+      vi.runAllTimers();
+      ctx.dispose();
+    }
+  });
+
+  it("preserves sub-pixel wheel pan deltas even when DOM scrollLeft snaps to integers", () => {
+    const applyLayerTransform = vi.fn();
+    let domScroll = Pt.zero();
+    const dom = mock<DomActions>({ applyLayerTransform });
+    dom.scrollTo.mockImplementation((pt) => {
+      domScroll = new Pt(Math.round(pt.x), Math.round(pt.y));
+      return domScroll;
+    });
+    const ctx = new ViewportCtx({
+      dom,
+      initialArena: pageArena,
+      initialClipperBox: new Box(0, 0, 1000, 600),
+      initialClipperScroll: Pt.zero(),
+    });
+    try {
+      ctx.setArenaScalerSize(new Pt(2000, 1500));
+      ctx.scrollTo(new Pt(500, 300));
+
+      for (let i = 0; i < 10; i++) {
+        ctx.scrollBy(new Pt(0.3, 0));
+        // Browser emits rounded echo of previous write — must not reset fractional scroll.
+        expect(ctx.syncLayerToScroll(domScroll)).toBe(false);
+        ctx.setScroll(domScroll);
+      }
+      expect(ctx.scroll().x).toBeCloseTo(503);
+      expect(domScroll.x).toBe(503);
+    } finally {
+      vi.runAllTimers();
+      ctx.dispose();
+    }
+  });
+
+  it("flushes spacerDirty after zoom settles even if panning continues", () => {
+    const applyLayerTransform = vi.fn();
+    const dom = mock<DomActions>({ applyLayerTransform });
+    dom.scrollTo.mockImplementation((pt) => pt);
+    const ctx = new ViewportCtx({
+      dom,
+      initialArena: pageArena,
+      initialClipperBox: new Box(0, 0, 1000, 600),
+      initialClipperScroll: Pt.zero(),
+    });
+    try {
+      ctx.setArenaScalerSize(new Pt(2000, 1500));
+      ctx.scaleAtMidPt(0.8);
+      expect(ctx.isSpacerDirty()).toBe(true);
+      dom.scrollTo.mockClear();
+
+      // Pan continuously every 80ms for 400ms (past the 200ms zoom flush timer).
+      for (let i = 0; i < 5; i++) {
+        vi.advanceTimersByTime(80);
+        ctx.scrollBy(new Pt(i % 2 === 0 ? -40 : 40, 15));
+      }
+      expect(ctx.isSpacerDirty()).toBe(false);
+      expect(dom.scrollTo).toHaveBeenCalled();
+    } finally {
+      vi.runAllTimers();
+      ctx.dispose();
+    }
+  });
+
+  it("breaks out of smooth transition on a small (<= 1px) scrollBy", () => {
+    const applyLayerTransform = vi.fn();
+    const dom = mock<DomActions>({ applyLayerTransform });
+    dom.scrollTo.mockImplementation((pt) => new Pt(Math.round(pt.x), Math.round(pt.y)));
+    const ctx = new ViewportCtx({
+      dom,
+      initialArena: pageArena,
+      initialClipperBox: new Box(0, 0, 1000, 600),
+      initialClipperScroll: Pt.zero(),
+    });
+    try {
+      ctx.setArenaScalerSize(new Pt(2000, 1500));
+      ctx.enqueueTransform(0.7, new Pt(500, 300), true);
+      expect(applyLayerTransform.mock.calls.at(-1)?.[2]).toBe(true);
+
+      // Echo of smooth snap must not cancel the transition.
+      applyLayerTransform.mockClear();
+      expect(ctx.syncLayerToScroll(new Pt(500, 300))).toBe(false);
+      ctx.setScroll(new Pt(500, 300));
+      expect(applyLayerTransform).not.toHaveBeenCalled();
+
+      // Even a sub-pixel user pan immediately cancels smooth transition and moves cleanly.
+      ctx.scrollBy(new Pt(0.6, 0));
+      expect(applyLayerTransform).toHaveBeenCalledTimes(1);
+      expect(applyLayerTransform.mock.calls[0]?.[2]).toBe(false);
+      expect(ctx.scroll().x).toBeCloseTo(500.6);
+    } finally {
+      vi.runAllTimers();
+      ctx.dispose();
+    }
+  });
+
+  it("reconciles pending user DOM scroll before the next scrollBy or transform", () => {
+    const applyLayerTransform = vi.fn();
+    let domScroll = Pt.zero();
+    const dom = mock<DomActions>({ applyLayerTransform });
+    dom.scrollTo.mockImplementation((pt) => {
+      domScroll = pt;
+      return domScroll;
+    });
+    const ctx = new ViewportCtx({
+      dom,
+      initialArena: pageArena,
+      initialClipperBox: new Box(0, 0, 1000, 600),
+      initialClipperScroll: Pt.zero(),
+    });
+    try {
+      ctx.setArenaScalerSize(new Pt(2000, 1500));
+      ctx.scrollTo(new Pt(100, 100));
+
+      // Simulate native scrollbar drag before rAF setScroll runs.
+      domScroll = new Pt(450, 320);
+      expect(ctx.syncLayerToScroll(domScroll)).toBe(true);
+
+      // Same-frame wheel pan must start from (450, 320), not stale (100, 100).
+      ctx.scrollBy(new Pt(-50, 25));
+      expect(ctx.scroll().equals(new Pt(400, 345))).toBe(true);
+      expect(domScroll.equals(new Pt(400, 345))).toBe(true);
+    } finally {
+      vi.runAllTimers();
+      ctx.dispose();
+    }
+  });
+
+  it("reconciles clamped DOM scroll on sidebar resize synchronously", () => {
+    const applyLayerTransform = vi.fn();
+    const dom = mock<DomActions>({ applyLayerTransform });
+    dom.scrollBy.mockImplementation(() => Pt.zero());
+    const ctx = new ViewportCtx({
+      dom,
+      initialArena: pageArena,
+      initialClipperBox: new Box(0, 0, 1000, 600),
+      initialClipperScroll: Pt.zero(),
+    });
+    try {
+      ctx.setArenaScalerSize(new Pt(2000, 1500));
+      ctx.setClipperBox(new Box(0, 0, 800, 600));
+      expect(ctx.scroll().equals(Pt.zero())).toBe(true);
+      const lastTranslate = applyLayerTransform.mock.calls.at(-1)?.[0] as Pt;
+      expect(lastTranslate.equals(ctx.canvasPadding())).toBe(true);
+    } finally {
+      vi.runAllTimers();
+      ctx.dispose();
+    }
+  });
+
+  it("keeps zoom anchor exact when zooming immediately after an edge-expanding scrollBy", () => {
+    const applyLayerTransform = vi.fn();
+    const dom = mock<DomActions>({ applyLayerTransform });
+    dom.scrollTo.mockImplementation((pt) => pt);
+    const ctx = new ViewportCtx({
+      dom,
+      initialArena: pageArena,
+      initialClipperBox: new Box(0, 0, 1000, 600),
+      initialClipperScroll: Pt.zero(),
+    });
+    try {
+      ctx.setArenaScalerSize(new Pt(2000, 1500));
+      ctx.scrollTo(new Pt(40, 40));
+
+      ctx.scrollBy(new Pt(-100, 0));
+      const pointer = new Pt(500, 300);
+      const anchor = ctx.clientToScaler(pointer);
+      ctx.scaleAtFixedPt(1.5, anchor, pointer);
+      expect(ctx.scalerToClient(anchor).x).toBeCloseTo(pointer.x);
+      expect(ctx.scalerToClient(anchor).y).toBeCloseTo(pointer.y);
+    } finally {
+      vi.runAllTimers();
+      ctx.dispose();
+    }
+  });
+
+  it("ignores stale queued programmatic scroll echoes without blocking real track jumps back", () => {
+    const applyLayerTransform = vi.fn();
+    let domScroll = Pt.zero();
+    const dom = mock<DomActions>({ applyLayerTransform });
+    dom.getScroll = () => domScroll;
+    dom.scrollTo.mockImplementation((pt) => {
+      domScroll = new Pt(Math.round(pt.x), Math.round(pt.y));
+      return domScroll;
+    });
+    const ctx = new ViewportCtx({
+      dom,
+      initialArena: pageArena,
+      initialClipperBox: new Box(0, 0, 1000, 600),
+      initialClipperScroll: Pt.zero(),
+    });
+    try {
+      ctx.setArenaScalerSize(new Pt(2000, 1500));
+      ctx.scrollTo(new Pt(100, 100));
+      ctx.scrollBy(new Pt(40, 0));
+      expect(domScroll).toEqual(new Pt(140, 100));
+
+      // Delayed echo from the first write while DOM is already at (140, 100) must be ignored.
+      applyLayerTransform.mockClear();
+      expect(ctx.syncLayerToScroll(new Pt(100, 100))).toBe(false);
+      expect(applyLayerTransform).not.toHaveBeenCalled();
+
+      // A real user jump back to (100, 100) where DOM itself moved to (100, 100) must be honored.
+      domScroll = new Pt(100, 100);
+      expect(ctx.syncLayerToScroll(domScroll)).toBe(true);
+      ctx.scrollBy(new Pt(10, 0));
+      expect(ctx.scroll()).toEqual(new Pt(110, 100));
+      expect(domScroll).toEqual(new Pt(110, 100));
+    } finally {
+      vi.runAllTimers();
+      ctx.dispose();
+    }
+  });
+
+  it("clears pendingDomScroll across zoom so stale pre-zoom scroll never teleports later", () => {
+    const applyLayerTransform = vi.fn();
+    let domScroll = Pt.zero();
+    const dom = mock<DomActions>({ applyLayerTransform });
+    dom.scrollTo.mockImplementation((pt) => {
+      domScroll = pt;
+      return domScroll;
+    });
+    const ctx = new ViewportCtx({
+      dom,
+      initialArena: pageArena,
+      initialClipperBox: new Box(0, 0, 1000, 600),
+      initialClipperScroll: Pt.zero(),
+    });
+    try {
+      ctx.setArenaScalerSize(new Pt(2000, 1500));
+      ctx.scrollTo(new Pt(300, 200));
+
+      // Queue a user scroll before entering a zoom gesture.
+      domScroll = new Pt(400, 200);
+      expect(ctx.syncLayerToScroll(domScroll)).toBe(true);
+
+      // Zoom flushes pendingDomScroll before computing the anchor.
+      ctx.scaleAtMidPt(1.5);
+      const afterZoom = ctx.scroll();
+      expect(ctx.isSpacerDirty()).toBe(true);
+      ctx.flushPendingSpacer();
+      expect(ctx.isSpacerDirty()).toBe(false);
+
+      // A subsequent scrollBy must continue from afterZoom, not revert to (400, 200).
+      ctx.scrollBy(new Pt(20, 0));
+      expect(ctx.scroll().x).toBeCloseTo(afterZoom.x + 20);
+      expect(ctx.scroll().y).toBeCloseTo(afterZoom.y);
+    } finally {
+      vi.runAllTimers();
+      ctx.dispose();
+    }
+  });
+
+  it("flushes a dirty spacer before running a smooth scrollBy", () => {
+    const applyLayerTransform = vi.fn();
+    const dom = mock<DomActions>({ applyLayerTransform });
+    dom.scrollTo.mockImplementation((pt) => pt);
+    const ctx = new ViewportCtx({
+      dom,
+      initialArena: pageArena,
+      initialClipperBox: new Box(0, 0, 1000, 600),
+      initialClipperScroll: Pt.zero(),
+    });
+    try {
+      ctx.setArenaScalerSize(new Pt(2000, 1500));
+      ctx.scaleAtMidPt(0.75);
+      expect(ctx.isSpacerDirty()).toBe(true);
+
+      dom.scrollTo.mockClear();
+      dom.scrollBy.mockClear();
+      ctx.scrollBy(new Pt(50, 0), { smooth: true });
+      expect(ctx.isSpacerDirty()).toBe(false);
+      expect(dom.scrollTo).toHaveBeenCalledTimes(1);
+      expect(dom.scrollBy).toHaveBeenCalledWith(new Pt(50, 0), true);
+    } finally {
+      vi.runAllTimers();
+      ctx.dispose();
+    }
+  });
+
+  it("expands scroll space with a right/bottom margin to prevent sub-pixel edge stalls", () => {
+    const applyLayerTransform = vi.fn();
+    let domScroll = Pt.zero();
+    let domArenaW = 0;
+    let domPaddingX = 0;
+    const dom = mock<DomActions>({ applyLayerTransform });
+    dom.updateArenaSize.mockImplementation((size) => {
+      domArenaW = size.x;
+    });
+    dom.updateCanvasPadding.mockImplementation((padding) => {
+      domPaddingX = padding.x;
+    });
+    dom.scrollTo.mockImplementation((pt) => {
+      // Simulate Chromium clamping maxScrollLeft ~2px below the theoretical float limit.
+      const domMaxX = Math.floor(domArenaW + 2 * domPaddingX - 1000) - 2;
+      domScroll = new Pt(Math.min(domMaxX, Math.round(pt.x)), Math.round(pt.y));
+      return domScroll;
+    });
+    const ctx = new ViewportCtx({
+      dom,
+      initialArena: pageArena,
+      initialClipperBox: new Box(0, 0, 1000, 600),
+      initialClipperScroll: Pt.zero(),
+    });
+    try {
+      ctx.setArenaScalerSize(new Pt(2000, 1500));
+      // Theoretical limit.x is 2000 + 2*950 - 1000 = 2900; simulated DOM limit is 2898.
+      ctx.scrollTo(new Pt(2897, 0));
+      ctx.scrollBy(new Pt(1.5, 0));
+      // Must expand before hitting the clamped 2898 DOM boundary.
+      expect(ctx.store.getState().extraPadding.x).toBe(4000);
+      expect(ctx.scroll().x).toBeCloseTo(6898.5);
+    } finally {
+      vi.runAllTimers();
+      ctx.dispose();
+    }
+  });
+
+  it("merges consecutive paddingResize intents and preserves programmatic intent during deferPublication", () => {
+    const applyLayerTransform = vi.fn();
+    const dom = mock<DomActions>({ applyLayerTransform });
+    dom.scrollBy.mockImplementation((delta) => delta);
+    const ctx = new ViewportCtx({
+      dom,
+      initialArena: pageArena,
+      initialClipperBox: new Box(0, 0, 1000, 600),
+      initialClipperScroll: Pt.zero(),
+    });
+    try {
+      ctx.setArenaScalerSize(new Pt(2000, 1500));
+      dom.scrollBy.mockClear();
+
+      ctx.deferPublication(() => {
+        ctx.setClipperBox(new Box(0, 0, 900, 600));
+        ctx.setClipperBox(new Box(0, 0, 800, 600));
+        ctx.setScroll(new Pt(10, 20));
+      });
+      expect(dom.scrollBy).toHaveBeenCalledTimes(1);
+      // Width shrank by 200px, padding ratio 0.95 -> delta -190px.
+      expect(dom.scrollBy).toHaveBeenCalledWith(new Pt(-190, 0), false);
+    } finally {
+      vi.runAllTimers();
+      ctx.dispose();
+    }
+  });
+
+  it("rolls back pendingDomSyncIntent when a transaction throws", () => {
+    const applyLayerTransform = vi.fn();
+    const dom = mock<DomActions>({ applyLayerTransform });
+    dom.scrollBy.mockImplementation((delta) => delta);
+    const ctx = new ViewportCtx({
+      dom,
+      initialArena: pageArena,
+      initialClipperBox: new Box(0, 0, 1000, 600),
+      initialClipperScroll: Pt.zero(),
+    });
+    try {
+      ctx.setArenaScalerSize(new Pt(2000, 1500));
+      dom.scrollBy.mockClear();
+
+      expect(() =>
+        ctx.transaction(() => {
+          ctx.setClipperBox(new Box(0, 0, 800, 600));
+          throw new Error("abort");
+        }),
+      ).toThrow("abort");
+
+      expect(dom.scrollBy).not.toHaveBeenCalled();
     } finally {
       vi.runAllTimers();
       ctx.dispose();

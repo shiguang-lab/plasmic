@@ -5165,6 +5165,8 @@ export class StudioCtx extends WithDbCtx {
   };
 
   startPanning = (e: MouseEvent) => {
+    this.wheelZoomState = undefined;
+    this.viewportCtx?.flushPendingDomScroll();
     this.flushPendingWheelScroll();
     const initScroll = this.viewportCtx!.scroll();
     this.panningState = {
@@ -5356,7 +5358,11 @@ export class StudioCtx extends WithDbCtx {
     this.pendingWheelScrollDeltaY = 0;
   };
 
-  private flushPendingWheelScroll = () => {
+  clearWheelZoomState = () => {
+    this.wheelZoomState = undefined;
+  };
+
+  flushPendingWheelScroll = () => {
     const dx = this.pendingWheelScrollDeltaX;
     const dy = this.pendingWheelScrollDeltaY;
     this.clearPendingWheelScroll();
@@ -5435,6 +5441,11 @@ export class StudioCtx extends WithDbCtx {
         : // If not on Mac OS and shift is pressed,
           // we swap deltas to scroll horizontally
           [e.deltaY * 0.5, e.deltaX * 0.5];
+
+    if (deltaX !== 0 || deltaY !== 0) {
+      // Do not reuse a prior zoom focal point after the user has scrolled.
+      this.wheelZoomState = undefined;
+    }
 
     this.pendingWheelScrollDeltaX += deltaX;
     this.pendingWheelScrollDeltaY += deltaY;
@@ -5542,6 +5553,7 @@ export class StudioCtx extends WithDbCtx {
   // Compute zoomState to keep the focus at clientX/clientY in the current
   // topmost window's viewport.
   doComputeZoomState = (clientPt: Pt) => {
+    this.viewportCtx?.flushPendingDomScroll();
     const scalerPt = this.viewportCtx!.clientToScaler(clientPt);
     return { clientPt, scalerPt };
   };

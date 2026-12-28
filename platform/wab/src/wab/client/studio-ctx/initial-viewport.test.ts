@@ -61,6 +61,7 @@ it.each(["saved", "hidden-clipper", "missing-frame", "missing-padding", "invalid
   })));
   const { studioCtx } = fakeStudioCtx({ site, topFrameApi, initialUrl: "/projects/test?arena_type=custom&arena=Overview" });
   const dom = mock<DomActions>();
+  dom.applyLayerTransform = undefined;
   const viewport = new ViewportCtx({ dom, initialArena: arena, initialClipperBox: new Box(0, 0, 1000, 800), initialClipperScroll: new Pt(0, 0) });
   studioCtx.viewportCtx = viewport;
   const zoom = vi.spyOn(viewport, "zoomToScalerBox");
@@ -156,6 +157,7 @@ it("restores the saved viewport against the recovered draft model on startup", a
     expect(studio.site.components.find(c => c.uuid === component.uuid)?.name).toBe("RecoveredComponent");
     expect(studio.initialRouteReady).toBe(false);
     const dom = mock<DomActions>();
+  dom.applyLayerTransform = undefined;
     viewport = new ViewportCtx({
       dom, initialArena: studio.currentArena,
       initialClipperBox: new Box(0, 0, 1000, 800), initialClipperScroll: new Pt(0, 0),

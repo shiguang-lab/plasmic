@@ -8,6 +8,8 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 
 const MIN_SCALE = 0.02;
 const MAX_SCALE = 256;
+const MAX_RECENT_DOM_SCROLLS = 8;
+const SCROLL_LIMIT_MARGIN_PX = 2;
 
 export interface DomActions {
   updateCanvasPadding: (padding: Pt) => void;
@@ -15,6 +17,8 @@ export interface DomActions {
   scaleTo: (scale: number, smooth: boolean) => void;
   scrollTo: (scroll: Pt, smooth: boolean) => Pt | void;
   scrollBy: (scroll: Pt, smooth: boolean) => Pt | void;
+  /** Optional reader for the current native scroll position. */
+  getScroll?: () => Pt;
   /**
    * Optional decoupled-layer transform (Option B): moves and scales the
    * artboard layer strictly via GPU `translate3d + scale`, keeping the
@@ -29,6 +33,11 @@ export interface DomActions {
    */
   setTransforming?: (isTransforming: boolean) => void;
 }
+
+type DomSyncIntent =
+  | { kind: "scrollBy"; delta: Pt; smooth: boolean }
+  | { kind: "paddingResize"; paddingDelta: Pt }
+  | { kind: "fromDomScroll" };
 
 interface Transform {
   arenaSize: Pt;
@@ -81,6 +90,10 @@ export class ViewportCtx {
   private lastDomSmooth: boolean | undefined;
   private lastDomTranslate: Pt | undefined;
   private lastDomTransforming = false;
+  private recentWrittenDomScrolls: Pt[] = [];
+  private pendingDomScroll: Pt | undefined;
+  private pendingDomSyncIntent: DomSyncIntent | undefined;
+  private reconcilingClamp = false;
   private spacerDirty = false;
   private readonly state: StoreApi<ViewportSnapshot>;
   private snapshot: ViewportSnapshot;
@@ -135,6 +148,10 @@ export class ViewportCtx {
   dispose = () => {
     this.disposed = true;
     this.debouncedUnsetIsTransforming.cancel();
+    this.debouncedFlushSpacer.cancel();
+    this.pendingDomScroll = undefined;
+    this.pendingDomSyncIntent = undefined;
+    this.recentWrittenDomScrolls.length = 0;
     this.syncDomTransforming(false);
     this.stopDom();
   };
@@ -146,12 +163,16 @@ export class ViewportCtx {
     }
     if (this.currentArena !== arena) {
       this.pendingTransform = undefined;
+      this.pendingDomSyncIntent = undefined;
       this.lastTransform = undefined;
       this.lastDomArenaSize = undefined;
       this.lastDomPadding = undefined;
       this.lastDomScale = undefined;
       this.lastDomSmooth = undefined;
       this.lastDomTranslate = undefined;
+      this.recentWrittenDomScrolls.length = 0;
+      this.pendingDomScroll = undefined;
+      this.debouncedFlushSpacer.cancel();
       this.syncDomTransforming(false);
       this.spacerDirty = false;
     }
@@ -160,9 +181,10 @@ export class ViewportCtx {
   };
   /** Replacing the Site must not restore a departed arena from an old savepoint. */
   resetArena() {
-    this.arenaLifetime = {}; this.pendingTransform = undefined; this.lastTransform = undefined;
+    this.arenaLifetime = {}; this.pendingTransform = undefined; this.pendingDomSyncIntent = undefined; this.lastTransform = undefined;
     this.lastDomArenaSize = undefined; this.lastDomPadding = undefined; this.lastDomScale = undefined; this.lastDomSmooth = undefined;
-    this.lastDomTranslate = undefined; this.spacerDirty = false;
+    this.lastDomTranslate = undefined; this.recentWrittenDomScrolls.length = 0; this.pendingDomScroll = undefined;
+    this.debouncedFlushSpacer.cancel(); this.spacerDirty = false;
     this.setArena(null);
   }
   /** Called explicitly after model transactions that can change arena membership. */
@@ -199,27 +221,100 @@ export class ViewportCtx {
 
   isSpacerDirty = () => this.spacerDirty;
 
+  private recordWrittenDomScroll(scroll: Pt) {
+    const queue = this.recentWrittenDomScrolls;
+    const last = queue.at(-1);
+    if (last && Math.abs(last.x - scroll.x) <= 0.01 && Math.abs(last.y - scroll.y) <= 0.01) {
+      return;
+    }
+    queue.push(scroll);
+    if (queue.length > MAX_RECENT_DOM_SCROLLS) {
+      queue.shift();
+    }
+  }
+
+  private clearWrittenDomScrolls() {
+    this.recentWrittenDomScrolls.length = 0;
+  }
+
+  private isDomScrollEcho(scroll: Pt): boolean {
+    const queue = this.recentWrittenDomScrolls;
+    const latest = queue.at(-1);
+    if (!latest) {
+      return false;
+    }
+    const matches = (a: Pt, b: Pt) =>
+      Math.abs(a.x - b.x) <= 0.5 && Math.abs(a.y - b.y) <= 0.5;
+    if (matches(scroll, latest)) {
+      return true;
+    }
+    const currentDom = this.dom.getScroll?.();
+    if (currentDom && !matches(currentDom, latest)) {
+      // The DOM itself moved away from the latest programmatic write, so this
+      // event reflects a real user jump (e.g. clicking the scrollbar track).
+      return false;
+    }
+    for (let i = queue.length - 2; i >= 0; i--) {
+      if (matches(scroll, queue[i])) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Commits any real user DOM scroll received before its rAF callback fired. */
+  flushPendingDomScroll = () => {
+    if (this.disposed || this.spacerDirty || !this.pendingDomScroll) {
+      return;
+    }
+    const scroll = this.pendingDomScroll;
+    this.pendingDomScroll = undefined;
+    this.clearWrittenDomScrolls();
+    this.commit({ scroll }, undefined, { kind: "fromDomScroll" });
+  };
+
   /** Scroll events acknowledge the DOM position; commands never fake that event. */
   setScroll = (scroll: Pt) => {
+    if (this.disposed) {
+      return;
+    }
     if (this.spacerDirty) {
       // Ignore stale scroll events emitted while a zoom gesture owns the layer transform.
       return;
     }
-    this.commit({ scroll });
+    if (this.dom.applyLayerTransform && this.isDomScrollEcho(scroll)) {
+      this.pendingDomScroll = undefined;
+      return;
+    }
+    this.pendingDomScroll = undefined;
+    this.clearWrittenDomScrolls();
+    this.commit({ scroll }, undefined, { kind: "fromDomScroll" });
   };
   setClipperBox = (clipperBox: Box) => {
     if (this.disposed) {
       return;
     }
-    if (this.dom.applyLayerTransform && this.spacerDirty) {
+    if (this.dom.applyLayerTransform) {
       const previous = this.snapshot;
       const resized = this.derive(previous, { ...previous, clipperBox });
       const paddingDelta = resized.canvasPadding.sub(previous.canvasPadding);
       if (!paddingDelta.equals(Pt.zero())) {
-        this.commit({
-          clipperBox,
-          scroll: previous.scroll.plus(paddingDelta),
-        });
+        if (this.spacerDirty) {
+          this.commit({
+            clipperBox,
+            scroll: previous.scroll.plus(paddingDelta),
+          });
+          return;
+        }
+        this.flushPendingDomScroll();
+        this.commit(
+          {
+            clipperBox,
+            scroll: this.snapshot.scroll.plus(paddingDelta),
+          },
+          undefined,
+          { kind: "paddingResize", paddingDelta },
+        );
         return;
       }
     }
@@ -228,17 +323,25 @@ export class ViewportCtx {
   setArenaScalerSize = (arenaScalerSize: Pt) =>
     this.commit({ arenaScalerSize });
 
-  /** Synchronously repositions the decoupled canvas layer during native scroll without triggering React subscribers. */
-  syncLayerToScroll = (scroll: Pt) => {
-    if (
-      this.disposed ||
-      this.spacerDirty ||
-      this.lastDomSmooth ||
-      !this.dom.applyLayerTransform
-    ) {
-      return;
+  /**
+   * Synchronously repositions the decoupled canvas layer during native scroll
+   * without triggering React subscribers. Returns whether the caller should
+   * schedule a deferred `setScroll` commit.
+   */
+  syncLayerToScroll = (scroll: Pt): boolean => {
+    if (!this.dom.applyLayerTransform) {
+      return true;
     }
+    if (this.disposed || this.spacerDirty) {
+      return false;
+    }
+    if (this.isDomScrollEcho(scroll)) {
+      return false;
+    }
+    this.clearWrittenDomScrolls();
+    this.pendingDomScroll = scroll;
     this.syncLayerTransform({ ...this.snapshot, scroll }, false);
+    return true;
   };
 
   private syncDomTransforming(isTransforming: boolean) {
@@ -248,20 +351,55 @@ export class ViewportCtx {
     }
   }
 
+  private syncDomScroll(target: Pt, reconcileClamp: boolean) {
+    const applied = this.dom.scrollTo(target, false);
+    this.recordWrittenDomScroll(applied ?? target);
+    if (reconcileClamp && applied) {
+      this.reconcileDomScrollClamp(applied, target);
+    }
+  }
+
+  private reconcileDomScrollClamp(applied: Pt, target: Pt) {
+    const clampedX = Math.abs(applied.x - target.x) > 1;
+    const clampedY = Math.abs(applied.y - target.y) > 1;
+    if ((!clampedX && !clampedY) || this.reconcilingClamp) {
+      return;
+    }
+    this.reconcilingClamp = true;
+    try {
+      const nextScroll = new Pt(
+        clampedX ? applied.x : target.x,
+        clampedY ? applied.y : target.y,
+      );
+      this.snapshot = this.derive(this.snapshot, {
+        ...this.snapshot,
+        scroll: nextScroll,
+      });
+      this.syncLayerTransform(this.snapshot, false);
+      this.state.setState(this.snapshot, true);
+    } finally {
+      this.reconcilingClamp = false;
+    }
+  }
+
   flushPendingSpacer = () => {
     if (this.disposed || !this.spacerDirty || !this.dom.applyLayerTransform) {
       return;
     }
+    this.debouncedFlushSpacer.cancel();
     this.spacerDirty = false;
+    this.pendingDomScroll = undefined;
     const state = this.snapshot;
     this.syncSpacerDom(state);
-    const appliedScroll = this.dom.scrollTo(state.scroll, false);
-    if (appliedScroll && !appliedScroll.equals(state.scroll)) {
-      this.commit({ scroll: appliedScroll });
-      return;
+    this.syncDomScroll(state.scroll, true);
+    if (!this.reconcilingClamp) {
+      this.syncLayerTransform(this.snapshot, false);
     }
-    this.syncLayerTransform(state, false);
   };
+
+  private debouncedFlushSpacer = debounce(() => {
+    this.flushPendingSpacer();
+  }, 200);
 
   private debouncedUnsetIsTransforming = debounce(() => {
     this.flushPendingSpacer();
@@ -318,7 +456,11 @@ export class ViewportCtx {
     return shallow(previous, next) ? previous : Object.freeze(next);
   }
 
-  private commit(input: Partial<ViewportSnapshot>, transform?: Transform) {
+  private commit(
+    input: Partial<ViewportSnapshot>,
+    transform?: Transform,
+    domIntent?: DomSyncIntent,
+  ) {
     if (this.disposed) {
       return;
     }
@@ -336,6 +478,19 @@ export class ViewportCtx {
       this.pendingTransform = transform;
       this.lastTransform = transform;
     }
+    if (domIntent) {
+      const prevIntent = this.pendingDomSyncIntent;
+      if (domIntent.kind === "fromDomScroll" && prevIntent && prevIntent.kind !== "fromDomScroll") {
+        // Keep a pending programmatic intent (paddingResize / scrollBy) when a DOM scroll ack arrives in the same batch.
+      } else if (domIntent.kind === "paddingResize" && prevIntent?.kind === "paddingResize") {
+        this.pendingDomSyncIntent = {
+          kind: "paddingResize",
+          paddingDelta: prevIntent.paddingDelta.plus(domIntent.paddingDelta),
+        };
+      } else {
+        this.pendingDomSyncIntent = domIntent;
+      }
+    }
     if (next !== previous) { this.snapshot = next; }
     this.publishCommit();
   }
@@ -348,12 +503,22 @@ export class ViewportCtx {
 
   transaction<Result>(command: () => Result): Result {
     return this.deferPublication(() => {
-    const checkpoint = { snapshot: this.snapshot, arena: this.currentArena, lastTransform: this.lastTransform, pendingTransform: this.pendingTransform, lifetime: this.arenaLifetime };
+    const checkpoint = {
+      snapshot: this.snapshot,
+      arena: this.currentArena,
+      lastTransform: this.lastTransform,
+      pendingTransform: this.pendingTransform,
+      pendingDomSyncIntent: this.pendingDomSyncIntent,
+      lifetime: this.arenaLifetime,
+    };
     try { return command(); }
     catch (error) {
       if (!this.disposed && checkpoint.lifetime === this.arenaLifetime) {
-        this.snapshot = checkpoint.snapshot; this.currentArena = checkpoint.arena;
-        this.lastTransform = checkpoint.lastTransform; this.pendingTransform = checkpoint.pendingTransform;
+        this.snapshot = checkpoint.snapshot;
+        this.currentArena = checkpoint.arena;
+        this.lastTransform = checkpoint.lastTransform;
+        this.pendingTransform = checkpoint.pendingTransform;
+        this.pendingDomSyncIntent = checkpoint.pendingDomSyncIntent;
       }
       throw error;
     }
@@ -366,7 +531,9 @@ export class ViewportCtx {
     if (this.snapshot !== previous) {
       // The DOM listener is registered before external subscribers.
       this.state.setState(this.snapshot, true);
-    } else if (this.pendingTransform) { this.updateDom(this.snapshot, previous); }
+    } else if (this.pendingTransform || this.pendingDomSyncIntent) {
+      this.updateDom(this.snapshot, previous);
+    }
   }
 
   private syncSpacerDom(state: ViewportSnapshot, arenaSize = state.arenaSize, canvasPadding = state.canvasPadding) {
@@ -417,8 +584,13 @@ export class ViewportCtx {
   }
 
   private updateDom(next: ViewportSnapshot, previous?: ViewportSnapshot) {
+    if (this.reconcilingClamp) {
+      return;
+    }
     const transform = this.pendingTransform;
+    const intent = this.pendingDomSyncIntent;
     this.pendingTransform = undefined;
+    this.pendingDomSyncIntent = undefined;
     if (this.dom.applyLayerTransform) {
       this.syncDomTransforming(next.isTransforming);
       if (transform) {
@@ -433,12 +605,17 @@ export class ViewportCtx {
         if (isZoomGesture) {
           // Keep zoom gestures strictly on the GPU compositor layer: defer
           // spacer size/padding and native scrollLeft/scrollTop updates until
-          // the gesture settles or the user interacts with the scrollbar.
+          // zooming settles or the user interacts with the scrollbar.
           this.spacerDirty = true;
+          this.pendingDomScroll = undefined;
+          this.clearWrittenDomScrolls();
+          this.debouncedFlushSpacer();
           this.syncLayerTransform(next, false);
           return;
         }
         this.spacerDirty = false;
+        this.pendingDomScroll = undefined;
+        this.debouncedFlushSpacer.cancel();
         this.syncSpacerDom(next, transform.arenaSize, transform.canvasPadding);
         this.syncLayerTransform(
           { ...next, scroll: transform.scroll },
@@ -446,7 +623,39 @@ export class ViewportCtx {
         );
         // Let the GPU CSS transition own smooth animations; snapping the
         // decoupled scroll spacer avoids native smooth-scroll events cancelling it.
-        this.dom.scrollTo(transform.scroll, false);
+        this.syncDomScroll(transform.scroll, !transform.smooth);
+        return;
+      }
+      if (intent?.kind === "fromDomScroll") {
+        if (!this.spacerDirty) {
+          this.syncLayerTransform(next, false);
+        }
+        return;
+      }
+      if (intent?.kind === "scrollBy") {
+        const paddingChanged =
+          !previous || next.canvasPadding !== previous.canvasPadding;
+        const arenaSizeChanged =
+          !previous || next.arenaSize !== previous.arenaSize;
+        if (intent.smooth) {
+          if (this.spacerDirty) {
+            this.flushPendingSpacer();
+          } else if (paddingChanged || arenaSizeChanged) {
+            this.syncSpacerDom(next);
+          }
+          this.clearWrittenDomScrolls();
+          this.dom.scrollBy(intent.delta, true);
+          return;
+        }
+        if (this.spacerDirty) {
+          this.syncLayerTransform(next, false);
+          return;
+        }
+        if (paddingChanged || arenaSizeChanged) {
+          this.syncSpacerDom(next);
+        }
+        this.syncLayerTransform(next, false);
+        this.syncDomScroll(next.scroll, true);
         return;
       }
       if (this.spacerDirty) {
@@ -457,32 +666,34 @@ export class ViewportCtx {
         !previous || next.canvasPadding !== previous.canvasPadding;
       const arenaSizeChanged =
         !previous || next.arenaSize !== previous.arenaSize;
-      const scaleChanged = !previous || next.scale !== previous.scale;
-      if (
-        !paddingChanged &&
-        !arenaSizeChanged &&
-        !scaleChanged &&
-        this.lastDomSmooth &&
-        this.lastTransform &&
-        Math.abs(next.scroll.x - this.lastTransform.scroll.x) <= 1 &&
-        Math.abs(next.scroll.y - this.lastTransform.scroll.y) <= 1
-      ) {
-        // Ignore the DOM scroll acknowledgement for an active smooth GPU transition.
-        return;
-      }
-      let effectiveState = next;
       if (paddingChanged || arenaSizeChanged) {
         this.syncSpacerDom(next);
-        if (previous && paddingChanged) {
-          const paddingDelta = next.canvasPadding.sub(previous.canvasPadding);
+        if (previous && intent?.kind === "paddingResize") {
           const appliedDelta =
-            this.dom.scrollBy(paddingDelta, false) ?? paddingDelta;
-          // Match the actual (clamped) synchronous scrollBy offset so the canvas
-          // layer does not drift when scrollLeft/scrollTop hits 0 or maxScroll.
-          effectiveState = { ...next, scroll: next.scroll.plus(appliedDelta) };
+            this.dom.scrollBy(intent.paddingDelta, false) ?? intent.paddingDelta;
+          const adjustedScroll = previous.scroll.plus(appliedDelta);
+          this.recordWrittenDomScroll(
+            this.dom.getScroll?.() ?? adjustedScroll,
+          );
+          if (!appliedDelta.equals(intent.paddingDelta)) {
+            this.reconcilingClamp = true;
+            try {
+              this.snapshot = this.derive(next, {
+                ...next,
+                scroll: adjustedScroll,
+              });
+              this.syncLayerTransform(this.snapshot, false);
+              this.state.setState(this.snapshot, true);
+            } finally {
+              this.reconcilingClamp = false;
+            }
+            return;
+          }
+          this.syncLayerTransform(next, false);
+          return;
         }
       }
-      this.syncLayerTransform(effectiveState, false);
+      this.syncLayerTransform(next, false);
       return;
     }
     const paddingChanged =
@@ -537,16 +748,18 @@ export class ViewportCtx {
     const limit = state.arenaSize
       .plus(state.canvasPadding.scale(2))
       .sub(clipper);
+    const maxLimitX = clipper.x > 0 ? Math.floor(limit.x) - SCROLL_LIMIT_MARGIN_PX : limit.x;
+    const maxLimitY = clipper.y > 0 ? Math.floor(limit.y) - SCROLL_LIMIT_MARGIN_PX : limit.y;
     return new Pt(
       target.x < 0
         ? Math.max(chunkX, -target.x)
-        : target.x > limit.x
-          ? Math.max(chunkX, target.x - limit.x)
+        : target.x > maxLimitX
+          ? Math.max(chunkX, target.x - maxLimitX)
           : 0,
       target.y < 0
         ? Math.max(chunkY, -target.y)
-        : target.y > limit.y
-          ? Math.max(chunkY, target.y - limit.y)
+        : target.y > maxLimitY
+          ? Math.max(chunkY, target.y - maxLimitY)
           : 0,
     );
   }
@@ -555,6 +768,7 @@ export class ViewportCtx {
     if (this.disposed) {
       return;
     }
+    this.flushPendingDomScroll();
     this.debouncedUnsetIsTransforming();
     const previous = this.snapshot;
     // An instant zoom can rebase the scroll origin in the same DOM update.
@@ -569,15 +783,9 @@ export class ViewportCtx {
     });
     const growth = this.scrollSpaceGrowth(target, scaled);
     const nextScroll = target.plus(growth);
-    const isDecoupledZoom = this.shouldDecoupleZoom(
-      previous,
-      scale,
-      scaled.hasFrames,
-      smooth,
-    );
     const next = this.derive(previous, {
       ...scaled,
-      ...(isDecoupledZoom ? { scroll: nextScroll } : undefined),
+      ...(this.dom.applyLayerTransform ? { scroll: nextScroll } : undefined),
       extraPadding: scaled.extraPadding.plus(growth),
     });
     this.commit(next, {
@@ -595,28 +803,22 @@ export class ViewportCtx {
     if (this.disposed) {
       return;
     }
+    this.flushPendingDomScroll();
     this.debouncedUnsetIsTransforming();
     const state = this.snapshot;
     const targetScroll = state.scroll.plus(delta);
     const growth = this.scrollSpaceGrowth(targetScroll, state);
-    if (this.dom.applyLayerTransform && this.spacerDirty) {
-      this.commit({
-        isTransforming: true,
-        scroll: targetScroll.plus(growth),
-        extraPadding: state.extraPadding.plus(growth),
-      });
-      return;
-    }
-    if (
-      this.dom.applyLayerTransform &&
-      !opts?.smooth &&
-      growth.equals(Pt.zero())
-    ) {
-      const appliedDelta = this.dom.scrollBy(delta, false) ?? delta;
-      this.commit({
-        isTransforming: true,
-        scroll: state.scroll.plus(appliedDelta),
-      });
+    if (this.dom.applyLayerTransform) {
+      const smooth = opts?.smooth ?? false;
+      this.commit(
+        {
+          isTransforming: true,
+          ...(smooth ? undefined : { scroll: targetScroll.plus(growth) }),
+          extraPadding: state.extraPadding.plus(growth),
+        },
+        undefined,
+        { kind: "scrollBy", delta, smooth },
+      );
       return;
     }
     this.commit({
