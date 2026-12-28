@@ -184,4 +184,78 @@ describe("content wheel routing through Studio overlays", () => {
     }
     expect(scrollBy).not.toHaveBeenCalled();
   });
+
+  it("in interactive mode, keeps scrollable iframe regions native and pans canvas elsewhere", () => {
+    const { studioCtx, vc, panel } = setup();
+    const viewport = ensure(createViewportFixture().viewportCtx, "Viewport");
+    studioCtx.viewportCtx = viewport;
+    const arena = new Arena({ name: "Wheel", children: [vc.arenaFrame()], metadata: null });
+    studioCtx.site.arenas.push(arena);
+    vi.spyOn(studioCtx, "currentArena", "get").mockReturnValue(arena);
+    const scrollBy = vi.spyOn(viewport, "scrollBy").mockImplementation(() => undefined);
+    const rafCallbacks: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+    studioCtx.isInteractiveMode = true;
+
+    const iframeDoc = vc.canvasCtx.viewport().contentDocument!;
+    const button = iframeDoc.createElement("button");
+    iframeDoc.body.append(button);
+    iframeDoc.documentElement.style.overflow = "hidden";
+    const iframeView = iframeDoc.defaultView as typeof window;
+    const nonScrollableEvent = new iframeView.WheelEvent("wheel", {
+      view: iframeView,
+      deltaX: 30,
+      deltaY: 40,
+      bubbles: true,
+      cancelable: true,
+    });
+    button.dispatchEvent(nonScrollableEvent);
+    studioCtx.handleWheel(nonScrollableEvent, 300, 175);
+    expect(nonScrollableEvent.defaultPrevented).toBe(true);
+    for (const cb of rafCallbacks.splice(0)) {
+      cb(16);
+    }
+    expect(scrollBy).toHaveBeenCalledWith(expect.objectContaining({ x: 30, y: 40 }));
+
+    // A scrollable container inside the iframe must remain native.
+    scrollBy.mockClear();
+    const inner = iframeDoc.createElement("div");
+    panel.append(inner);
+    const scrollableEvent = new iframeView.WheelEvent("wheel", {
+      view: iframeView,
+      deltaY: 60,
+      bubbles: true,
+      cancelable: true,
+    });
+    inner.dispatchEvent(scrollableEvent);
+    studioCtx.handleWheel(scrollableEvent, 300, 175);
+    expect(scrollableEvent.defaultPrevented).toBe(false);
+    expect(rafCallbacks).toHaveLength(0);
+    expect(scrollBy).not.toHaveBeenCalled();
+
+    // Explicit overscroll containment also stays native.
+    const contained = iframeDoc.createElement("div");
+    contained.style.overscrollBehaviorY = "contain";
+    iframeDoc.body.append(contained);
+    // jsdom does not expose overscroll-behavior on computed styles.
+    const getComputedStyle = iframeView.getComputedStyle.bind(iframeView);
+    const containedStyle = getComputedStyle(contained);
+    Object.defineProperty(containedStyle, "overscrollBehaviorY", { value: "contain" });
+    vi.spyOn(iframeView, "getComputedStyle").mockImplementation((el) =>
+      el === contained ? containedStyle : getComputedStyle(el),
+    );
+    const containedEvent = new iframeView.WheelEvent("wheel", {
+      view: iframeView,
+      deltaY: 40,
+      bubbles: true,
+      cancelable: true,
+    });
+    contained.dispatchEvent(containedEvent);
+    studioCtx.handleWheel(containedEvent, 300, 175);
+    expect(containedEvent.defaultPrevented).toBe(false);
+    expect(rafCallbacks).toHaveLength(0);
+  });
 });

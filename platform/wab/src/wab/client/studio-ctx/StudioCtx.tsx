@@ -51,7 +51,10 @@ import {
 } from "@/wab/client/components/Messages";
 import { getVisibleFrameRect } from "@/wab/client/components/canvas/HoverBox/visible-bounds";
 import { CanvasCtx } from "@/wab/client/components/canvas/canvas-ctx";
-import { handleCanvasContentWheel } from "@/wab/client/components/canvas/canvas-scroll";
+import {
+  handleCanvasContentWheel,
+  hasScrollableCanvasAncestor,
+} from "@/wab/client/components/canvas/canvas-scroll";
 import { SiteOps } from "@/wab/client/components/canvas/site-ops";
 import {
   InsertRelLoc,
@@ -4445,6 +4448,7 @@ export class StudioCtx extends WithDbCtx {
     return this.renderPolicy.interactive;
   }
   set isInteractiveMode(interactive: boolean) {
+    this.flushPendingWheelScroll();
     this.runRenderPolicyCommand(() => {
       this.renderPolicy.interactive = interactive;
       this.prepareRenderPolicyInputs();
@@ -5403,8 +5407,21 @@ export class StudioCtx extends WithDbCtx {
         }
       }
     }
-    if (this.isInteractiveMode && !isZooming) {
-      return;
+    if (this.isInteractiveMode && !this.isLiveMode && !isZooming) {
+      // Cross-realm check: iframe elements fail `instanceof Element` against Studio's window.
+      const rawTarget = e.target as Element | null;
+      const target = rawTarget?.nodeType === 1 ? rawTarget : undefined;
+      if (
+        target &&
+        (isCanvasIframeEvent(e) || target.ownerDocument !== document) &&
+        hasScrollableCanvasAncestor(target, e.deltaX, e.deltaY)
+      ) {
+        return;
+      }
+      // On non-scrollable iframe surfaces (e.g. buttons/headers inside an
+      // `overflow: hidden` artboard) or empty canvas, fall through to
+      // handleWheelScroll so the canvas pans cleanly and never stalls while
+      // a deferred zoom spacer is active.
     }
     if (this.isLiveMode && isZooming) {
       // disallow zooming in normal live mode too.

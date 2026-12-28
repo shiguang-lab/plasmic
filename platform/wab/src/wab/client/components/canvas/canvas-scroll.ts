@@ -11,6 +11,46 @@ function canScroll(element: HTMLElement, axis: "X" | "Y") {
   return allowed && viewport > 0 && content > viewport;
 }
 
+/**
+ * Returns true when a wheel event inside an interactive artboard should stay
+ * with the iframe because an ancestor can scroll along an active axis or
+ * explicitly contains overscroll along that axis.
+ */
+export function hasScrollableCanvasAncestor(
+  target: Element | undefined,
+  deltaX: number,
+  deltaY: number,
+) {
+  const axes: ("X" | "Y")[] = [];
+  if (deltaX !== 0) {
+    axes.push("X");
+  }
+  if (deltaY !== 0) {
+    axes.push("Y");
+  }
+  if (!axes.length) {
+    return false;
+  }
+  for (
+    let element = target;
+    element;
+    element = element.parentElement ?? undefined
+  ) {
+    const container = element as HTMLElement;
+    const style = container.ownerDocument.defaultView?.getComputedStyle(container);
+    for (const axis of axes) {
+      if (canScroll(container, axis)) {
+        return true;
+      }
+      const overscroll = style?.[`overscrollBehavior${axis}`];
+      if (overscroll === "contain" || overscroll === "none") {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function handleCanvasContentWheel(
   event: WheelEvent,
   target: Element | undefined,
