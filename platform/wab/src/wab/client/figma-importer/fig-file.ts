@@ -549,8 +549,51 @@ export class FigFile implements FigFileReader {
           // master SYMBOL's canvas.
           const scaledMain = scaleFigNode(main, childScale);
           const instanceRaw = raw;
+          const mainKey = guidKey(main.guid);
+          const mainSelfKey = main.overrideKey
+            ? guidKey(main.overrideKey)
+            : undefined;
+          // Figma can encode root-level instance overrides (for example
+          // clearing master fillPaints or cornerRadius) as a single-element
+          // guidPath pointing at the master SYMBOL itself. Apply those over
+          // master defaults while letting direct instance fields (which carry
+          // freshly resolved variable values) and outer matchedOverrides win.
+          const selfOverrides: ScopedOverride[] = [];
+          const ownOverrides: ScopedOverride[] = [];
+          for (const entry of [
+            ...(instanceRaw.derivedSymbolData ?? []),
+            ...(instanceRaw.symbolData?.symbolOverrides ?? []),
+          ]) {
+            const guids: Guid[] = entry.guidPath?.guids ?? [];
+            const targetKey =
+              guids.length === 1 ? guidKey(guids[0]) : undefined;
+            if (
+              targetKey &&
+              (targetKey === mainKey || targetKey === mainSelfKey)
+            ) {
+              selfOverrides.push({ node: entry, scale: inheritedScale });
+            } else {
+              ownOverrides.push({ node: entry, scale: inheritedScale });
+            }
+          }
+          let mergedMain = scaledMain;
+          let mainFillGeometryScale = childScale;
+          let mainStrokeGeometryScale = childScale;
+          for (const { node: override, scale } of selfOverrides) {
+            const scaledOverride = scaleFigNode(override, scale);
+            if (scaledOverride.fillGeometry !== undefined) {
+              mainFillGeometryScale = scale;
+            }
+            if (scaledOverride.strokeGeometry !== undefined) {
+              mainStrokeGeometryScale = scale;
+            }
+            mergedMain = {
+              ...mergedMain,
+              ...scaledOverride,
+            };
+          }
           raw = {
-            ...scaledMain,
+            ...mergedMain,
             ...instanceRaw,
             horizontalConstraint: instanceRaw.horizontalConstraint,
             verticalConstraint: instanceRaw.verticalConstraint,
@@ -560,27 +603,23 @@ export class FigFile implements FigFileReader {
           };
           if (
             instanceRaw.fillGeometry === undefined &&
-            scaledMain.fillGeometry !== undefined
+            mergedMain.fillGeometry !== undefined
           ) {
-            fillGeometryScale = childScale;
+            fillGeometryScale = mainFillGeometryScale;
           }
           if (
             instanceRaw.strokeGeometry === undefined &&
-            scaledMain.strokeGeometry !== undefined
+            mergedMain.strokeGeometry !== undefined
           ) {
-            strokeGeometryScale = childScale;
+            strokeGeometryScale = mainStrokeGeometryScale;
           }
           // Re-apply matched overrides on top of master defaults.
           applyOverrides(matchedOverrides);
-          childSource = guidKey(main.guid);
+          childSource = mainKey;
           // Apply derived instance layout/geometry first so explicit author
           // overrides in symbolOverrides and outer instances take precedence.
           // Each override carries inheritedScale so nested scaled instances
           // don't double-scale or lose an outer instance's scale factor.
-          const ownOverrides: ScopedOverride[] = [
-            ...(instanceRaw.derivedSymbolData ?? []),
-            ...(instanceRaw.symbolData?.symbolOverrides ?? []),
-          ].map((node: FigNode) => ({ node, scale: inheritedScale }));
           nestedOverrides.unshift(...ownOverrides);
         }
       }

@@ -1552,3 +1552,85 @@ it("preserves scrollDirection as overflowDirection on frames", () => {
   });
   expect((nodes[3] as any).overflowDirection).toBeUndefined();
 });
+
+it("applies root-level symbolOverrides targeting the master SYMBOL without clobbering direct instance fields", () => {
+  const file = new FigFile();
+  file.read(
+    fig([
+      ...pages,
+      node(5, 2, "SYMBOL", {
+        name: "Button",
+        size: { x: 200, y: 48 },
+        cornerRadius: 12,
+        rectangleTopLeftCornerRadius: 12,
+        rectangleTopRightCornerRadius: 12,
+        rectangleBottomLeftCornerRadius: 12,
+        rectangleBottomRightCornerRadius: 12,
+        stackCounterSizing: "RESIZE_TO_FIT_WITH_IMPLICIT_SIZE",
+        fillPaints: [
+          { type: "SOLID", color: { r: 0.06, g: 0.17, b: 0.33, a: 1 } },
+        ],
+      }),
+      node(6, 5, "TEXT", {
+        name: "Label",
+        textData: { characters: "Action" },
+      }),
+      // Tab instance clears fillPaints & cornerRadius only via self-targeting override.
+      node(10, 1, "INSTANCE", {
+        name: "Tab",
+        size: { x: 150, y: 48 },
+        symbolData: {
+          symbolID: guid(5),
+          symbolOverrides: [
+            {
+              guidPath: { guids: [guid(5)] },
+              fillPaints: [],
+              cornerRadius: 0,
+              rectangleTopLeftCornerRadius: 0,
+              rectangleTopRightCornerRadius: 0,
+              rectangleBottomLeftCornerRadius: 0,
+              rectangleBottomRightCornerRadius: 0,
+              stackCounterSizing: "FIXED",
+            },
+            {
+              guidPath: { guids: [guid(6)] },
+              textData: { characters: "E-wallet" },
+            },
+          ],
+        },
+      }),
+      // Direct instance fillPaints (resolved variable value) stays ahead of stale self-override.
+      node(11, 1, "INSTANCE", {
+        name: "ResolvedCard",
+        size: { x: 150, y: 48 },
+        fillPaints: [{ type: "SOLID", color: { r: 1, g: 1, b: 1, a: 1 } }],
+        symbolData: {
+          symbolID: guid(5),
+          symbolOverrides: [
+            {
+              guidPath: { guids: [guid(5)] },
+              fillPaints: [
+                { type: "SOLID", color: { r: 0, g: 0, b: 0, a: 1 } },
+              ],
+            },
+          ],
+        },
+      }),
+    ]),
+  );
+  const { nodes } = denormalizeFigmaData(file.convert("0:1"));
+  const tab = nodes.find((n: any) => n.name === "Tab") as any;
+  expect(tab).toMatchObject({
+    name: "Tab",
+    fills: [],
+    cornerRadius: 0,
+    topLeftRadius: 0,
+    topRightRadius: 0,
+    bottomLeftRadius: 0,
+    bottomRightRadius: 0,
+    counterAxisSizingMode: "FIXED",
+  });
+  expect(tab.children[0].characters).toBe("E-wallet");
+  const resolvedCard = nodes.find((n: any) => n.name === "ResolvedCard") as any;
+  expect(resolvedCard.fills[0].color).toMatchObject({ r: 1, g: 1, b: 1, a: 1 });
+});

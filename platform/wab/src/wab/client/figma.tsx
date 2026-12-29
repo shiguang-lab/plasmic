@@ -353,9 +353,9 @@ export type FigmaArenaInput = {
 /**
  * Creates one MixedArena per imported Figma page and one Plasmic Page
  * component per top-level layer within that Figma page, preserving relative
- * canvas positions. When importing into a project without existing pages,
- * initializes a single-column PageArena sized to the first imported page
- * instead of forcing extra device breakpoints.
+ * canvas positions. When importing into a project without existing pages (or
+ * into a single-column page layout), sizes each imported PageArena frame to
+ * its own dimensions instead of reusing the first page's dimensions.
  */
 export async function insertFigmaPages(
   studioCtx: StudioCtx,
@@ -366,7 +366,7 @@ export async function insertFigmaPages(
       const tplMgr = studioCtx.tplMgr();
       const insertPt = studioCtx.currentViewportMidpt();
       const importedPages: string[] = [];
-      let hasSitePages = studioCtx.site.pageArenas.length > 0;
+      const hadSitePages = studioCtx.site.pageArenas.length > 0;
       let firstArena: Arena | undefined;
 
       for (const arenaInput of arenas) {
@@ -496,12 +496,13 @@ export async function insertFigmaPages(
             trackComponentRoot(page);
           }
           setPageSizeType(page, "stretch");
-          if (!hasSitePages) {
-            hasSitePages = true;
-            if (pageArena) {
-              for (const row of pageArena.matrix.rows) {
-                if (row.cols.length > 0) {
+          if (pageArena) {
+            for (const row of pageArena.matrix.rows) {
+              if (row.cols.length > 0) {
+                if (!hadSitePages) {
                   row.cols.splice(1);
+                }
+                if (row.cols.length === 1) {
                   const singleFrame = row.cols[0].frame;
                   singleFrame.viewMode = FrameViewMode.Stretch;
                   singleFrame.width = width;

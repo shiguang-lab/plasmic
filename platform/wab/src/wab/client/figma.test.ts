@@ -219,10 +219,23 @@ describe("Figma module", function () {
 
       expect(imported).toEqual(["还款H5引导页", "首页优化", "TrashCard"]);
       expect(studioCtx.site.pageArenas).toHaveLength(pagesCountBefore + 3);
+      const expectedSizes = new Map([
+        ["还款H5引导页", { width: 390, height: 844 }],
+        ["首页优化", { width: 390, height: 900 }],
+        ["TrashCard", { width: 800, height: 600 }],
+      ]);
       for (const pageArena of studioCtx.site.pageArenas) {
+        const expected = expectedSizes.get(pageArena.component.name);
+        if (!expected) {
+          continue;
+        }
         expect(pageArena.matrix.rows[0].cols).toHaveLength(1);
-        expect(pageArena.matrix.rows[0].cols[0].frame.width).toBe(390);
-        expect(pageArena.matrix.rows[0].cols[0].frame.height).toBe(844);
+        expect(pageArena.matrix.rows[0].cols[0].frame.width).toBe(
+          expected.width,
+        );
+        expect(pageArena.matrix.rows[0].cols[0].frame.height).toBe(
+          expected.height,
+        );
       }
 
       const createdPages = studioCtx.site.components.filter(
@@ -298,6 +311,34 @@ describe("Figma module", function () {
       expect(cols).toHaveLength(1);
       expect(cols[0].frame.width).toBe(1440);
       expect(cols[0].frame.height).toBe(900);
+
+      // Importing another page into an existing single-column project should
+      // use the new page's own dimensions rather than the first page's size.
+      await insertFigmaPages(studioCtx, [
+        {
+          arenaName: "Assets",
+          layers: [
+            {
+              pageName: "BrandAssets",
+              x: 0,
+              y: 0,
+              width: 800,
+              height: 600,
+              figmaData: {
+                nodes: [mkFrameNode("BrandAssets", 800, 600)],
+                uploadedImages: new Map(),
+                nodeImages: new Map(),
+                imagesToRename: new Map(),
+              },
+            },
+          ],
+        },
+      ]);
+      expect(studioCtx.site.pageArenas).toHaveLength(2);
+      const secondPageCols = studioCtx.site.pageArenas[1].matrix.rows[0].cols;
+      expect(secondPageCols).toHaveLength(1);
+      expect(secondPageCols[0].frame.width).toBe(800);
+      expect(secondPageCols[0].frame.height).toBe(600);
     });
 
     it("keeps direct children of a stretch Page root in pixel vertical coordinates instead of collapsing percentage heights", async () => {
