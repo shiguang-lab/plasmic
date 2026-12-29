@@ -221,3 +221,41 @@ it("lazily skips collapsed descendants on cold open and attaches them on expand 
     studio.dispose();
   }
 });
+
+it("ignores hover-only selection updates without rescanning the artboard or notifying rows", async () => {
+  const { studio, view, root, frame } = await fixture();
+  const val = new ValComponent({
+    tpl: frame.container,
+    key: "root",
+    fullKey: "root",
+    frameUid: frame.uid,
+    valOwner: undefined,
+    parent: undefined,
+    fibers: [],
+    className: "",
+    slotInfo: undefined,
+    slotArgs: new Map(),
+    slotCanvasEnvs: new Map(),
+  });
+  const source = new OutlineModelInputs(view);
+  const notify = vi.fn();
+  const before = source.getState();
+  const stop = source.subscribe(notify);
+  const readRoot = vi.spyOn(view.canvasRenderOwner.observerInput(view, root), "getState");
+  notify.mockClear();
+  readRoot.mockClear();
+  try {
+    view.selection.setHover(val, null);
+    expect(source.getState()).toBe(before);
+    expect(notify).not.toHaveBeenCalled();
+    expect(readRoot).not.toHaveBeenCalled();
+    view.selection.setHover(null, null);
+    expect(source.getState()).toBe(before);
+    expect(notify).not.toHaveBeenCalled();
+    expect(readRoot).not.toHaveBeenCalled();
+  } finally {
+    readRoot.mockRestore();
+    stop();
+    studio.dispose();
+  }
+});

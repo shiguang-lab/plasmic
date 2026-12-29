@@ -9,16 +9,28 @@ export const VirtualListScrollbar = React.forwardRef<
     onScroll?: (event: { currentTarget: HTMLElement }) => void;
   }
 >(function VirtualListScrollbar({ onScroll, style, ...props }, ref) {
+  const onScrollRef = React.useRef(onScroll);
+  React.useLayoutEffect(() => {
+    onScrollRef.current = onScroll;
+  });
+  const events = React.useMemo(
+    () => ({
+      scroll: (instance: { elements(): { viewport: HTMLElement } }) =>
+        onScrollRef.current?.({ currentTarget: instance.elements().viewport }),
+    }),
+    [],
+  );
+  const mergedStyle = React.useMemo(
+    () => ({ ...style, overflow: "hidden" as const }),
+    [style],
+  );
   return (
     <Scrollbar
       {...props}
       ref={ref}
       defer={false}
-      style={{ ...style, overflow: "hidden" }}
-      events={{
-        scroll: (instance) =>
-          onScroll?.({ currentTarget: instance.elements().viewport }),
-      }}
+      style={mergedStyle}
+      events={events}
     />
   );
 });

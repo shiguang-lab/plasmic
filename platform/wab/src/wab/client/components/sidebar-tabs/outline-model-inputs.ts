@@ -280,10 +280,12 @@ export class OutlineModelInputs implements OutlineObserverInput {
     const sources = rebind ? this.sources() : ensure(this.inputs, "Outline inputs must be collected before reuse");
     this.inputs = sources;
     this.context = context;
-    const values: unknown[] = [];
+    const selectionState = view.selectionStore.getState();
+    const values: unknown[] = [selectionState.context, selectionState.cloneKeys[0]];
     // Repeated instances resolve conditions/hidden slots against the selected
-    // clone's environment. Ordinary focus/hover changes keep the tree cached.
-    const treeContext: readonly unknown[] = [context[0], view.selectionStore.getState().cloneKeys[0]];
+    // clone's environment. Ordinary focus/hover changes keep both current and
+    // treeCurrent cached so scrolling/hovering never rescans the artboard.
+    const treeContext: readonly unknown[] = [context[0], selectionState.cloneKeys[0]];
     const treeValues: unknown[] = [...treeContext];
     const nextTreeSnapshot = new Map<CanvasObserverInput, unknown>();
     let treeChanged =
@@ -292,9 +294,9 @@ export class OutlineModelInputs implements OutlineObserverInput {
     this.inputValues = new Map();
     for (const source of sources) {
       const value = source.getState();
-      values.push(value);
       this.inputValues.set(source, value);
       if (source !== view.selectionStore && source !== view.studioCtx.selectionStore) {
+        values.push(value);
         treeValues.push(value);
         nextTreeSnapshot.set(source, value);
         if (
@@ -357,8 +359,23 @@ export class OutlineModelInputs implements OutlineObserverInput {
     // Native transactions install their final snapshots before publication.
     // The first callback captures all of them; subsequent field notifications
     // must not rescan/rebind the same artboard once per changed field.
-    if (!this.closed() && source && "getState" in source &&
-      (!this.inputValues.has(source) || Object.is(this.inputValues.get(source), source.getState()))) { return; }
+    if (!this.closed() && source && "getState" in source) {
+      if (
+        source === this.view.selectionStore ||
+        source === this.view.studioCtx.selectionStore
+      ) {
+        const sel = this.view.selectionStore.getState();
+        const nextTreeContext: readonly unknown[] = [sel.context, sel.cloneKeys[0]];
+        if (arrayEq(this.lastTreeContext, nextTreeContext)) {
+          return;
+        }
+      } else if (
+        !this.inputValues.has(source) ||
+        Object.is(this.inputValues.get(source), source.getState())
+      ) {
+        return;
+      }
+    }
     const previous = this.current;
     this.capture();
     if (previous !== this.current) { this.listeners.forEach((listener) => listener()); }

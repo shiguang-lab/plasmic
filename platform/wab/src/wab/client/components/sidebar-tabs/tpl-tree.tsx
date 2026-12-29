@@ -244,6 +244,7 @@ const TplTreeNodeContent = React.memo(function TplTreeNodeContent(props: {
   isLeaf: boolean;
   parentId: OutlineNodeKey | undefined;
   isDropParent: boolean;
+  isScrollingRef?: React.MutableRefObject<boolean>;
 }) {
   const { t: uiT } = useI18n();
   const {
@@ -260,6 +261,7 @@ const TplTreeNodeContent = React.memo(function TplTreeNodeContent(props: {
     isLeaf,
     parentId,
     isDropParent,
+    isScrollingRef,
   } = props;
 
   const commentsCtx = useStudioCtx().commentsCtx;
@@ -621,6 +623,15 @@ const TplTreeNodeContent = React.memo(function TplTreeNodeContent(props: {
       data-test-parent-id={`tpltree-${parentId}`}
       style={{
         paddingLeft: indentPadding(indent),
+        ...(indent > 0
+          ? {
+              backgroundImage:
+                "repeating-linear-gradient(to right, transparent 0px, transparent 9px, var(--outline-guide-color, rgba(128, 128, 128, 0.16)) 9px, var(--outline-guide-color, rgba(128, 128, 128, 0.16)) 10px)",
+              backgroundSize: `${indent * OUTLINE_INDENT_STEP}px 100%`,
+              backgroundPosition: "11px 0",
+              backgroundRepeat: "no-repeat",
+            }
+          : undefined),
       }}
       onClick={async (e) => {
         e.stopPropagation();
@@ -706,7 +717,7 @@ const TplTreeNodeContent = React.memo(function TplTreeNodeContent(props: {
         }
       }}
       onMouseEnter={() => {
-        if (viewCtx.isDisposed || viewCtx.disposeSignal.aborted) {
+        if (isScrollingRef?.current || viewCtx.isDisposed || viewCtx.disposeSignal.aborted) {
           return;
         }
         const targetTpl =
@@ -736,7 +747,7 @@ const TplTreeNodeContent = React.memo(function TplTreeNodeContent(props: {
         }
       }}
       onMouseLeave={() => {
-        if (viewCtx.isDisposed || viewCtx.disposeSignal.aborted) {
+        if (isScrollingRef?.current || viewCtx.isDisposed || viewCtx.disposeSignal.aborted) {
           return;
         }
         viewCtx.change(() =>
@@ -1580,10 +1591,12 @@ export class TreeDndManager {
   }
 }
 
+const OUTLINE_INDENT_STEP = 10;
+
 function indentPadding(indent: number) {
   // Align with .artboardRow (8px outer margin + 4px left padding) and step
-  // evenly by the 16px expander width for every tree level.
-  return 4 + indent * 16;
+  // compactly so deeply nested Figma imports keep readable layer names.
+  return 4 + indent * OUTLINE_INDENT_STEP;
 }
 
 export type OutlineTreeRow =
@@ -1601,15 +1614,17 @@ interface TreeRowItemData {
   outlineCtx: OutlineCtx;
   dndManager: TreeDndManager;
   studioCtx: StudioCtx;
+  isScrollingRef: React.MutableRefObject<boolean>;
 }
 
 const OutlineLayerRow = React.memo(function OutlineLayerRow(props: {
   node: OutlineNodeData & { readonly isOpen: boolean };
   outlineCtx: OutlineCtx;
   dndManager: TreeDndManager;
+  isScrollingRef: React.MutableRefObject<boolean>;
   style?: React.CSSProperties;
 }) {
-  const { node, outlineCtx, dndManager, style } = props;
+  const { node, outlineCtx, dndManager, isScrollingRef, style } = props;
   const viewCtx = outlineCtx.viewCtx();
   const lifetime = useCanvasViewInputs(viewCtx, noCanvasModelFields);
   const isOpen = node.isOpen;
@@ -1647,6 +1662,7 @@ const OutlineLayerRow = React.memo(function OutlineLayerRow(props: {
         ancestorLocked={node.ancestorLocked}
         parentId={node.parentKey}
         isDropParent={isDropParent}
+        isScrollingRef={isScrollingRef}
       />
     </DraggableTreeNode>
   );
@@ -1698,7 +1714,7 @@ const ArtboardOutlineRow = React.memo(function ArtboardOutlineRow(props: {
   );
 });
 
-const ArenaTreeNode = function ArenaTreeNode(props: {
+const ArenaTreeNode = React.memo(function ArenaTreeNode(props: {
   index: number;
   data: TreeRowItemData;
   style?: React.CSSProperties;
@@ -1717,10 +1733,11 @@ const ArenaTreeNode = function ArenaTreeNode(props: {
       node={row.node}
       outlineCtx={row.outlineCtx}
       dndManager={data.dndManager}
+      isScrollingRef={data.isScrollingRef}
       style={style}
     />
   );
-};
+});
 
 // react-window positions rows absolutely, so overflowing row contents cannot
 // size the inner element. Give every row the same scrollable width, including
@@ -1799,12 +1816,33 @@ export const ArenaTree = React.memo(function ArenaTree(props: {
     }
   }, [focusedKey, focusedIndex, height, renaming, deferredNodes, visibleNodes]);
 
+  const isScrollingRef = React.useRef(false);
+  const scrollTimerRef = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  React.useEffect(() => {
+    return () => {
+      if (scrollTimerRef.current) {
+        clearTimeout(scrollTimerRef.current);
+      }
+    };
+  }, []);
+  const handleListScroll = React.useCallback(() => {
+    isScrollingRef.current = true;
+    if (scrollTimerRef.current) {
+      clearTimeout(scrollTimerRef.current);
+    }
+    scrollTimerRef.current = setTimeout(() => {
+      isScrollingRef.current = false;
+      scrollTimerRef.current = undefined;
+    }, 120);
+  }, []);
+
   const itemData: TreeRowItemData = React.useMemo(
     () => ({
       outlineCtx,
       dndManager,
       nodes: deferredNodes,
       studioCtx,
+      isScrollingRef,
     }),
     [outlineCtx, dndManager, deferredNodes, studioCtx],
   );
@@ -1815,8 +1853,23 @@ export const ArenaTree = React.memo(function ArenaTree(props: {
 
   // Leave room after the deepest indentation for the expander, node icons,
   // a readable label, and the row actions. Long labels still ellipsize.
-  const minTreeWidth =
-    indentPadding(L.max(deferredNodes.map((node) => node.indent)) ?? 0) + 200;
+  const minTreeWidth = React.useMemo(() => {
+    let maxIndent = 0;
+    for (const node of deferredNodes) {
+      if (node.indent > maxIndent) {
+        maxIndent = node.indent;
+      }
+    }
+    return indentPadding(maxIndent) + 200;
+  }, [deferredNodes]);
+
+  const listStyle = React.useMemo(
+    () =>
+      ({
+        "--outline-tree-min-width": `${minTreeWidth}px`,
+      }) as React.CSSProperties,
+    [minTreeWidth],
+  );
 
   return (
     <div className="fill-height" ref={viewportRef}>
@@ -1825,16 +1878,13 @@ export const ArenaTree = React.memo(function ArenaTree(props: {
           outerElementType={OutlineScrollbar}
           className="tpltree-scroller"
           innerElementType={OutlineTreeInner}
-          style={
-            {
-              "--outline-tree-min-width": `${minTreeWidth}px`,
-            } as React.CSSProperties
-          }
+          style={listStyle}
           width={"100%"}
           height={height}
           itemCount={deferredNodes.length}
           itemSize={32}
-          overscanCount={2}
+          overscanCount={4}
+          onScroll={handleListScroll}
           itemData={itemData}
           ref={listRef}
           itemKey={itemKey}
