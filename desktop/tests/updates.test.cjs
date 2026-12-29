@@ -540,3 +540,111 @@ test("a failed background download clears its badge and is retried at the next p
   assert.equal(downloads, 2);
   assert.equal(updates.state.phase, "downloaded");
 });
+
+test("failed install preserves ready version metadata, surfaces structured uiMessage, and supports direct retry", async () => {
+  const { uiError } = require("../src/ui-error.cjs");
+  const updater = new EventEmitter();
+  let attempts = 0;
+  let installs = 0;
+  updater.quitAndInstall = async () => { installs++; };
+  const updates = manager(updater, async () => {
+    if (++attempts === 1) {
+      throw uiError("Try again when your connection and design are ready.");
+    }
+  });
+  const readyInfo = { ...manifest, releaseNotes: "- Fix canvas loading" };
+  updater.emit("update-downloaded", readyInfo);
+  const failed = await updates.command("install");
+  assert.equal(failed.phase, "error");
+  assert.equal(failed.version, manifest.version);
+  assert.equal(failed.releaseNotes, "- Fix canvas loading");
+  assert.equal(failed.percent, 100);
+  assert.equal(failed.error, undefined);
+  assert.deepEqual(failed.errorMessage, {
+    key: "Try again when your connection and design are ready.",
+    values: {},
+  });
+  assert.equal(installs, 0);
+  const retried = await updates.command("install");
+  assert.equal(retried.phase, "installing");
+  assert.equal(retried.errorMessage, undefined);
+  assert.equal(installs, 1);
+});
+
+test("cancelInstall restores downloaded state when quit is cancelled during installing", async () => {
+  const updater = new EventEmitter();
+  updater.quitAndInstall = async () => {};
+  const updates = manager(updater);
+  updater.emit("update-downloaded", manifest);
+  assert.equal((await updates.command("install")).phase, "installing");
+  updates.cancelInstall();
+  assert.equal(updates.state.phase, "downloaded");
+  assert.equal(updates.state.version, manifest.version);
+  assert.equal(updates.state.errorMessage, undefined);
+  assert.equal(updates.skipQuitProtection, false);
+});
+
+test("install-force skips beforeInstall, enables skipQuitProtection, and succeeds after a failed save", async () => {
+  const updater = new EventEmitter();
+  let saves = 0;
+  let installs = 0;
+  let skipAtInstall;
+  updater.quitAndInstall = async () => {
+    installs++;
+    skipAtInstall = updates.skipQuitProtection;
+  };
+  const updates = manager(updater, async () => {
+    saves++;
+    throw new Error("Save failed");
+  });
+  updater.emit("update-downloaded", manifest);
+  const failed = await updates.command("install");
+  assert.equal(failed.phase, "error");
+  assert.equal(saves, 1);
+  assert.equal(installs, 0);
+  assert.equal(updates.skipQuitProtection, false);
+
+  const forced = await updates.command("install-force");
+  assert.equal(forced.phase, "installing");
+  assert.equal(saves, 1, "install-force must skip beforeInstall");
+  assert.equal(installs, 1);
+  assert.equal(skipAtInstall, true);
+});
+
+test("background check failure does not clear an active install error with a ready release", async () => {
+  const { uiError } = require("../src/ui-error.cjs");
+  const updater = new EventEmitter();
+  updater.checkForUpdates = async () => {
+    throw new Error("Network offline");
+  };
+  updater.quitAndInstall = async () => {};
+  const updates = manager(updater, async () => {
+    throw uiError("Edits are not saved");
+  });
+  updater.emit("update-downloaded", manifest);
+  await updates.command("install");
+  assert.equal(updates.state.phase, "error");
+  assert.deepEqual(updates.state.errorMessage, { key: "Edits are not saved", values: {} });
+  await updates.command("check");
+  assert.equal(updates.state.phase, "error");
+  assert.equal(updates.state.version, manifest.version);
+  assert.deepEqual(updates.state.errorMessage, { key: "Edits are not saved", values: {} });
+});
+
+test("skippedSave from beforeInstall enables skipQuitProtection and failure resets it", async () => {
+  const updater = new EventEmitter();
+  let shouldFail = false;
+  updater.quitAndInstall = async () => {
+    if (shouldFail) throw new Error("Cannot replace app");
+  };
+  const updates = manager(updater, async () => ({ skippedSave: true }));
+  updater.emit("update-downloaded", manifest);
+  await updates.command("install");
+  assert.equal(updates.skipQuitProtection, true);
+  updates.cancelInstall();
+  assert.equal(updates.skipQuitProtection, false);
+  shouldFail = true;
+  await updates.command("install");
+  assert.equal(updates.state.phase, "error");
+  assert.equal(updates.skipQuitProtection, false);
+});

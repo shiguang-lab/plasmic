@@ -795,11 +795,19 @@ async function startDesktop() {
     event.preventDefault();
     if (closeRequest) {return;}
     closeRequest = (async () => {
-      const action = presentation.mode === "island" ? "island" : await presentation.closingAction();
+      const action = updates?.skipQuitProtection
+        ? "quit"
+        : presentation.mode === "island" ? "island" : await presentation.closingAction();
       if (!action || quitting || win.isDestroyed()) {return;}
+      if (updates?.skipQuitProtection) {
+        lifecycleLog("quit.update-bypass-draft");
+        await finishQuit();
+        return;
+      }
       await capture();
       if (action === "quit" && !(await protectDraftBeforeQuit())) {
         quitRequested = false;
+        updates?.cancelInstall?.();
         lifecycleLog("quit.cancelled");
         return;
       }
@@ -832,10 +840,20 @@ async function startDesktop() {
       return;
     }
     closeRequest = (async () => {
+      if (updates?.skipQuitProtection) {
+        lifecycleLog("quit.update-bypass-draft");
+        await finishQuit();
+        return;
+      }
       await capture();
-      if (!(await protectDraftBeforeQuit())) { lifecycleLog("quit.cancelled"); return; }
+      if (!(await protectDraftBeforeQuit())) {
+        updates?.cancelInstall?.();
+        lifecycleLog("quit.cancelled");
+        return;
+      }
       await finishQuit();
     })().catch(error => {
+      updates?.cancelInstall?.();
       lifecycleLog("quit.failed", { error: lifecycleError(error) });
       console.error("Cannot protect draft before quitting:", error);
     }).finally(() => { closeRequest = undefined; quitRequested = false; });

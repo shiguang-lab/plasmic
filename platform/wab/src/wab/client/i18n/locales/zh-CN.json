@@ -2776,6 +2776,7 @@
   "Ready to install": "可以安装",
   "Plasmic will use the update the next time you open it after quitting.": "退出 Plasmic 后，下次打开会自动使用新版。",
   "Restart and Install": "重启并安装",
+  "Restart without saving": "忽略保存并重启",
   "Update on next restart": "下次重启时更新",
   "Auto-restart when ready": "就绪后自动重启",
   "Auto-restart on": "已开启自动重启",

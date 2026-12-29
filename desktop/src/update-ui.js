@@ -213,11 +213,19 @@
       dismissToast();
       return;
     }
+    if (latestStatus.phase === "error" && latestStatus.version) {
+      void runCommand("open");
+      return;
+    }
     const ver = latestStatus.version || "";
     autoRestartVersion = autoRestartVersion === ver ? "" : ver;
     render(latestStatus);
   };
   toastAction.onclick = () => {
+    if (latestStatus?.phase === "error" && !!latestStatus?.version) {
+      void runCommand("install-force");
+      return;
+    }
     void runCommand(latestStatus?.phase === "downloaded" ? "install" : "open");
   };
   toastDismiss.onclick = dismissToast;
@@ -234,9 +242,12 @@
       void runCommand("install");
       return;
     }
-    const active = ["available", "downloading", "downloaded", "installing"].includes(phase);
-    const stageKey = `${version}:${phase === "downloaded" ? "downloaded" : "progress"}`;
-    if (!active || (phase !== "installing" && dismissedStage === stageKey)) {
+    const installError = phase === "error" && !!version;
+    const active =
+      ["available", "downloading", "downloaded", "installing"].includes(phase) ||
+      installError;
+    const stageKey = `${version}:${phase === "downloaded" || installError ? "downloaded" : "progress"}`;
+    if (!active || (phase !== "installing" && !installError && dismissedStage === stageKey)) {
       toast.hidden = true;
       return;
     }
@@ -253,26 +264,33 @@
     toastActions.hidden = phase === "installing";
     toastSecondary.hidden = phase === "installing";
     toastSecondary.setAttribute("aria-pressed", String(armed));
-    toastSecondary.textContent = phase === "downloaded"
-      ? t("Update on next restart")
-      : armed
-        ? t("Auto-restart on")
-        : t("Auto-restart when ready");
+    toastSecondary.textContent =
+      phase === "downloaded"
+        ? t("Update on next restart")
+        : installError
+          ? t("Details")
+          : armed
+            ? t("Auto-restart on")
+            : t("Auto-restart when ready");
     toastAction.hidden = phase === "installing";
-    toastAction.textContent = phase === "downloaded" ? t("Restart and Install") : t("Details");
+    toastAction.textContent =
+      phase === "downloaded"
+        ? t("Restart and Install")
+        : installError
+          ? t("Restart without saving")
+          : t("Details");
     toastAction.disabled = phase === "installing";
   };
   const render = (status) => {
     latestStatus = status;
-    const { phase, version, percent = 0 } = status;
+    const { phase, version, percent = 0, errorMessage } = status;
+    const installError = phase === "error" && !!version;
     const progress = Math.min(100, Math.max(0, Math.round(percent)));
     control.dataset.phase = phase;
-    control.hidden = ![
-      "available",
-      "downloading",
-      "downloaded",
-      "installing",
-    ].includes(phase);
+    control.hidden =
+      !["available", "downloading", "downloaded", "installing"].includes(
+        phase,
+      ) && !installError;
     if (control.hidden) {
       hideTooltip();
     }
@@ -283,6 +301,9 @@
         version,
       }),
       installing: t("Saving your design and preparing to install…"),
+      error: errorMessage?.key
+        ? t(errorMessage.key, errorMessage.values)
+        : t("Try again when your connection and design are ready."),
     };
     const description = states[phase] || t("Check for Updates");
     if (tooltip.textContent !== description) {

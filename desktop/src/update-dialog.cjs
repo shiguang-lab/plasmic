@@ -23,7 +23,10 @@ function createUpdateDialog(manager, window, webContents) {
     send();
     window.show();
     window.focus();
-    if (["idle", "current", "downloaded"].includes(manager.state.phase)) {
+    if (
+      ["idle", "current", "downloaded"].includes(manager.state.phase) ||
+      (manager.state.phase === "error" && !manager.state.version)
+    ) {
       void manager.command("check");
     }
   }

@@ -166,6 +166,20 @@ test('failed updates retry only on explicit action',async(t)=>{
  ui.el('update-retry').click();await flush();assert.equal(ui.commands.at(-1),'update-check');
  ui.send({update:{phase:'current'}});assert.equal(ui.el('update-retry').hidden,true);
 });
+test('install error keeps the island badge visible and allows restarting without saving',async(t)=>{
+ const ui=await fixture(t);
+ ui.send({expanded:true,updateOpen:true,update:{phase:'error',currentVersion:'1.0.0',version:'1.0.8',errorMessage:{key:'Edits are not saved',values:{}}}});
+ assert.equal(ui.el('capsule-update').hidden,false);
+ assert.equal(ui.el('card-update').hidden,false);
+ assert.equal(ui.el('update-description').textContent,'Edits are not saved');
+ assert.equal(ui.el('update-retry').hidden,false);
+ assert.equal(ui.el('update-retry').textContent,'Restart without saving');
+ assert.equal(ui.el('update-install').hidden,false);
+ ui.el('update-retry').click();await flush();
+ assert.equal(ui.commands.at(-1),'update-install-force');
+ assert.equal(ui.el('update-retry').disabled,true);
+ assert.equal(ui.el('update-install').disabled,true);
+});
 test('unchanged snapshots do not repeat live announcements',async(t)=>{
  const ui=await fixture(t);const value={context:canvas,activity:{operation:{kind:'write',phase:'failed',error:'Technical detail'}}};ui.send(value);
  const changes=[],observer=new ui.window.MutationObserver(records=>changes.push(...records));for(const id of ['phase-text','issue-tooltip']){observer.observe(ui.el(id),{childList:true,subtree:true});}

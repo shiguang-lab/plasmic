@@ -326,9 +326,14 @@ function createIsland({ getWindow, getStudio, controller, identity, i18n, appear
       if (updates?.state.phase !== "installing") { updateOpen = false; hoverUntil = performance.now() + 350; publish(); }
       return;
     }
-    if (command === "update-install") {
-      if (!updateOpen || updates?.state.phase !== "downloaded") {throw new Error("Update confirmation is not open");}
-      return updates.command("install");
+    if (command === "update-install" || command === "update-install-force") {
+      const canInstall =
+        updates?.state.phase === "downloaded" ||
+        (updates?.state.phase === "error" && !!updates?.state.version);
+      if (!updateOpen || !canInstall) {throw new Error("Update confirmation is not open");}
+      return updates.command(
+        command === "update-install-force" ? "install-force" : "install",
+      );
     }
     if (command === "hit") {
       if (!input || !["x", "y", "width", "height", "radius"].every((key) => Number.isFinite(input[key])) ||

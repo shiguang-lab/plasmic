@@ -148,3 +148,29 @@ test("update-ui toast auto-restarts when Auto-restart when ready is armed", () =
   onStatus({ phase: "downloaded", version: "0.10.16", percent: 100 });
   assert.deepEqual(commands.slice(-1), ["install"]);
 });
+
+test("update-ui toast stays visible on install error with ready version and allows restarting without saving", () => {
+  const { window, commands, onStatus } = setupToastDom();
+  const toast = window.document.getElementById("plasmic-desktop-update-toast");
+  const headerControl = window.document.getElementById("plasmic-desktop-update");
+  onStatus({
+    phase: "error",
+    version: "1.0.8",
+    errorMessage: {
+      key: "Try again when your connection and design are ready.",
+      values: {},
+    },
+  });
+  assert.equal(toast.hidden, false);
+  assert.equal(headerControl.hidden, false);
+  assert.equal(
+    toast.querySelector(".toast-text").textContent,
+    "Try again when your connection and design are ready.",
+  );
+  assert.equal(toast.querySelector(".toast-secondary").textContent, "Details");
+  assert.equal(toast.querySelector(".toast-action").textContent, "Restart without saving");
+  toast.querySelector(".toast-secondary").click();
+  assert.deepEqual(commands.slice(-1), ["open"]);
+  toast.querySelector(".toast-action").click();
+  assert.deepEqual(commands.slice(-1), ["install-force"]);
+});

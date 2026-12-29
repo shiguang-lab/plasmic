@@ -66,11 +66,46 @@ test("updates close Preview before saving and a failed save releases the MCP gat
   controller.state=async()=>({ready:true,projectId:"p",editorContext:{mode}});
   controller.execute=async(method,input)=>{assert.equal(method,"preview");assert.equal(input.action,"close");mode="edit";order.push("close preview")};
   controller.editor=async name=>{order.push(name);if(name==="save")throw new Error("Save failed");return {canEdit:true}};
-  await assert.rejects(controller.prepareUpdate(),/Save failed/);
+  await assert.rejects(
+    controller.prepareUpdate(),
+    (error) =>
+      /Save failed/.test(error.message) &&
+      error.uiMessage?.key === "Edits are not saved",
+  );
   assert.deepEqual(order,["close preview","identify","save"]);
   assert.equal(controller.updating,false);
   controller.execute=async()=>({accepted:true});
   assert.deepEqual(await controller.dispatch("get_build_info",{}),{accepted:true});
+});
+
+test("prepareUpdate allows restarting when the canvas fails to load or editor state is unavailable", async (t) => {
+  const controller = new DesktopController(() => studioFixture(null), { studioOrigin: "https://studio.example" });
+  t.after(() => controller.close());
+  let saved = 0;
+  controller.editor = async () => { saved++; return { canEdit: true }; };
+  controller.state = async () => ({ ready: false, projectId: "broken-project" });
+  assert.deepEqual(await controller.prepareUpdate(), { skippedSave: true });
+  assert.equal(saved, 0);
+  controller.state = async () => { throw new Error("Editor command timed out: metadata"); };
+  assert.deepEqual(await controller.prepareUpdate(), { skippedSave: true });
+  assert.equal(saved, 0);
+});
+
+test("prepareUpdate bounds a hung save call and releases the MCP gate", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const controller = new DesktopController(() => studioFixture(null), { studioOrigin: "https://studio.example" });
+  t.after(() => controller.close());
+  const saveStarted = deferred();
+  controller.state = async () => ({ ready: true, projectId: "p", editorContext: { mode: "edit", canEdit: true } });
+  controller.saveBeforeNavigation = () => {
+    saveStarted.resolve();
+    return new Promise(() => {});
+  };
+  const preparing = controller.prepareUpdate();
+  await saveStarted.promise;
+  t.mock.timers.tick(15000);
+  await assert.rejects(preparing, (error) => error.uiMessage?.key === "Edits are not saved");
+  assert.equal(controller.updating, false);
 });
 test("the dispatcher intercepts quiet calls as well as queued tools, but internal state polling stays passive", async (t) => {
   const controller = new DesktopController(() => studioFixture(null), { studioOrigin: "https://studio.example" });

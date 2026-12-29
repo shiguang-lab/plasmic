@@ -10,6 +10,7 @@ class UpdateManager extends EventEmitter {
     this.enabled = enabled;
     this.canInstallBeta = canInstallBeta;
     this.beforeInstall = beforeInstall;
+    this.skipQuitProtection = false;
     this.state = {
       phase: enabled ? "idle" : "disabled",
       currentVersion: version,
@@ -29,20 +30,22 @@ class UpdateManager extends EventEmitter {
         version: info.version,
         releaseNotes: info.localizedReleaseNotes || info.releaseNotes,
         percent: undefined,
+        errorMessage: undefined,
       });
     });
     updater.on("update-not-available", (info) => {
       this.discardSupersededBeta(info);
-      if (!this.ready) this.set({ phase: "current", version: undefined, releaseNotes: undefined });
+      if (!this.ready) this.set({ phase: "current", version: undefined, releaseNotes: undefined, errorMessage: undefined });
     });
     updater.on("download-progress", (progress) =>
-      this.set({ phase: "downloading", percent: Math.floor(progress.percent) }),
+      this.set({ phase: "downloading", percent: Math.floor(progress.percent), errorMessage: undefined }),
     );
     updater.on("update-downloaded", (info) => {
       updater.autoInstallOnAppQuit = !beta.test(info.version);
       this.ready = {
         phase: "downloaded", version: info.version, percent: 100,
         releaseNotes: info.localizedReleaseNotes || info.releaseNotes || this.state.releaseNotes,
+        errorMessage: undefined,
       };
       this.set(this.ready);
     });
@@ -67,13 +70,42 @@ class UpdateManager extends EventEmitter {
   fail(error) {
     if (!this.enabled || this.quitPreparation) return;
     console.warn("Desktop update failed:", error.message);
-    if (this.state.phase === "installing") this.ready = undefined;
-    this.set(this.ready || {
+    this.skipQuitProtection = false;
+    const errorMessage = error?.uiMessage?.key ? error.uiMessage : undefined;
+    if (this.state.phase === "installing") {
+      // Preserve the verified ready release so the UI keeps showing the latest
+      // version and allows retrying the restart instead of resetting to empty.
+      this.set(this.ready ? {
+        ...this.ready,
+        phase: "error",
+        errorMessage,
+      } : {
+        phase: "error",
+        version: undefined,
+        releaseNotes: undefined,
+        percent: undefined,
+        errorMessage,
+      });
+      return;
+    }
+    if (this.state.phase === "error" && this.ready) return;
+    this.set(this.ready ? { ...this.ready, errorMessage: undefined } : {
       phase: "error",
       version: undefined,
       releaseNotes: undefined,
       percent: undefined,
+      errorMessage: undefined,
     });
+  }
+  cancelInstall() {
+    if (!this.enabled || this.quitPreparation) return;
+    this.skipQuitProtection = false;
+    if (this.state.phase !== "installing") return;
+    if (this.ready) {
+      this.set({ ...this.ready, phase: "downloaded", errorMessage: undefined });
+    } else {
+      this.set({ phase: "error", version: undefined, releaseNotes: undefined, percent: undefined, errorMessage: undefined });
+    }
   }
   prepareQuit() {
     if (!this.updater.prepareInstallOnQuit) return;
@@ -95,10 +127,16 @@ class UpdateManager extends EventEmitter {
   async command(command) {
     if (command === "status") return this.state;
     if (!this.enabled) return this.state;
-    if (!["check", "download", "install"].includes(command))
+    if (!["check", "download", "install", "install-force"].includes(command))
       throw new Error("Invalid update command");
+    const isInstall = command === "install" || command === "install-force";
+    const force = command === "install-force";
     if (this.running) {
-      if (command !== "install" || this.state.phase !== "downloaded") return this.running;
+      const canQueueInstall =
+        isInstall &&
+        (this.state.phase === "downloaded" ||
+          (this.state.phase === "error" && !!this.ready));
+      if (!canQueueInstall) return this.running;
       this.installQueued = true;
       await this.running;
       this.installQueued = false;
@@ -106,9 +144,14 @@ class UpdateManager extends EventEmitter {
     }
     if (this.state.phase === "installing")
       return this.state;
+    const canInstall =
+      this.state.phase === "downloaded" ||
+      (this.state.phase === "error" && !!this.ready);
     if (
       command !== "check" &&
-      this.state.phase !== (command === "download" ? "available" : "downloaded")
+      (command === "download"
+        ? this.state.phase !== "available"
+        : !canInstall)
     )
       return this.state;
     this.running = (async () => {
@@ -118,12 +161,16 @@ class UpdateManager extends EventEmitter {
           command === "download" ||
           (command === "check" && this.state.phase === "available")
         ) {
-          this.set({ phase: "downloading", percent: 0 });
+          this.set({ phase: "downloading", percent: 0, errorMessage: undefined });
           await this.updater.downloadUpdate();
         }
-        if (command === "install") {
-          this.set({ phase: "installing" });
-          await this.beforeInstall();
+        if (isInstall) {
+          this.skipQuitProtection = force;
+          this.set({ phase: "installing", errorMessage: undefined });
+          if (!force) {
+            const prep = await this.beforeInstall();
+            if (prep?.skippedSave) this.skipQuitProtection = true;
+          }
           await this.verifyBetaInstall(this.state.version);
           await this.updater.quitAndInstall(false, true);
         }

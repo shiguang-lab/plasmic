@@ -51,11 +51,16 @@
     const update = state.update || {phase:"disabled"};
     const {phase, version, currentVersion} = update;
     const percent = Number.isFinite(update.percent) ? Math.min(100, Math.max(0, Math.floor(update.percent))) : 0;
-    const visible = ["available", "downloading", "downloaded", "installing"].includes(phase);
+    const installError = phase === "error" && !!version;
+    const errorDetail = update.errorMessage?.key
+      ? t(update.errorMessage.key, update.errorMessage.values)
+      : t("Try again when your connection and design are ready.");
+    const visible = ["available", "downloading", "downloaded", "installing"].includes(phase) || installError;
     const description = phase === "downloading" ? t("Downloading {version} · {progress}%", {version, progress:percent})
       : phase === "downloaded" ? t("Update {version} is ready. Restart Plasmic to install.", {version})
       : phase === "installing" ? t("Saving your design and preparing to install…")
-      : phase === "available" ? t("Preparing update {version}", {version}) : t("Checking for updates…");
+      : phase === "available" ? t("Preparing update {version}", {version})
+      : installError ? errorDetail : t("Checking for updates…");
     const glyph = phase === "installing" ? "spinner" : "download";
     const icon = glyph === "spinner" ? '<path d="M8 2a6 6 0 1 1-6 6"/>'
       : '<path d="M8 2v8m-3-3 3 3 3-3M3 11v3h10v-3"/>';
@@ -73,6 +78,7 @@
     const panelOpen = state.updateOpen === true;
     $("card").querySelector(".body").hidden = panelOpen;
     $("update-panel").hidden = !panelOpen;
+    const canRetryInstall = installError;
     const labels = {
       idle:["Checking for updates…", ""],
       checking:["Checking for updates…", ""],
@@ -81,26 +87,30 @@
       downloaded:["Ready to install", "Plasmic will use the update the next time you open it after quitting."],
       installing:["Installing update…", state.updateWaiting ? "Your current operations will finish before Plasmic restarts." : "Saving your design and preparing to restart Plasmic."],
       current:["You're up to date", ""],
-      error:["Update could not be completed", "Try again when your connection and design are ready."],
+      error:["Update could not be completed", ""],
       disabled:["Updates unavailable", "Open the installed Plasmic app to check for updates."],
     };
     const [title, detail] = labels[phase] || labels.idle;
+    const resolvedDetail = phase === "error" ? errorDetail : t(detail);
     text("update-heading", t("Software Update"));
     text("update-title", t(phase === "installing" && state.updateWaiting ? "Waiting for current operations" : title));
     text("update-versions", version ? `${currentVersion || "—"} → ${version}` : currentVersion || "—");
-    text("update-description", t(detail));
-    $("update-description").hidden = !detail;
+    text("update-description", resolvedDetail);
+    $("update-description").hidden = !resolvedDetail;
     $("update-panel").dataset.phase = phase;
     $("update-retry").hidden = phase !== "error";
-    $("update-retry").textContent = t("Retry");
+    $("update-retry").disabled = false;
+    $("update-retry").textContent = t(
+      canRetryInstall ? "Restart without saving" : "Retry",
+    );
     text("update-install", t(phase === "installing" ? state.updateWaiting ? "Waiting…" : "Installing…" : "Restart and Install"));
     text("update-later", t(["available", "downloaded"].includes(phase) ? "Later" : "Close"));
     $("update-progress").hidden = phase !== "downloading";
     $("update-progress").value = percent;
     $("update-progress").setAttribute("aria-label", description);
     if (phase === "downloading") {text("update-title", `${t(title)} ${percent}%`);}
-    $("update-install").hidden = !["downloaded", "installing"].includes(phase);
-    $("update-install").disabled = phase !== "downloaded";
+    $("update-install").hidden = !["downloaded", "installing"].includes(phase) && !canRetryInstall;
+    $("update-install").disabled = phase !== "downloaded" && !canRetryInstall;
     $("update-later").disabled = $("update-dismiss").disabled = phase === "installing";
     $("update-dismiss").setAttribute("aria-label", t("Close software update"));
   }
@@ -401,13 +411,25 @@
     button.addEventListener("pointerdown", event => event.stopPropagation());
     button.onclick = () => void send("update-open");
   }
-  $("update-install").onclick = () => { $("update-install").disabled = true; void send("update-install"); };
+  $("update-install").onclick = () => {
+    $("update-install").disabled = true;
+    $("update-retry").disabled = true;
+    void send("update-install");
+  };
   $("update-later").onclick = $("update-dismiss").onclick = () => void send("update-close");
   for (const button of [$("capsule-sign-in"), $("account-sign-in")]) {
     button.onclick = () => void send("sign-in");
   }
 
-  $("update-retry").onclick = () => void send("update-check");
+  $("update-retry").onclick = () => {
+    if (state?.update?.phase === "error" && !!state?.update?.version) {
+      $("update-retry").disabled = true;
+      $("update-install").disabled = true;
+      void send("update-install-force");
+      return;
+    }
+    void send("update-check");
+  };
   const detail = $("issue-detail"), tooltip = $("issue-tooltip");
   for (const id of ["capsule-draft", "draft-status"]) {$(id).onclick = () => { void send("show-drafts"); };}
   detail.addEventListener("mouseenter", () => { tooltip.hidden = false; });

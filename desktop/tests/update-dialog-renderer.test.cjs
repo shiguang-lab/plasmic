@@ -161,6 +161,37 @@ test("a rejected update command clears stale release details without displaying 
   );
 });
 
+test("install errors keep the ready version visible and allow retrying or restarting without saving", async (t) => {
+  const ui = await fixture(t, {
+    phase: "error",
+    version: "1.0.8",
+    releaseNotes: "- Fix canvas",
+    errorMessage: {
+      key: "Try again when your connection and design are ready.",
+      values: {},
+    },
+  });
+  ui.open();
+  assert.equal(ui.element("current-version").textContent, "0.0.23");
+  assert.equal(ui.element("latest").hidden, false);
+  assert.equal(ui.element("latest-version").textContent, "1.0.8");
+  assert.equal(
+    ui.element("description").textContent,
+    "Try again when your connection and design are ready.",
+  );
+  assert.equal(ui.element("primary").textContent, "Restart and Install");
+  assert.equal(ui.element("force").hidden, false);
+  assert.equal(ui.element("force").textContent, "Restart without saving");
+  ui.element("primary").click();
+  await flush();
+  assert.equal(ui.commands.at(-1), "install");
+  ui.element("force").click();
+  await flush();
+  assert.equal(ui.commands.at(-1), "install-force");
+  ui.send({ phase: "downloaded", version: "1.0.8" });
+  assert.equal(ui.element("force").hidden, true);
+});
+
 test("a completed check removes stale release information and provides Done", async (t) => {
   const ui = await fixture(t, { phase: "checking" });
   assert.equal(ui.element("primary").disabled, true);

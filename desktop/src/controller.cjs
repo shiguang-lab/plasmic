@@ -566,18 +566,55 @@ class DesktopController {
     this.updating = true;
     try {
       // Stop accepting new calls and drain the complete group, including parallel resources.
-      if (this.operations.size) await new Promise((resolve) => {
-        const stop = this.activity.subscribe(() => { if (!this.operations.size) { stop(); resolve(); } });
+      // Bound the wait so a hung operation cannot permanently lock the updater.
+      if (this.operations.size) await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          stop();
+          reject(uiError("Try again when your connection and design are ready."));
+        }, 15000);
+        timer.unref?.();
+        const stop = this.activity.subscribe(() => {
+          if (!this.operations.size) {
+            clearTimeout(timer);
+            stop();
+            resolve();
+          }
+        });
       });
-      let state = await this.state();
-      if (!state.projectId) return;
-      if (!state.ready) throw uiError("The current design is not ready. Wait for it to load before installing the update.");
+      let state;
+      try {
+        state = await this.state();
+      } catch (error) {
+        console.warn("Proceeding with update restart because editor state is unavailable:", error.message);
+        return { skippedSave: true };
+      }
+      if (!state.projectId) return { skippedSave: false };
+      // When a canvas fails to load or never reaches ready (for example after a
+      // server upgrade), allow restarting to install the fix instead of trapping the user.
+      if (!state.ready) return { skippedSave: true };
       if (state.editorContext?.mode === "preview") {
         await this.execute("preview", { action: "close" });
         state = await this.state();
-        if (!state.ready) throw uiError("The current design is not ready. Wait for it to load before installing the update.");
+        if (!state.ready) return { skippedSave: true };
       }
-      await this.saveBeforeNavigation(state);
+      let timer;
+      try {
+        await Promise.race([
+          this.saveBeforeNavigation(state),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(uiError("Edits are not saved")), 15000);
+            timer.unref?.();
+          }),
+        ]);
+      } catch (error) {
+        if (!error?.uiMessage) {
+          error.uiMessage = { key: "Edits are not saved", values: {} };
+        }
+        throw error;
+      } finally {
+        clearTimeout(timer);
+      }
+      return { skippedSave: false };
     } catch (error) { this.updating = false; throw error; }
   }
   async execute(method, input, context) {

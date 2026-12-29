@@ -153,3 +153,16 @@ test("closing an inactive retained view does not steal the active editor focus",
   ipcMain.emit("desktop:update-dialog-closed",{sender:contents,senderFrame:contents.mainFrame});
   contents.emit("destroyed");
 });
+
+test("opening the update dialog from error state rechecks for updates", () => {
+  const ui = fixture("error");
+  ui.open();
+  assert.deepEqual(ui.commands, ["check"]);
+});
+
+test("opening the update dialog from an install error with a ready version preserves it without rechecking", () => {
+  const ui = fixture("error");
+  ui.manager.state = { phase: "error", version: "1.0.8" };
+  ui.open();
+  assert.deepEqual(ui.commands, []);
+});

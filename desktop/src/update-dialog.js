@@ -63,7 +63,7 @@ button:disabled { opacity: .55; cursor: default; }
 <section id="notes-section" hidden aria-labelledby="notes-heading"><h2 id="notes-heading" data-ui-message="What's new">What's new</h2><div id="notes"></div></section>
 <section id="download" hidden><div class="progress-heading"><span data-ui-message="Downloading update">Downloading update</span><span id="percent">0%</span></div><progress id="progress" max="100" value="0" data-ui-message="Download progress" data-ui-attribute="aria-label" aria-label="Download progress"></progress></section>
 </div></main>
-<footer><button id="secondary">Close</button><button id="primary" disabled>Checking…</button></footer>
+<footer><button id="secondary">Close</button><button id="force" hidden>Restart without saving</button><button id="primary" disabled>Checking…</button></footer>
 </dialog>`;
   const syncAppearance = () => {
     host.dataset.uiAppearance =
@@ -126,7 +126,11 @@ button:disabled { opacity: .55; cursor: default; }
   }
   function render(status) {
     state = status;
-    const { phase, version, currentVersion } = status;
+    const { phase, version, currentVersion, errorMessage } = status;
+    const canRetryInstall = phase === "error" && !!version;
+    const errorDescription = errorMessage?.key
+      ? t(errorMessage.key, errorMessage.values)
+      : t("Try again when your connection and design are ready.");
     const states = {
       idle: [
         "Checking for updates…",
@@ -172,9 +176,9 @@ button:disabled { opacity: .55; cursor: default; }
       ],
       error: [
         "Update could not be completed",
-        "Try again when your connection and design are ready.",
-        "Retry",
-        "check",
+        errorMessage?.key ? "" : "Try again when your connection and design are ready.",
+        canRetryInstall ? "Restart and Install" : "Retry",
+        canRetryInstall ? "install" : "check",
       ],
       disabled: [
         "Updates unavailable",
@@ -187,7 +191,8 @@ button:disabled { opacity: .55; cursor: default; }
     byId("dismiss").disabled = phase === "installing";
     apply(root);
     byId("status").textContent = t(title);
-    byId("description").textContent = t(description);
+    byId("description").textContent =
+      phase === "error" ? errorDescription : t(description);
     byId("current-version").textContent = currentVersion || "—";
     byId("latest-version").textContent = version || "";
     byId("latest").hidden = !version;
@@ -198,7 +203,7 @@ button:disabled { opacity: .55; cursor: default; }
     byId("percent").textContent = `${percent}%`;
     byId("primary").textContent = t(label);
     byId("primary").dataset.emphasis =
-      phase === "downloaded" ? "primary" : "neutral";
+      phase === "downloaded" || canRetryInstall ? "primary" : "neutral";
     byId("primary").disabled = [
       "idle",
       "checking",
@@ -206,6 +211,9 @@ button:disabled { opacity: .55; cursor: default; }
       "downloading",
       "installing",
     ].includes(phase);
+    byId("force").hidden = !canRetryInstall;
+    byId("force").disabled = !canRetryInstall;
+    byId("force").textContent = t("Restart without saving");
     byId("secondary").hidden = ["current", "disabled", "installing"].includes(
       phase,
     );
@@ -222,6 +230,7 @@ button:disabled { opacity: .55; cursor: default; }
       return;
     }
     byId("primary").disabled = true;
+    byId("force").disabled = true;
     try {
       const result = await window.desktopUpdates.command(command);
       if (command !== "close") {
@@ -232,6 +241,7 @@ button:disabled { opacity: .55; cursor: default; }
     }
   }
   byId("primary").onclick = () => run(action);
+  byId("force").onclick = () => run("install-force");
   byId("secondary").onclick = () => run("close");
   byId("dismiss").onclick = () => run("close");
   // Studio forwards page-level shortcuts into the canvas. Keep modal keys

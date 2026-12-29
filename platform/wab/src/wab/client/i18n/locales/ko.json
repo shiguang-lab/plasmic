@@ -2776,6 +2776,7 @@
   "Ready to install": "설치 준비 완료",
   "Plasmic will use the update the next time you open it after quitting.": "Plasmic을 종료하면 다음에 열 때 새 버전이 적용됩니다.",
   "Restart and Install": "재시작 및 설치",
+  "Restart without saving": "저장하지 않고 재시작",
   "Update on next restart": "다음 재시작 시 업데이트",
   "Auto-restart when ready": "준비되면 자동 재시작",
   "Auto-restart on": "자동 재시작 켜짐",
