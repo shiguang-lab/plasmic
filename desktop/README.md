@@ -519,19 +519,21 @@ and Linux x64 on Linux. macOS installers and updates use only
 `darwin/arm64/` and `darwin/x64/`; Rosetta launches select arm64.
 The Go bridge and Node test suites run on Linux and Windows alongside the Studio image build.
 The Intel Mac installer job runs both suites before native acceptance and packaging.
-ARM installers race on the standard `macos-15` and `macos-26` runners in
-`.github/workflows/build-desktop-arm.yml`. Each candidate builds its own native
-runtime and uses the same verified application commit and parent renderer artifact.
-Runtime caches remain separated by runner image. ARM runtime preparation is not a
-prerequisite job, so an unavailable ARM environment cannot block the other candidate.
-All installers share `.github/workflows/build-desktop-installer.yml`; both ARM
+ARM installers run sequentially (`max-parallel: 1`) across the standard `macos-15`
+and `macos-26` runners in `.github/workflows/build-desktop-arm.yml`, and the ARM
+coordinator waits for the `installers` matrix (including `macos-15-intel`) to finish
+so a release requests at most one GitHub-hosted macOS runner at a time. Each candidate
+builds its own native runtime and uses the same verified application commit and parent
+renderer artifact. Runtime caches remain separated by runner image. If the first ARM
+environment fails to produce a verified installer, the second candidate runs as a
+fallback. All installers share `.github/workflows/build-desktop-installer.yml`; both ARM
 candidates retain the native startup and session-lifecycle checks, signature checks,
 architecture validation and installer validation before uploading a candidate.
 The parent selects the first available verified candidate, copies it to its own
-`darwin-arm64` artifact, then cancels the remaining child attempt. The child run may
-show as cancelled after successful selection; the parent run records its URL and
-selected artifact in the job summary. Cleanup also cancels the child on parent
-failure or cancellation. If neither candidate produces a verified installer,
+`darwin-arm64` artifact, then cancels the child run so the fallback candidate is not
+started. The child run may show as cancelled after successful selection; the parent run
+records its URL and selected artifact in the job summary. Cleanup also cancels the child
+on parent failure or cancellation. If neither candidate produces a verified installer,
 publication fails. No paid runner is used.
 A linked release reuses successful tests only when their commit matches the
 packaged source revision. The final publication requires all Desktop tests and

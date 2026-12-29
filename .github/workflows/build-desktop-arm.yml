@@ -18,6 +18,7 @@ jobs:
   candidates:
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         runner: [macos-15, macos-26]
     uses: ./.github/workflows/build-desktop-installer.yml

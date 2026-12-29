@@ -71,7 +71,7 @@ jobs:
       renderer-run-id: ${{ github.run_id }}
       artifact-name: ${{ matrix.platform }}-${{ matrix.arch }}
   arm-installer:
-    needs: renderer
+    needs: [renderer, installers]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     permissions:
@@ -88,7 +88,7 @@ jobs:
         with:
           node-version: 24
       - run: node --test scripts/desktop-arm-race.test.mjs
-      - name: Start both ARM builds
+      - name: Start ARM fallback build queue
         id: race
         env:
           GH_TOKEN: ${{ github.token }}
@@ -112,7 +112,7 @@ jobs:
           path: arm-installer/
           if-no-files-found: error
           compression-level: 0
-      - name: Stop the remaining ARM attempt
+      - name: Stop the ARM build run
         if: always() && steps.race.outputs.run-id != ''
         env:
           GH_TOKEN: ${{ github.token }}
