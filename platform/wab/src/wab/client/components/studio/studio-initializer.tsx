@@ -256,7 +256,7 @@ export function StudioInitializer(props: StudioInitializerProps) {
   if (!validHost) { return null; }
   return <widgets.Loadable loader={initialization.init}
     contents={({studioCtx, previewCtx}: {studioCtx: StudioCtx; previewCtx: PreviewCtx}) => <LoadedStudio studioCtx={studioCtx} previewCtx={previewCtx} />}
-    failureContents={(retry) => <StudioInitializationError retry={retry} />}
+    failureContents={(retry, error) => <StudioInitializationError retry={retry} error={error} />}
     loadingContents={() => loadingStudioCtx && loadingPreviewCtx ? <LoadedStudio studioCtx={loadingStudioCtx} previewCtx={loadingPreviewCtx} canvasLoading /> : <StudioChrome />}
   />;
 }
@@ -318,14 +318,25 @@ function LoadedStudio({studioCtx, previewCtx, canvasLoading = false}: {studioCtx
 }
 
 
-function StudioInitializationError({ retry }: { retry: () => void }) {
+function formatInitializationErrorDetail(error: unknown): string | undefined {
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : undefined;
+  const firstLine = message?.split(/\r?\n/, 1)[0]?.trim();
+  return firstLine ? firstLine.slice(0, 240) : undefined;
+}
+
+function StudioInitializationError({ retry, error }: { retry: () => void; error?: unknown }) {
   const { revealStudio } = useHostFrameCtx();
   React.useEffect(() => {
     spawn(revealStudio());
   }, [revealStudio]);
   return (
     <StudioChrome>
-      <LoadingError onRetry={retry} />
+      <LoadingError detail={formatInitializationErrorDetail(error)} onRetry={retry} />
     </StudioChrome>
   );
 }

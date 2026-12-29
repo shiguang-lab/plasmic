@@ -80,6 +80,7 @@ test("canvas host variants share only matching scripts and retain both local URL
     }
     const missing = await handler(new Request(origin + "/static/canvas-packages/build/equal-v2.missing.js"));
     assert.equal(missing.status, 404);
+    assert.equal(missing.headers.get("X-Plasmic-Desktop-Asset"), "local");
   }
 });
 test("desktop drops external trailing source-map directives and preserves inline maps", async () => {

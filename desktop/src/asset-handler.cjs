@@ -336,7 +336,7 @@ function createAssetHandler({
       ) {
         return new Response("Bundled asset not found", {
           status: 404,
-          headers: cors,
+          headers: { ...cors, "X-Plasmic-Desktop-Asset": "local" },
         });
       }
       return fileResponse(path.join(root, "index.html"));

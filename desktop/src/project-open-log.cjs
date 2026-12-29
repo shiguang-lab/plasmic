@@ -8,6 +8,7 @@ const knownRoutes = [
   /^\/api\/v1\/(?:auth\/self|plume-pkg|trusted-hosts|latest-bundle-version)$/,
   /^\/static\/(?:host|studio)(?:\.[\da-f]+)?\.html$/,
   /^\/static\/(?:js|css|desktop-fonts)\/[\w.~@-]+\.[\da-f]{6,}\.(?:js|css|woff2?|ttf)$/,
+  /^\/static\/(?:canvas-packages|react-web-bundle|live-frame|sub)\/build\/[\w.~@-]+\.(?:js|json|txt)$/,
 ];
 
 function requestRoute(url, resourceType) {

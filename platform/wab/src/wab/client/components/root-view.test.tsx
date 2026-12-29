@@ -102,6 +102,7 @@ it("recovers from the startup bundle-version failure without reloading the windo
   );
   setup();
   await screen.findByRole("alert");
+  expect(screen.getByText("502 Bad Gateway")).toBeTruthy();
   expect(screen.getByText("Application navigation")).toBeTruthy();
   expect(mocks.loadAppCtx).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -113,6 +114,7 @@ it("retries application data without repeating successful startup initialization
   mocks.loadAppCtx.mockRejectedValueOnce(new Error("App context unavailable"));
   setup();
   await screen.findByRole("alert");
+  expect(screen.getByText("App context unavailable")).toBeTruthy();
   expect(screen.getByText("Application navigation")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByText("Ready")).toBeTruthy();

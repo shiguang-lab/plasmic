@@ -534,6 +534,17 @@ function LoggedInContainer(props: LoggedInContainerProps) {
   );
 }
 
+function formatStartupErrorDetail(error: unknown): string | undefined {
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : undefined;
+  const firstLine = message?.split(/\r?\n/, 1)[0]?.trim();
+  return firstLine ? firstLine.slice(0, 240) : undefined;
+}
+
 function StartupFailure({ retry, error }: { retry: () => void; error: unknown }) {
   const location = useLocation();
   React.useLayoutEffect(() => {
@@ -545,7 +556,7 @@ function StartupFailure({ retry, error }: { retry: () => void; error: unknown })
         failure={asApiError(error)?.statusCode === 401 ? (
           <ShiguangSignIn returnTo={location.pathname + location.search + location.hash} />
         ) : (
-          <LoadingError onRetry={retry} />
+          <LoadingError detail={formatStartupErrorDetail(error)} onRetry={retry} />
         )}
       />
     </React.Suspense>

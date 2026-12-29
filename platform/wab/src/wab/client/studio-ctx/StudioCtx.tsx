@@ -947,15 +947,27 @@ export class StudioCtx extends WithDbCtx {
 
     this.setDocsMode(false);
     const initialLoadTimer = setTimeout(() => {
-      if (!this.activeCanvasReady || !this.initialViewportReady) {
+      if (
+        !this.canvasLoadStore.getState().error &&
+        (!this.activeCanvasReady || !this.initialViewportReady)
+      ) {
         this.reportCanvasLoadError(
           new Error("Timed out waiting for the initial artboard to render"),
         );
       }
     }, 180_000);
-    this.disposals.push(() => clearTimeout(initialLoadTimer));
+    const stopInitialLoadTimer = this.canvasLoadStore.subscribe((state) => {
+      if (state.error) {
+        clearTimeout(initialLoadTimer);
+      }
+    });
+    this.disposals.push(() => {
+      clearTimeout(initialLoadTimer);
+      stopInitialLoadTimer();
+    });
     this.runAfterInitialCanvasReady(async () => {
       clearTimeout(initialLoadTimer);
+      stopInitialLoadTimer();
     });
 
     if (!this.isPublishedTemplate) {

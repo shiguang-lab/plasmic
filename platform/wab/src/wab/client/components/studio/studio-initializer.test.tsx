@@ -126,6 +126,7 @@ it("restores local loading when retrying after initialization revealed an error"
   const { container } = render(<Harness />);
   expect(fetch).not.toHaveBeenCalled();
   await screen.findByRole("alert");
+  expect(screen.getByText("Project initialization failed")).toBeInTheDocument();
   expect(reveal).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await screen.findByRole("status", { name: "Loading project…" });
