@@ -801,8 +801,9 @@ async function exportCanvas(win, input, signal) {
               input.quality || 90,
               result.transparent,
             );
+      const writeFlag = input.overwrite ? "w" : "wx";
       signal?.throwIfAborted();
-      await fs.writeFile(targetPath, data, { flag: "wx" });
+      await fs.writeFile(targetPath, data, { flag: writeFlag });
       exports.push({
         path: targetPath,
         format: input.format,
@@ -843,7 +844,7 @@ async function exportCanvas(win, input, signal) {
             ? result.webp
             : result.image.toPNG();
   signal?.throwIfAborted();
-  await fs.writeFile(input.outputPath, data, { flag: "wx" });
+  await fs.writeFile(input.outputPath, data, { flag: input.overwrite ? "w" : "wx" });
   return {
     path: input.outputPath,
     format: input.format,

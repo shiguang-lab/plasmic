@@ -60,7 +60,6 @@ app
       "execute",
       "execute_batch",
       "export_design",
-      "export_pages",
       "generate_image",
       "get_app_state",
       "get_build_info",

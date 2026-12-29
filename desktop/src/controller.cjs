@@ -495,7 +495,7 @@ class DesktopController {
       return Promise.resolve({ operationId: input.operationId, cancellationRequested: true });
     }
     const id = randomUUID();
-    if (caller?.id && ["get_screenshot", "snapshot_layout", "export_design", "export_pages", "export_assets"].includes(method)) {
+    if (caller?.id && ["get_screenshot", "snapshot_layout", "export_design", "export_assets"].includes(method)) {
       const controller = new AbortController();
       this.cancellableReads.set(id, { callerId: caller.id, controller });
       signal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
@@ -1360,49 +1360,18 @@ class DesktopController {
         signal: this.signalContext.getStore(),
       });
     }
-    if (method === "export_pages") {
-      const path = require("node:path");
-      const fs = require("node:fs/promises");
-      if (
-        !path.isAbsolute(input.outputPath) ||
-        path.extname(input.outputPath).toLowerCase() !== ".pdf"
-      ) {
-        throw new Error("outputPath must be an absolute .pdf file");
-      }
-      const { PDFDocument } = require("pdf-lib");
-      const signal = this.signalContext.getStore();
-      const merged = await PDFDocument.create();
-      for (const page of input.pages) {
-        const rendered = await this.inspectCanvas(
-          page,
-          (inspectionId) =>
-            renderCanvas(win, {
-              ...page,
-              inspectionId,
-              format: "pdf",
-            }, signal),
-          true,
-        );
-        const document = await PDFDocument.load(rendered.pdf);
-        for (const copied of await merged.copyPages(
-          document,
-          document.getPageIndices(),
-        )) {
-          merged.addPage(copied);
-        }
-      }
-      const data = await merged.save();
-      signal?.throwIfAborted();
-      await fs.writeFile(input.outputPath, data, { flag: "wx" });
-      return {
-        path: input.outputPath,
-        pages: merged.getPageCount(),
-        bytes: data.length,
-        format: "pdf",
-      };
+    if (method === "export_design") {
+      const { runMcpExportDesign } = require("./mcp-export.cjs");
+      return runMcpExportDesign({
+        controller: this,
+        win,
+        input,
+        signal: this.signalContext.getStore(),
+        exportCanvas,
+      });
     }
     if (
-      ["snapshot_layout", "export_design", "get_screenshot"].includes(method)
+      ["snapshot_layout", "get_screenshot"].includes(method)
     ) {
       if (input.fullContent && input.mode === "workspace") {
         throw new Error("fullContent requires artboard mode; workspace captures only the visible editor");
@@ -1427,9 +1396,6 @@ class DesktopController {
               ],
               frames: frames.map(({ layout }) => require("./layout-read.cjs").readLayout(layout, input)),
             };
-          }
-          if (method === "export_design") {
-            return exportCanvas(win, { ...input, inspectionId }, signal);
           }
           if (input.mode !== "workspace") {
             if (input.rect) {
@@ -1472,7 +1438,7 @@ class DesktopController {
           const image = await win.webContents.capturePage(input.rect);
           return encodeImagePreview(image.toPNG(), { lossless: input.fullResolution === true });
         },
-        method === "export_design",
+        false,
       );
     }
     throw new Error("Unknown desktop command");

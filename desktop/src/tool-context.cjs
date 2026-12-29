@@ -22,12 +22,13 @@ function requiredContext(method, input = {}) {
       : { mode: "preview", previewKind: ["back", "forward", "refresh"].includes(input.action) ? "in-app" : ["in-app", "interactive"] }) };
   }
   if (["get_editor_view"].includes(method)) return { surface: "editor" };
-  if (["snapshot_layout", "get_screenshot", "export_design", "export_pages"].includes(method)) {
+  if (["snapshot_layout", "get_screenshot", "export_design"].includes(method)) {
     if (["snapshot_layout", "get_screenshot"].includes(method) && input.frameUuid && !input.liveCanvas && input.mode !== "workspace") {
       return { surface: "editor" };
     }
     if (input.liveCanvas) return { surface: "editor", previewKind: [null, "interactive"] };
-    return { surface: "editor", ...(input.componentUuid || method === "export_pages" ? {} : { previewKind: [null, "interactive"], ...(!input.frameUuid ? { canvas: true } : {}) }) };
+    const hasBatchItems = method === "export_design" && Array.isArray(input.items) && input.items.length > 0;
+    return { surface: "editor", ...(input.componentUuid || hasBatchItems ? {} : { previewKind: [null, "interactive"], ...(!input.frameUuid ? { canvas: true } : {}) }) };
   }
   if (["import_image", "import_svg", "import_reference", "capture_browser", "browser"].includes(method)
     || method === "reference_browser" && input.action !== "close"

@@ -19,7 +19,7 @@ function operationTargets(method, input = {}) {
     const ref = input.scopeRef ?? input.ref;
     return typeof ref === "string" ? [target({ ...input, ref })] : [{ viewport: true }];
   }
-  if (method === "export_pages") return Array.isArray(input.pages) ? input.pages.map(target).filter((t) => t.componentUuid) : [];
+  if (method === "export_design" && Array.isArray(input.items)) return input.items.map(target).filter((t) => t.componentUuid || t.frameUuid);
   if (Array.isArray(value.elements) && value.elements.length) return value.elements.map(target).filter((t) => t.componentUuid);
   if (Array.isArray(value.componentUuids) && value.componentUuids.length) return value.componentUuids.filter((id) => typeof id === "string").map((componentUuid) => ({ componentUuid }));
   if (typeof value.componentUuid === "string" || typeof value.frameUuid === "string") return [target(value)];
@@ -31,7 +31,7 @@ function operationKind(method, input = {}) {
     : ["snapshot", "screenshot"].includes(input.action) ? "read" : "preview";
   if (method === "execute") return passive.has(input.name) ? null
     : reads.has(input.name) ? "read" : view.has(input.name) ? "view" : input.name === "save" ? "save" : "write";
-  if (["snapshot_layout", "get_screenshot", "export_design", "export_pages", "export_assets", "read_image"].includes(method)) return "read";
+  if (["snapshot_layout", "get_screenshot", "export_design", "export_assets", "read_image"].includes(method)) return "read";
   if (["make_vector", "vectorize_image"].includes(method)) return input.componentUuid ? "write" : "resource";
   if (["execute_batch", "import_image", "import_svg", "import_reference"].includes(method)) return "write";
   return quiet.has(method) ? null : "resource";

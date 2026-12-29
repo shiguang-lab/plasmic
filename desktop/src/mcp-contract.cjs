@@ -418,30 +418,6 @@ tools.push(
     },
   },
   {
-    name: "export_pages",
-    description:
-      "Export 1–30 local pages/components in order into a single PDF, with independently selected viewport sizes. Each page is a clean static artboard. Saves to an absolute new .pdf file; does not overwrite.",
-    inputSchema: {
-      ...object({
-        outputPath: { type: "string", minLength: 1 },
-        pages: {
-          type: "array",
-          minItems: 1,
-          maxItems: 30,
-          items: {
-            ...object({
-              componentUuid: { type: "string", minLength: 1 },
-              width: { type: "integer", minimum: 320, maximum: 4096 },
-              height: { type: "integer", minimum: 1, maximum: 16384 },
-            }),
-            required: ["componentUuid"],
-          },
-        },
-      }),
-      required: ["outputPath", "pages"],
-    },
-  },
-  {
     name: "capture_browser",
     description:
       "Capture an external HTTP(S) reference page or CSS-selected node while a ready, editable Studio project is open in edit mode. Returns a compressed WebP image (fullResolution for original-size lossless pixels) and a read_result reference to sanitized markup with computed styles for insertHtml. Native runtime acceptance belongs to preview; a failed preview leaves that acceptance incomplete. Does not share Studio cookies, modify the design or execute client-provided JavaScript. Cross-site scripts run only as part of normal browser page loading.",
@@ -594,7 +570,7 @@ tools.push(
   {
     name: "export_design",
     description:
-      "Export a clean static artboard or element slice as PNG, JPEG, WebP, PDF or HTML to an absolute local outputPath. Does not overwrite files. Supports scale (0.5-4), multi-scale batch exports via scales (e.g. [1,2,3] writing name.ext, name@2x.ext, name@3x.ext), and transparent backgrounds for PNG/WebP. HTML is a rendered snapshot, not editable React code or live interactions. Save the editable project with execute save.",
+      "Export one or more artboards or element slices to an absolute local outputPath as PNG, JPEG, WebP, PDF, SVG, or HTML (HTML is single-target rendered snapshot only). Does not overwrite files unless overwrite is true. Supports scale (0.1-16), multi-scale batch exports via scales (e.g. [1,2,3]), Figma-aligned layer options (contentsOnly, includeBoundingBox, colorProfile, imageResampling, svgIdAttribute, svgOutlineText, backgroundColor, transparent, quality), and multi-target items (1-30 targets) merged into one PDF (mergePdf) or bundled into one ZIP (zip). For previews returned directly in memory use get_screenshot; for unmodified library asset files use export_assets.",
     inputSchema: {
       ...object({
         componentUuid: { type: "string", minLength: 1 },
@@ -603,23 +579,59 @@ tools.push(
         elementUuid: { type: "string", minLength: 1 },
         format: {
           type: "string",
-          enum: ["png", "jpeg", "webp", "pdf", "html"],
+          enum: ["png", "jpeg", "webp", "pdf", "svg", "html"],
         },
         outputPath: { type: "string", minLength: 1 },
         width: { type: "integer", minimum: 320, maximum: 4096 },
         height: { type: "integer", minimum: 1, maximum: 16384 },
-        scale: { type: "number", minimum: 0.5, maximum: 4 },
+        scale: { type: "number", minimum: 0.1, maximum: 16 },
         scales: {
           type: "array",
           minItems: 1,
           maxItems: 4,
           uniqueItems: true,
-          items: { type: "number", minimum: 0.5, maximum: 4 },
+          items: { type: "number", minimum: 0.1, maximum: 16 },
         },
         transparent: { type: "boolean" },
+        backgroundColor: { type: "string", minLength: 1, maxLength: 64 },
         quality: { type: "integer", minimum: 1, maximum: 100 },
+        contentsOnly: { type: "boolean", description: "Ignore overlapping/sibling layers when exporting a nested elementUuid. Default true (false for PDF)." },
+        includeBoundingBox: { type: "boolean", description: "Include outer shadows/glows/bleed in export bounds. Default false." },
+        colorProfile: { type: "string", enum: ["same", "srgb", "display-p3"] },
+        imageResampling: { type: "string", enum: ["detailed", "basic"] },
+        svgIdAttribute: { type: "boolean", description: "Include SVG id attributes. When false (default), strips unreferenced ids while preserving url(#...) references." },
+        svgOutlineText: { type: "boolean", description: "Outline text as SVG paths (default true) or keep editable <text> elements (false)." },
+        items: {
+          type: "array",
+          minItems: 1,
+          maxItems: 30,
+          description: "Export 1-30 ordered pages, artboards, or element slices into a merged PDF (mergePdf / .pdf) or ZIP archive (zip / .zip).",
+          items: object({
+            componentUuid: { type: "string", minLength: 1 },
+            frameUuid: { type: "string", minLength: 1 },
+            artboardElementUuid: { type: "string", minLength: 1 },
+            elementUuid: { type: "string", minLength: 1 },
+            name: { type: "string", minLength: 1, maxLength: 160 },
+            width: { type: "integer", minimum: 320, maximum: 4096 },
+            height: { type: "integer", minimum: 1, maximum: 16384 },
+            format: { type: "string", enum: ["png", "jpeg", "webp", "pdf", "svg"] },
+            scale: { type: "number", minimum: 0.1, maximum: 16 },
+            transparent: { type: "boolean" },
+            backgroundColor: { type: "string", minLength: 1, maxLength: 64 },
+            quality: { type: "integer", minimum: 1, maximum: 100 },
+            contentsOnly: { type: "boolean" },
+            includeBoundingBox: { type: "boolean" },
+            colorProfile: { type: "string", enum: ["same", "srgb", "display-p3"] },
+            imageResampling: { type: "string", enum: ["detailed", "basic"] },
+            svgIdAttribute: { type: "boolean" },
+            svgOutlineText: { type: "boolean" },
+          }),
+        },
+        mergePdf: { type: "boolean" },
+        zip: { type: "boolean" },
+        overwrite: { type: "boolean" },
       }),
-      required: ["format", "outputPath"],
+      required: ["outputPath"],
     },
   },
 );

@@ -390,3 +390,44 @@ test("model reads and current-canvas inspection retain interactive mode, includi
   assert.deepEqual(calls.map(call => call.name), ["read", "queryElements", "validate", "getEditorContext"]);
   assert.equal(context.previewKind, "interactive");
 });
+
+test("export_design unifies single, layer, SVG, and multi-page exports without export_pages", () => {
+  const { tools } = require("../src/mcp-contract.cjs");
+  const { operationTargets } = require("../src/island-activity.cjs");
+  assert.equal(tools.some((tool) => tool.name === "export_pages"), false);
+  assert.equal(tools.some((tool) => tool.name === "export_layers"), false);
+  const exportDesign = tools.find((tool) => tool.name === "export_design");
+  assert.ok(exportDesign);
+  assert.deepEqual(exportDesign.inputSchema.properties.format.enum, [
+    "png",
+    "jpeg",
+    "webp",
+    "pdf",
+    "svg",
+    "html",
+  ]);
+  for (const key of [
+    "contentsOnly",
+    "includeBoundingBox",
+    "colorProfile",
+    "imageResampling",
+    "svgIdAttribute",
+    "svgOutlineText",
+    "items",
+    "mergePdf",
+    "zip",
+    "overwrite",
+  ]) {
+    assert.ok(Object.hasOwn(exportDesign.inputSchema.properties, key), `Missing ${key}`);
+  }
+  assert.deepEqual(
+    requiredContext("export_design", { items: [{ componentUuid: "p1" }] }),
+    { surface: "editor" },
+  );
+  assert.deepEqual(
+    operationTargets("export_design", {
+      items: [{ componentUuid: "p1" }, { frameUuid: "f2" }],
+    }),
+    [{ componentUuid: "p1" }, { frameUuid: "f2" }],
+  );
+});
