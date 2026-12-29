@@ -21,16 +21,23 @@ const { measureSvgSize } = require("../src/layer-export.cjs");
 Module._load = originalLoad;
 
 test("validateExportDesignInput enforces clean mutual exclusions and formats", () => {
+  const outPng = path.resolve(os.tmpdir(), "out.png");
+  const outJpg = path.resolve(os.tmpdir(), "out.jpg");
+  const outHtml = path.resolve(os.tmpdir(), "out.html");
+  const outPdf = path.resolve(os.tmpdir(), "book.pdf");
+  const outZip = path.resolve(os.tmpdir(), "pack.zip");
+  const outA = path.resolve(os.tmpdir(), "a.png");
+
   assert.throws(
     () => validateExportDesignInput({ format: "png", outputPath: "rel.png" }),
     /absolute/,
   );
   assert.throws(
-    () => validateExportDesignInput({ format: "png", outputPath: "/tmp/a.png", zip: true }),
+    () => validateExportDesignInput({ format: "png", outputPath: outA, zip: true }),
     /require multi-target items/,
   );
   assert.throws(
-    () => validateExportDesignInput({ format: "png", outputPath: "/tmp/a.png", mergePdf: true }),
+    () => validateExportDesignInput({ format: "png", outputPath: outA, mergePdf: true }),
     /require multi-target items/,
   );
   assert.throws(
@@ -39,7 +46,7 @@ test("validateExportDesignInput enforces clean mutual exclusions and formats", (
         componentUuid: "p1",
         items: [{ componentUuid: "p2" }],
         zip: true,
-        outputPath: "/tmp/out.zip",
+        outputPath: outZip,
       }),
     /Cannot combine items with top-level componentUuid/,
   );
@@ -49,7 +56,7 @@ test("validateExportDesignInput enforces clean mutual exclusions and formats", (
         items: [{ componentUuid: "p1" }],
         zip: true,
         mergePdf: true,
-        outputPath: "/tmp/out.zip",
+        outputPath: outZip,
       }),
     /not both/,
   );
@@ -58,7 +65,7 @@ test("validateExportDesignInput enforces clean mutual exclusions and formats", (
       validateExportDesignInput({
         items: [{ componentUuid: "p1", format: "html" }],
         zip: true,
-        outputPath: "/tmp/out.zip",
+        outputPath: outZip,
       }),
     /single-target/,
   );
@@ -66,7 +73,7 @@ test("validateExportDesignInput enforces clean mutual exclusions and formats", (
     () =>
       validateExportDesignInput({
         format: "html",
-        outputPath: "/tmp/out.html",
+        outputPath: outHtml,
         contentsOnly: true,
       }),
     /does not support: contentsOnly/,
@@ -75,7 +82,7 @@ test("validateExportDesignInput enforces clean mutual exclusions and formats", (
     () =>
       validateExportDesignInput({
         format: "jpeg",
-        outputPath: "/tmp/out.jpg",
+        outputPath: outJpg,
         transparent: true,
       }),
     /jpeg/,
@@ -83,21 +90,21 @@ test("validateExportDesignInput enforces clean mutual exclusions and formats", (
   assert.deepEqual(
     validateExportDesignInput({
       format: "png",
-      outputPath: "/tmp/out.png",
+      outputPath: outPng,
       scales: [1, 2],
     }),
     {
       mode: "multiScale",
-      outputPaths: ["/tmp/out.png", "/tmp/out@2x.png"],
+      outputPaths: [outPng, path.join(path.dirname(outPng), "out@2x.png")],
     },
   );
   assert.deepEqual(
     validateExportDesignInput({
       items: [{ componentUuid: "p1" }, { componentUuid: "p2" }],
       mergePdf: true,
-      outputPath: "/tmp/book.pdf",
+      outputPath: outPdf,
     }),
-    { mode: "mergePdf", outputPaths: ["/tmp/book.pdf"] },
+    { mode: "mergePdf", outputPaths: [outPdf] },
   );
   assert.deepEqual(
     validateExportDesignInput({
@@ -106,9 +113,9 @@ test("validateExportDesignInput enforces clean mutual exclusions and formats", (
         { componentUuid: "p2", format: "svg" },
       ],
       zip: true,
-      outputPath: "/tmp/pack.zip",
+      outputPath: outZip,
     }),
-    { mode: "zip", outputPaths: ["/tmp/pack.zip"] },
+    { mode: "zip", outputPaths: [outZip] },
   );
 });
 
