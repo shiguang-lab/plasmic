@@ -66,3 +66,66 @@ it("detaches the old native rename source when its Studio owner changes and on u
   label.unmount();
   expect(stopNext).toHaveBeenCalledTimes(1);
 });
+
+it("keeps editing when clicking inside the input and commits when clicking outside", async () => {
+  const { studio, view, operations } = fixture();
+  const component = mkComponent({ name: "Business", type: ComponentType.Plain, tplTree: mkTplTagX("div") });
+  const frame = mkArenaFrame({ site: createSite(), component, width: 800, height: 600, name: "Fallback" });
+  render(<EditableNodeLabel studioCtx={studio} viewCtx={view} nameable={frame} displayName="Business" />);
+  fireEvent.doubleClick(screen.getByText("Business"));
+  const input = screen.getByRole<HTMLInputElement>("textbox");
+  expect(input.value).toBe("Business");
+  fireEvent.pointerDown(input);
+  fireEvent.mouseDown(input);
+  fireEvent.click(input);
+  fireEvent.pointerDown(input);
+  expect(screen.getByRole("textbox")).toBe(input);
+  fireEvent.change(input, { target: { value: "Updated" } });
+  await act(async () => {
+    fireEvent.pointerDown(document.body);
+  });
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(operations.renameNode).toHaveBeenCalledWith(frame, "Updated");
+});
+
+it("cancels editing on Escape without renaming", () => {
+  const { studio, view, operations } = fixture();
+  const component = mkComponent({ name: "Business", type: ComponentType.Plain, tplTree: mkTplTagX("div") });
+  const frame = mkArenaFrame({ site: createSite(), component, width: 800, height: 600, name: "Fallback" });
+  render(<EditableNodeLabel studioCtx={studio} viewCtx={view} nameable={frame} displayName="Business" />);
+  fireEvent.doubleClick(screen.getByText("Business"));
+  const input = screen.getByRole<HTMLInputElement>("textbox");
+  fireEvent.change(input, { target: { value: "Cancelled" } });
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(operations.renameNode).not.toHaveBeenCalled();
+});
+
+it("only starts renaming the focused frame when multiple labels are mounted", () => {
+  const { studio, view } = fixture();
+  const first = mkArenaFrame({
+    site: createSite(),
+    component: mkComponent({ name: "First", type: ComponentType.Plain, tplTree: mkTplTagX("div") }),
+    width: 800,
+    height: 600,
+    name: "First",
+  });
+  const second = mkArenaFrame({
+    site: createSite(),
+    component: mkComponent({ name: "Second", type: ComponentType.Plain, tplTree: mkTplTagX("div") }),
+    width: 800,
+    height: 600,
+    name: "Second",
+  });
+  studio.focusedFrame.mockReturnValue(second);
+  render(
+    <>
+      <EditableNodeLabel studioCtx={studio} viewCtx={view} nameable={first} displayName="First" />
+      <EditableNodeLabel studioCtx={studio} viewCtx={view} nameable={second} displayName="Second" />
+    </>,
+  );
+  act(() => studio.tryStartRenamingFocused());
+  const inputs = screen.getAllByRole<HTMLInputElement>("textbox");
+  expect(inputs).toHaveLength(1);
+  expect(inputs[0].value).toBe("Second");
+});

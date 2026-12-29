@@ -12,6 +12,7 @@ import {
 } from "@/wab/client/components/VariantControls";
 import { CanvasConfigButton } from "@/wab/client/components/canvas/CanvasFrame/CanvasConfigButton";
 import styles from "@/wab/client/components/canvas/CanvasFrame/CanvasHeader.module.scss";
+import { EditableNodeLabel } from "@/wab/client/components/canvas/EditableNodeLabel";
 import { EditableLabelHandles } from "@/wab/client/components/widgets/EditableLabel";
 import { Icon } from "@/wab/client/components/widgets/Icon";
 import { TriggerTarget } from "@/wab/client/components/widgets/TriggerAnchor";
@@ -70,6 +71,7 @@ export const CanvasHeader = React.memo(function CanvasHeader(props: {
 
   const [contentIsCollapsed, setContentIsCollapsed] = useState(false);
   const [forceTooltipOpen, setForceTooltipOpen] = useState(false);
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
   const computeIsCollapsed = React.useCallback(() => {
     const rootCollapsed = Boolean(
       rootRef.current &&
@@ -101,7 +103,7 @@ export const CanvasHeader = React.memo(function CanvasHeader(props: {
   }, []);
 
   const showTooltip =
-    selectedView?.arenaFrame() !== frame && contentIsCollapsed;
+    !isEditingTitle && selectedView?.arenaFrame() !== frame && contentIsCollapsed;
 
   useLayoutEffect(() => {
     if (!showTooltip && forceTooltipOpen) {
@@ -111,15 +113,15 @@ export const CanvasHeader = React.memo(function CanvasHeader(props: {
 
   const maxWidthStyle = React.useCallback(
     (zoom: number) => ({
-      maxWidth: `${Math.max(0, width * zoom)}px`,
+      maxWidth: isEditingTitle ? "none" : `${Math.max(0, width * zoom)}px`,
     }),
-    [width],
+    [width, isEditingTitle],
   );
   useZoomStyledRef(maxWidthStyle, rootRef);
 
   useLayoutEffect(() => {
     measureCollapsed();
-  }, [measureCollapsed, width, frame.name, frame.container.component.name]);
+  }, [measureCollapsed, width, frame.name, frame.container.component.name, isEditingTitle]);
 
   return (
     <>
@@ -129,10 +131,6 @@ export const CanvasHeader = React.memo(function CanvasHeader(props: {
           "CanvasFrame__Label flex flex-vcenter",
           {
             "CanvasFrame__Label--focused": isFocused,
-            "CanvasFrame__Label--frame-selected": isMixedArena(arena) &&
-              !interactive && selectedFrames.length <= 1 &&
-              (selectedView?.focusedSelectables().length ?? 0) <= 1 &&
-              studioCtx.hoverBoxControlledObj === frame,
           },
         )}
         data-canvas-artboard-uid={frame.uid}
@@ -143,6 +141,13 @@ export const CanvasHeader = React.memo(function CanvasHeader(props: {
           forceTooltipOpen={showTooltip && forceTooltipOpen}
           onLabelMouseEnter={handleLabelMouseEnter}
           onLabelMouseLeave={handleLabelMouseLeave}
+          onEditingChange={setIsEditingTitle}
+          canEditTitle={
+            !interactive &&
+            !studioCtx.blockChanges &&
+            !studioCtx.isPublishedTemplate &&
+            !studioCtx.canvasContentEditor
+          }
           studioCtx={studioCtx}
           frame={frame}
           arena={arena}
@@ -164,6 +169,8 @@ const CanvasHeaderContent = React.memo(function CanvasHeaderContent(props: {
   forceTooltipOpen: boolean;
   onLabelMouseEnter: () => void;
   onLabelMouseLeave: () => void;
+  onEditingChange: (editing: boolean) => void;
+  canEditTitle: boolean;
   titleRef: React.RefObject<HTMLSpanElement | null>;
 }) {
   const {
@@ -174,9 +181,12 @@ const CanvasHeaderContent = React.memo(function CanvasHeaderContent(props: {
     forceTooltipOpen,
     onLabelMouseEnter,
     onLabelMouseLeave,
+    onEditingChange,
+    canEditTitle,
     titleRef,
   } = props;
   const arenaKind = useStudioArena(studioCtx, (state) => state.kind);
+  const frameViewCtx = useViewEntryForFrame(studioCtx, frame)?.view;
   const vc = useFocusedViewCtx(studioCtx);
   const focusedTplRef = useViewSelection(vc, (state) => state.tpls[0]);
   const focusedTpl = vc && focusedTplRef ? studioCtx.modelSnapshots.resolve(focusedTplRef) : undefined;
@@ -233,9 +243,16 @@ const CanvasHeaderContent = React.memo(function CanvasHeaderContent(props: {
         onMouseLeave={onLabelMouseLeave}
       >
         {isMixedArena(arena) && (
-          <span ref={titleRef} className={cn("mr-ch", styles.title)}>
-            {arenaFrameNameLabel}
-          </span>
+          <EditableNodeLabel
+            studioCtx={studioCtx}
+            viewCtx={frameViewCtx}
+            nameable={frame}
+            displayName={arenaFrameNameLabel}
+            titleClassName={cn("mr-ch", styles.title)}
+            titleRef={titleRef}
+            canEdit={canEditTitle}
+            onEditingChange={onEditingChange}
+          />
         )}
         <CanvasVariantsDesc
           studioCtx={studioCtx}

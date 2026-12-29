@@ -15,7 +15,6 @@ import { useViewportValue, useCanvasTransforming, useCanvasZoom } from "@/wab/cl
 import { useCanvasReveals } from "@/wab/client/studio-ctx/canvas-session-ui";
 import { CanvasOverlayToolbar } from "@/wab/client/components/canvas/CanvasOverlayToolbar";
 import { getActiveCanvasModal } from "@/wab/client/components/canvas/canvas-modal-scope";
-import { EditableNodeLabel } from "@/wab/client/components/canvas/EditableNodeLabel";
 import { ClippedEdgeIndicators } from "@/wab/client/components/canvas/HoverBox/ClippedEdgeIndicator";
 import {
   computeHoverBoxTargets,
@@ -37,7 +36,6 @@ import { MultiSelectionBox } from "@/wab/client/components/canvas/HoverBox/Multi
 import { makeSelectableFullKey } from "@/wab/shared/core/selection";
 import { ResponsiveColumnsCanvasControls } from "@/wab/client/components/canvas/HoverBox/ResponsiveColumnsCanvasControls";
 import { SpacingVisualizer } from "@/wab/client/components/canvas/HoverBox/SpacingVisualizer";
-import { useTagPlacement } from "@/wab/client/components/canvas/HoverBox/useTagPlacement";
 import { VirtualScrollBar } from "@/wab/client/components/canvas/HoverBox/virtual-scrollbar";
 import {
   geometryLayerStyle,
@@ -359,45 +357,10 @@ function HoverBoxInner_({ viewProps }: { viewProps: HoverBoxViewProps }) {
     };
   }, [studioCtx, manipState, stopResize]);
 
-  const frameTagRef = useRef<HTMLDivElement>(null);
   const shouldShowDimBadge =
     !isMultiSelection &&
     (!isKnownArenaFrame(controlledObj) || arenaKind === "mixed") &&
     !spacingDragState;
-  const showFrameTag = shouldShowDimBadge && isKnownArenaFrame(controlledObj);
-  const tagPlacement = useTagPlacement(
-    frameTagRef,
-    visibleBox?.width || 0,
-    viewportZoom,
-    showFrameTag ? viewCtx : undefined,
-  );
-  // The size badge sits centered below the box. When the name tag has to go
-  // below the box too, stack the badge under the tag instead of over it.
-  const tagIsBelow =
-    showFrameTag &&
-    tagPlacement.visibility === "visible" &&
-    typeof tagPlacement.top === "number" &&
-    tagPlacement.top > 0;
-  const [tagHeight, setTagHeight] = useState(0);
-  React.useLayoutEffect(() => {
-    const tag = frameTagRef.current;
-    if (!tag) { return; }
-    const measure = () => setTagHeight(tag.offsetHeight);
-    measure();
-    const observer = new ResizeObserver(measure); observer.observe(tag);
-    return () => observer.disconnect();
-  }, [frameTagRef, showFrameTag]);
-  const dimsStyle: React.CSSProperties | undefined =
-    tagIsBelow && typeof tagPlacement.left === "number"
-      ? {
-          top:
-            (tagPlacement.top as number) +
-            tagHeight +
-            3,
-          left: tagPlacement.left,
-          transform: "none",
-        }
-      : undefined;
 
   // The controlledSpacingObj might be undefined if the component's artboard frame
   // view mode is set to `FrameViewMode.Centered`, if that is the case treat the
@@ -873,28 +836,6 @@ function HoverBoxInner_({ viewProps }: { viewProps: HoverBoxViewProps }) {
                     />
                   )}
             </>
-            {showFrameTag && viewCtx && (
-              <div
-                className={styles.hoverBoxTagContainer}
-                style={tagPlacement}
-              >
-                <div
-                  ref={frameTagRef}
-                  className="node-outline-tag"
-                  data-canvas-artboard-uid={state?.targetUid}
-                >
-                  {state?.tagName && (canManipulate ? (
-                    <EditableNodeLabel
-                      studioCtx={studioCtx}
-                      viewCtx={viewCtx}
-                      displayName={state.tagName}
-                      icon={state?.tagIcon}
-                      nameable={controlledObj}
-                    />
-                  ) : state.tagName)}
-                </div>
-              </div>
-            )}
             {state &&
               shouldShowDimBadge &&
               !(autoOpenedUuid || revealed) && (
@@ -902,7 +843,6 @@ function HoverBoxInner_({ viewProps }: { viewProps: HoverBoxViewProps }) {
                 <div
                   ref={dimsBoxRef}
                   className={"HoverBox__Dims"}
-                  style={dimsStyle}
                 >
                   {Math.round(state.width)} × {Math.round(state.height)}
                 </div>

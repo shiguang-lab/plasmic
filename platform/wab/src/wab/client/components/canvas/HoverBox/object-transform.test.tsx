@@ -110,7 +110,7 @@ it.each([0.5, 1, 2])("keeps root spacing and drag targets unclipped on plain rec
       `.${edgeStyles.right} .${edgeStyles.size}`
     ), "Width drag target");
     expect(parseFloat(right.style.right)).toBe(-parseFloat(right.style.width) / 2);
-    expect(mounted.container.querySelector(".node-outline-tag")).toBeTruthy();
+    expect(mounted.container.querySelector(".node-outline-tag")).toBeNull();
   } finally {
     mounted.unmount();
     viewport.remove();

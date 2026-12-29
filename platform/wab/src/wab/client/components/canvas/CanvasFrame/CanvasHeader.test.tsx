@@ -17,6 +17,7 @@ import { Pt } from "@/wab/shared/geom";
 import { createSite, getDedicatedArena } from "@/wab/shared/core/sites";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
+import { createStore } from "zustand/vanilla";
 import { mock } from "vitest-mock-extended";
 
 const fixture = vi.hoisted(() => ({ ctx: undefined as unknown as StudioCtx }));
@@ -56,17 +57,26 @@ function setup() {
   const ctx = mock<StudioCtx>();
   const selection = new StudioSelection(() => modelSnapshots);
   const renderPolicy = new StudioRenderPolicy({ isLive: () => false, isDragging: () => false });
+  const renamingFocusedStore = createStore<boolean>(() => false);
   sourceDisposals.push(() => { selection.dispose(); renderPolicy.dispose(); });
   Object.defineProperties(ctx, {
     selectionStore: { value: selection.store },
     renderPolicy: { value: renderPolicy },
+    renamingFocusedStore: { value: renamingFocusedStore },
   });
+  Object.assign(ctx, {
+    endRenamingFocused: StudioCtx.prototype.endRenamingFocused,
+  });
+  ctx.changeUnsafe.mockImplementation(async (change) => change());
   Object.defineProperties(ctx, Object.getOwnPropertyDescriptors(createViewportFixture(0.5)));
   Object.defineProperties(ctx, {
     site: { value: site },
     modelSnapshots: { value: modelSnapshots },
     arenaState: { value: arenaState },
     zoom: { value: 0.5 },
+    blockChanges: { value: false },
+    isPublishedTemplate: { value: false },
+    canvasContentEditor: { value: undefined },
   });
   ctx.focusedFrames.mockReturnValue([]);
   ctx.tplMgr.mockReturnValue(mgr);
@@ -75,23 +85,51 @@ function setup() {
   return { ctx, arena, frame, component, site, modelSnapshots, selection, renderPolicy };
 }
 
-it("only yields the device title to selection chrome while an artboard is selected in edit mode", () => {
+it("keeps the frame title static across selection and mode changes", () => {
   const { ctx, arena, frame, selection, renderPolicy } = setup();
   Object.defineProperty(ctx, "hoverBoxControlledObj", {
     get: () => selection.current().frames.length ? frame : undefined,
   });
   const view = render(<CanvasHeader studioCtx={ctx} arena={arena} frame={frame} />);
   const label = ensure(view.container.querySelector(".CanvasFrame__Label"), "Frame label");
-  const selected = () => label.classList.contains("CanvasFrame__Label--frame-selected");
-  expect(selected()).toBe(false);
+  const hasSelectedSwap = () => label.classList.contains("CanvasFrame__Label--frame-selected");
+  expect(hasSelectedSwap()).toBe(false);
+  expect(screen.getByText("Customers")).toBeTruthy();
   act(() => selection.set(undefined, [frame]));
-  expect(selected()).toBe(true);
+  expect(hasSelectedSwap()).toBe(false);
+  expect(screen.getByText("Customers")).toBeTruthy();
   act(() => { renderPolicy.interactive = true; renderPolicy.prepareInputs(); renderPolicy.publishCommit(); });
-  expect(selected()).toBe(false);
+  expect(hasSelectedSwap()).toBe(false);
   act(() => { renderPolicy.interactive = false; renderPolicy.prepareInputs(); renderPolicy.publishCommit(); });
-  expect(selected()).toBe(true);
+  expect(hasSelectedSwap()).toBe(false);
   act(() => selection.set(undefined, []));
-  expect(selected()).toBe(false);
+  expect(hasSelectedSwap()).toBe(false);
+});
+
+it("edits the frame title on double click without exiting when clicking inside the input", async () => {
+  const { ctx, arena, frame, component, site, modelSnapshots } = setup();
+  const recorder = new ChangeRecorder({ inst: site, _instUtil: instUtil });
+  sourceDisposals.push(() => recorder.dispose());
+  const view = render(<CanvasHeader studioCtx={ctx} arena={arena} frame={frame} />);
+  const label = ensure(view.container.querySelector<HTMLElement>(".CanvasFrame__Label"), "Frame label");
+  fireEvent.doubleClick(screen.getByText("Customers"));
+  const input = screen.getByRole<HTMLInputElement>("textbox");
+  expect(input.value).toBe("Customers");
+  expect(label.style.maxWidth).toBe("none");
+  fireEvent.pointerDown(input);
+  fireEvent.mouseDown(input);
+  fireEvent.click(input);
+  expect(screen.getByRole("textbox")).toBe(input);
+  fireEvent.change(input, { target: { value: "Renamed page" } });
+  await act(async () => {
+    const { changes } = recorder.withRecording(() => {
+      fireEvent.pointerDown(document.body);
+    });
+    modelSnapshots.sync(changes);
+  });
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(component.name).toBe("Renamed page");
+  expect(label.style.maxWidth).toBe("720px");
 });
 
 it("uses the current arena kind in collapsed tooltips even when the rendered frame belongs to a cached mixed arena", async () => {

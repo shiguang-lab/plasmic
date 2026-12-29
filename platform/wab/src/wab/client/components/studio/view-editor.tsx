@@ -2295,7 +2295,9 @@ private handleContextMenu = (e: MouseEvent, focusedVc?: ViewCtx) => {
     const target = e.target as Element;
     if (
       target.ownerDocument !== document ||
-      target.closest(".CanvasFrame__Label__variant")
+      target.closest(
+        ".CanvasFrame__Label__variant, [data-canvas-artboard-title-editor], input, textarea, [contenteditable='true']",
+      )
     ) {
       return undefined;
     }
