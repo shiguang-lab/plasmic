@@ -31,6 +31,13 @@ import type {
 import { ensure, maybe, spawnWrapper, withoutNils } from "@/wab/shared/common";
 import { isAdminTeamEmail } from "@/wab/shared/devflag-utils";
 import { DEVFLAGS } from "@/wab/shared/devflags";
+import {
+  BREAKING_SCHEMA_VERSION,
+  CURRENT_WIRE_PROTOCOL,
+  LEGACY_261_BUNDLE_VERSION,
+  LEGACY_261_SCHEMA_HASH,
+  clientSupportsWireProtocol2,
+} from "@/wab/shared/model/bundle-schema";
 import { modelSchemaHash } from "@/wab/shared/model/classes-metas";
 import { Request } from "express";
 import { Server } from "http";
@@ -277,11 +284,23 @@ export class ProjectsSocket {
       }
     });
 
-    const initServerInfo: InitServerInfo = {
-      modelSchemaHash,
-      bundleVersion: await getLastBundleVersion(),
-      selfPlayerId: playerId,
-    };
+    const isProtocol2 = clientSupportsWireProtocol2(
+      socket.handshake.auth?.schemaProtocol ??
+        socket.handshake.query?.schemaProtocol,
+    );
+    const initServerInfo: InitServerInfo = isProtocol2
+      ? {
+          modelSchemaHash,
+          bundleVersion: await getLastBundleVersion(),
+          selfPlayerId: playerId,
+          breakingSchemaVersion: BREAKING_SCHEMA_VERSION,
+          wireProtocol: CURRENT_WIRE_PROTOCOL,
+        }
+      : {
+          modelSchemaHash: LEGACY_261_SCHEMA_HASH,
+          bundleVersion: LEGACY_261_BUNDLE_VERSION,
+          selfPlayerId: playerId,
+        };
     socket.emit("initServerInfo", initServerInfo);
     logger().info(
       `Socket connected for ${getSocketUserName(

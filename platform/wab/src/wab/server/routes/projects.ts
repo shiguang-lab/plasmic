@@ -27,6 +27,15 @@ import {
   SUPER_USER,
 } from "@/wab/server/db/DbMgr";
 import {
+  BREAKING_SCHEMA_VERSION,
+  LEGACY_261_BUNDLE_VERSION,
+  LEGACY_261_SCHEMA_HASH,
+  WIRE_PROTOCOL_HEADER,
+  clientSupportsWireProtocol2,
+  preserveFieldsAddedAfter261,
+  projectBundleForLegacy261,
+} from "@/wab/shared/model/bundle-schema";
+import {
   getHostlessDataVersionsHash,
   unbundleSite,
 } from "@/wab/server/db/bundle-migration-utils";
@@ -1271,10 +1280,19 @@ export async function getModelUpdates(req: Request, res: Response) {
     const deps = await getDeps(data);
 
     res.json({
-      data: JSON.stringify(data),
+      data: clientSupportsWireProtocol2(req.headers[WIRE_PROTOCOL_HEADER])
+        ? JSON.stringify(data)
+        : projectBundleForLegacy261(JSON.stringify(data)),
       revision: ensure(last(partialChanges), "Couldn't find last partialChange")
         .revision,
-      depPkgs: deps.filter((dep) => !installedDeps.has(dep.id)),
+      depPkgs: deps
+        .filter((dep) => !installedDeps.has(dep.id))
+        .map((dep) =>
+          clientSupportsWireProtocol2(req.headers[WIRE_PROTOCOL_HEADER]) ||
+          typeof (dep as any).model !== "string"
+            ? dep
+            : { ...dep, model: projectBundleForLegacy261((dep as any).model) },
+        ),
       deletedIids,
       modifiedComponentIids,
     });
@@ -1342,7 +1360,21 @@ export function mergePartialChangesBundles(
 }
 
 async function readSaveBundle(req: Request) {
-  if (modelSchemaHash !== req.body.modelSchemaHash) {
+  const isProtocol2 = clientSupportsWireProtocol2(
+    req.headers[WIRE_PROTOCOL_HEADER],
+  );
+  const breakingSchemaMatches =
+    isProtocol2 &&
+    req.body.breakingSchemaVersion !== undefined &&
+    req.body.breakingSchemaVersion === BREAKING_SCHEMA_VERSION;
+  const schemaHashMatches =
+    modelSchemaHash === req.body.modelSchemaHash ||
+    req.body.modelSchemaHash === LEGACY_261_SCHEMA_HASH;
+  if (isProtocol2 && req.body.breakingSchemaVersion !== undefined) {
+    if (!breakingSchemaMatches) {
+      throw new SchemaMismatchError();
+    }
+  } else if (!schemaHashMatches) {
     throw new SchemaMismatchError();
   }
 
@@ -1354,14 +1386,22 @@ async function readSaveBundle(req: Request) {
     throw new SchemaMismatchError();
   }
 
+  const latestBundleVersion = await getLastBundleVersion();
   let bundle: Bundle;
-  try {
-    bundle = getBundle(req.body, await getLastBundleVersion());
-  } catch (e) {
-    if (e instanceof OutdatedBundleError) {
-      throw new SchemaMismatchError();
+  if (breakingSchemaMatches || req.body.modelSchemaHash === LEGACY_261_SCHEMA_HASH) {
+    // Compatible additive-optional client or legacy 261 client: parse directly
+    // and normalize version without triggering a spurious OutdatedBundleError.
+    bundle = parseBundle(req.body) as Bundle;
+    bundle.version = latestBundleVersion;
+  } else {
+    try {
+      bundle = getBundle(req.body, latestBundleVersion);
+    } catch (e) {
+      if (e instanceof OutdatedBundleError) {
+        throw new SchemaMismatchError();
+      }
+      throw e;
     }
-    throw e;
   }
 
   const latestModelVersion = await getCurrentModelVersion(
@@ -1373,7 +1413,11 @@ async function readSaveBundle(req: Request) {
     );
     throw new SchemaMismatchError();
   }
-  return bundle;
+  return {
+    bundle,
+    isProtocol2,
+    isLegacy261Client: req.body.modelSchemaHash === LEGACY_261_SCHEMA_HASH,
+  };
 }
 
 export async function tryMergeBranch(req: Request, res: Response) {
@@ -1424,7 +1468,11 @@ export async function tryMergeBranch(req: Request, res: Response) {
 export async function saveProjectRev(req: Request, res: Response) {
   const { commit } = await startTransaction(req, async () => {
     // Validate against the schema version in the save transaction.
-    const incomingBundle = await readSaveBundle(req);
+    const {
+      bundle: incomingBundle,
+      isProtocol2,
+      isLegacy261Client,
+    } = await readSaveBundle(req);
 
     const mgr = userDbMgr(req);
     const { projectId, branchId } = parseProjectBranchId(
@@ -1522,7 +1570,9 @@ export async function saveProjectRev(req: Request, res: Response) {
           }
         }
         try {
-          checkBundleFields(mergedData);
+          checkBundleFields(mergedData, undefined, {
+            allowUnknownFields: isProtocol2,
+          });
           checkRefsInBundle(mergedData);
         } catch (e) {
           Sentry.captureException(e);
@@ -1530,7 +1580,21 @@ export async function saveProjectRev(req: Request, res: Response) {
         }
         return mergedData;
       } else {
-        checkBundleFields(incomingBundle);
+        if (isLegacy261Client) {
+          try {
+            const latestRev = await mgr.getLatestProjectRev(projectId, {
+              branchId,
+            });
+            preserveFieldsAddedAfter261(parseBundle(latestRev), incomingBundle);
+          } catch (e) {
+            if (!(e instanceof NotFoundError)) {
+              throw e;
+            }
+          }
+        }
+        checkBundleFields(incomingBundle, undefined, {
+          allowUnknownFields: isProtocol2,
+        });
         checkRefsInBundle(incomingBundle);
         return incomingBundle;
       }
@@ -1838,11 +1902,26 @@ async function getProjectRevData(req: Request, res: Response, projectId: string,
     branchId,
     branchName: branch?.name,
   });
+  const isProtocol2 = clientSupportsWireProtocol2(
+    req.headers[WIRE_PROTOCOL_HEADER],
+  );
+  const responseRev = isRevCacheHit
+    ? omitRevisionData(rev)
+    : !isProtocol2 && typeof rev.data === "string"
+      ? { ...rev, data: projectBundleForLegacy261(rev.data) }
+      : rev;
+  const responseDepPkgs = isProtocol2
+    ? depPkgs
+    : depPkgs.map((dep) =>
+        typeof (dep as any).model === "string"
+          ? { ...dep, model: projectBundleForLegacy261((dep as any).model) }
+          : dep,
+      );
   return {
-    rev: isRevCacheHit ? omitRevisionData(rev) : rev,
+    rev: responseRev,
     project: mkApiProject(project),
     perms,
-    depPkgs,
+    depPkgs: responseDepPkgs,
     modelVersion,
     hostlessDataVersion,
     owner,
@@ -2097,7 +2176,9 @@ export async function removeSelfPerm(req: Request, res: Response) {
 }
 
 export async function getLatestBundleVersion(req: Request, res: Response) {
-  const version = await getLastBundleVersion();
+  const version = clientSupportsWireProtocol2(req.headers[WIRE_PROTOCOL_HEADER])
+    ? await getLastBundleVersion()
+    : LEGACY_261_BUNDLE_VERSION;
   res.json({ latestBundleVersion: version });
 }
 
@@ -2287,9 +2368,21 @@ export async function getProjectRevision(req: Request, res: Response) {
   const bundle = parseBundle(projectRev);
   const depPkgs = await loadDepPackages(mgr, bundle);
 
+  const isProtocol2 = clientSupportsWireProtocol2(
+    req.headers[WIRE_PROTOCOL_HEADER],
+  );
   res.json({
-    depPkgs,
-    rev: projectRev,
+    depPkgs: isProtocol2
+      ? depPkgs
+      : depPkgs.map((dep) =>
+          typeof (dep as any).model === "string"
+            ? { ...dep, model: projectBundleForLegacy261((dep as any).model) }
+            : dep,
+        ),
+    rev:
+      !isProtocol2 && typeof projectRev.data === "string"
+        ? { ...projectRev, data: projectBundleForLegacy261(projectRev.data) }
+        : projectRev,
   });
 }
 

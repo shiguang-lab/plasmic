@@ -13,6 +13,7 @@ import {
   setMultiSelectionStyle,
 } from "@/wab/client/components/sidebar-tabs/multi-selection";
 import { BoxGeometryCard } from "@/wab/client/components/style-controls/BoxGeometryCard";
+import { TplExportSection } from "@/wab/client/components/sidebar-tabs/ExportSection";
 import { PopoverFrameProvider } from "@/wab/client/components/sidebar/PopoverFrame";
 import { SidebarModalProvider } from "@/wab/client/components/sidebar/SidebarModal";
 import { ColorButton } from "@/wab/client/components/style-controls/ColorButton";
@@ -253,6 +254,10 @@ export const MultiSelectionPanel = React.memo(function MultiSelectionPanel({
               </Typography.Text>
             </section>
           )}
+          <TplExportSection
+            viewCtx={viewCtx}
+            tpls={providers.map((provider) => provider.tpl)}
+          />
         </Scrollbar>
       </SidebarModalProvider>
     </PopoverFrameProvider>

@@ -229,6 +229,9 @@ ArenaChild
     # Background color for the frame; transparent if not specified
     bgColor: String?
 
+    # Optional JSON-encoded array of layer export presets (ExportSetting[]).
+    exportSettings: String?
+
   # This is a sub-arena managed by Plasmic for showing cross-products of
   # variants.  TODO Not yet done.
   # Matrix
@@ -357,6 +360,8 @@ TplNode
   @Const uuid: String
   @WeakRef parent: TplNode?
   locked: Bool?
+  # Optional JSON-encoded array of layer export presets (ExportSetting[]).
+  exportSettings: String?
   vsettings: [VariantSetting]
   TplTag
     tag: String

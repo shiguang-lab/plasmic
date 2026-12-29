@@ -8,6 +8,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useFrameSelectionBounds } from "@/wab/client/components/canvas/selection-bounds";
 import { useI18n } from "@/wab/client/i18n";
 import { StudioCtx } from "@/wab/client/studio-ctx/StudioCtx";
+import { FrameExportSection } from "@/wab/client/components/sidebar-tabs/ExportSection";
 import { Scrollbar } from "@shiguang2/components/esm/scrollbar";
 import React from "react";
 
@@ -42,6 +43,7 @@ export const FrameSelectionPanel = React.memo(function FrameSelectionPanel({
           {frames.map((frame) => <FrameSelectionRow key={frame.uuid} studio={studioCtx} frame={frame} />)}
         </ul>
       </section>
+      <FrameExportSection studioCtx={studioCtx} frames={frames} />
     </Scrollbar>
   );
 });

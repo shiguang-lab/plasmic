@@ -162,6 +162,10 @@ export const MISC_SHORTCUT_GROUP = mkShortcutGroup("Misc", {
     combos: "?",
     description: "Show available keyboard shortcuts",
   },
+  EXPORT_SELECTION: {
+    combos: "ctrl+shift+e",
+    description: "Export selected layers or artboards",
+  },
 });
 
 export const SELECTION_SHORTCUT_GROUP = mkShortcutGroup("Selection", {

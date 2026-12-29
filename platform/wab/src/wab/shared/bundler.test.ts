@@ -15,7 +15,13 @@ import {
   ensureKnownTplTag,
 } from "@/wab/shared/model/classes";
 import { meta, modelSchemaHash } from "@/wab/shared/model/classes-metas";
-import { getBundleSchemaHash } from "@/wab/shared/model/bundle-schema";
+import {
+  clientSupportsWireProtocol2,
+  getBundleSchemaHash,
+  preserveFieldsAddedAfter261,
+  projectBundleForLegacy261,
+  supportsExportSettings,
+} from "@/wab/shared/model/bundle-schema";
 import { BaseRuntime } from "@/wab/shared/model/model-meta";
 import { typeFactory } from "@/wab/shared/model/model-util";
 
@@ -41,11 +47,15 @@ describe("bundler", () => {
       version: "258-add-page-href-encode",
     };
     const bundler = new FastBundler();
-    // Exact legacy wire schema matching only applies to the schema hash before ArenaFrame.sourceFrame.
+    // Exact legacy wire schema matching bridges 262 <-> 261 only.
     expect(getBundleSchemaHash(legacy.version)).toBe(modelSchemaHash);
     expect(getBundleSchemaHash("258-unknown")).toBe(modelSchemaHash);
     expect(getBundleSchemaHash("259-add-arena-metadata")).toBe(modelSchemaHash);
     expect(getBundleSchemaHash("260-add-arena-frame-size-modes")).toBe(modelSchemaHash);
+    expect(getBundleSchemaHash("261-add-arena-frame-source-frame")).toBe(-1060402839);
+    expect(getBundleSchemaHash("262-add-export-settings")).toBe(modelSchemaHash);
+    expect(supportsExportSettings("261-add-arena-frame-source-frame")).toBe(false);
+    expect(supportsExportSettings("262-add-export-settings")).toBe(true);
     checkBundleFields(legacy);
     const arena = ensureKnownArena(
       bundler.unbundleAndRecomputeParents(legacy, uuid),
@@ -77,6 +87,81 @@ describe("bundler", () => {
     expect(() =>
       checkBundleFields({ ...legacy, map: { a: { ...record, typo: true } } }),
     ).toThrow("+ typo");
+  });
+
+  it("strips exportSettings when bundling for server version 261 and keeps it for 262", () => {
+    const uuid = mkUuid();
+    const tpl = mkTplTagX("div");
+    tpl.exportSettings = JSON.stringify([{ id: "e1", format: "png" }]);
+    const bundler = new FastBundler();
+    const legacyBundle = bundler.bundle(
+      tpl,
+      uuid,
+      "261-add-arena-frame-source-frame",
+    );
+    expect(legacyBundle.map[legacyBundle.root]).not.toHaveProperty(
+      "exportSettings",
+    );
+    const currentBundle = bundler.bundle(tpl, uuid, "262-add-export-settings");
+    expect(currentBundle.map[currentBundle.root].exportSettings).toBe(
+      tpl.exportSettings,
+    );
+  });
+
+  it("round-trips future unknown optional fields and projects/preserves legacy 261 bundles", () => {
+    const uuid = mkUuid();
+    const tpl = mkTplTagX("div");
+    const base = new FastBundler().bundle(tpl, uuid, "262-add-export-settings");
+    const futureBundle = {
+      ...base,
+      version: "263-future-optional-field",
+      map: {
+        ...base.map,
+        [base.root]: {
+          ...base.map[base.root],
+          exportSettings: JSON.stringify([{ id: "e1", format: "png" }]),
+          futureOptionalMeta: { owner: "design-ops", version: 2 },
+        },
+      },
+    };
+    expect(() => checkBundleFields(futureBundle)).toThrow(
+      "+ futureOptionalMeta",
+    );
+    expect(() =>
+      checkBundleFields(futureBundle, undefined, { allowUnknownFields: true }),
+    ).not.toThrow();
+
+    const bundler = new FastBundler();
+    const restored = ensureKnownTplTag(
+      bundler.unbundleAndRecomputeParents(futureBundle, uuid),
+    );
+    restored.name = "Hero";
+    const reBundled = bundler.bundle(restored, uuid, "262-add-export-settings");
+    expect(reBundled.map[reBundled.root].futureOptionalMeta).toEqual({
+      owner: "design-ops",
+      version: 2,
+    });
+    expect(reBundled.map[reBundled.root].name).toBe("Hero");
+
+    // Legacy 261 projection strips post-261 fields and downgrades version.
+    const legacyProjected = JSON.parse(
+      projectBundleForLegacy261(JSON.stringify(reBundled)),
+    );
+    expect(legacyProjected.version).toBe("261-add-arena-frame-source-frame");
+    expect(legacyProjected.map[legacyProjected.root]).not.toHaveProperty(
+      "exportSettings",
+    );
+
+    // Full save from a legacy 261 client preserves existing post-261 fields from DB.
+    preserveFieldsAddedAfter261(reBundled, legacyProjected);
+    expect(legacyProjected.map[legacyProjected.root].exportSettings).toBe(
+      JSON.stringify([{ id: "e1", format: "png" }]),
+    );
+
+    expect(clientSupportsWireProtocol2("2")).toBe(true);
+    expect(clientSupportsWireProtocol2("3")).toBe(true);
+    expect(clientSupportsWireProtocol2("1")).toBe(false);
+    expect(clientSupportsWireProtocol2(undefined)).toBe(false);
   });
 
   it("should work", function () {

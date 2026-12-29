@@ -18,6 +18,10 @@ import { frameNeedsCanvasRuntime } from "@/wab/client/components/canvas/canvas-h
 import { absorbEditingCanvasEvent, isCanvasModifierPressed } from "@/wab/client/components/canvas/canvas-interactions";
 import { selectAllInCanvas } from "@/wab/client/components/canvas/marquee-selection";
 import {
+  getActiveSelectionExportTargets,
+  openBatchExportDialog,
+} from "@/wab/client/components/sidebar-tabs/export-helpers";
+import {
   absorbLinkClick,
   showCanvasPageNavigationNotification,
 } from "@/wab/client/components/canvas/studio-canvas-util";
@@ -369,6 +373,17 @@ export const CanvasFrame = React.memo(function CanvasFrame({
           TOGGLE_INTERACTIVE_MODE: () => {
             if (load.isActive()) { return studioCtx.changeUnsafe(() => studioCtx.toggleInteractiveMode()); }
             return undefined;
+          },
+          EXPORT_SELECTION: () => {
+            if (!load.isActive()) {
+              return false;
+            }
+            const targets = getActiveSelectionExportTargets(studioCtx);
+            if (targets.length > 0) {
+              openBatchExportDialog(targets);
+              return true;
+            }
+            return false;
           },
         },
       );

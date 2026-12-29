@@ -1,6 +1,7 @@
 import { maybeConvertToHostLessProject } from "@/wab/client/code-components/code-components";
 import { BottomModalsProvider } from "@/wab/client/components/BottomModal";
 import { showPlasmicImgModal } from "@/wab/client/components/modals/PlasmicImgModal";
+import { BatchExportDialog } from "@/wab/client/components/modals/BatchExportDialog";
 import { ShortcutsModal } from "@/wab/client/components/studio/Shortcuts";
 import { StudioLayout } from "@/wab/client/components/studio/StudioLayout";
 import { getLiveFrameClientJs } from "@/wab/client/components/studio/studio-bundles";
@@ -90,6 +91,7 @@ export function Studio({ studioCtx, hiddenForPreview, children }: StudioProps) {
             <React.Suspense fallback={null}>
               <StudioTutorialTours />
             </React.Suspense>
+            <BatchExportDialog studioCtx={studioCtx} />
           </BottomModalsProvider>
         </PlasmicQueryDataProvider>
       </ShortcutsModal>

@@ -286,14 +286,17 @@ export function checkEqKeys(
   allKeys: Set<string>,
   nonRequiredKeys: Set<string>,
   clsName: string,
+  opts?: { allowUnknownFields?: boolean },
 ) {
   let diff = "";
-  for (const key of Object.keys(x)) {
-    if (excludeKeys.includes(key)) {
-      continue;
-    }
-    if (!allKeys.has(key)) {
-      diff += `  + ${key}\n`;
+  if (!opts?.allowUnknownFields) {
+    for (const key of Object.keys(x)) {
+      if (excludeKeys.includes(key)) {
+        continue;
+      }
+      if (!allKeys.has(key)) {
+        diff += `  + ${key}\n`;
+      }
     }
   }
   for (const key of allKeys) {

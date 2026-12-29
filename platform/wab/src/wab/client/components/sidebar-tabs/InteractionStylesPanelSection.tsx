@@ -8,9 +8,27 @@ import type { MessageKey } from "@/wab/client/i18n/locales";
 import CursorSvgIcon from "@/wab/client/plasmic/plasmic_kit_icons/icons/PlasmicIcon__CursorSvg";
 import CursorClickSvgIcon from "@/wab/client/plasmic/plasmic_kit_icons/icons/PlasmicIcon__CursorClickSvg";
 import { useStyleCells, useStyleIndicators } from "@/wab/client/studio-ctx/style-inputs-react";
-import { DownOutlined } from "@ant-design/icons";
 import { Tooltip } from "antd";
 import React from "react";
+
+function ChevronDownSvg({ className }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      width="10"
+      height="10"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M4.5 6.5L8 10l3.5-3.5" />
+    </svg>
+  );
+}
 
 const cursors: [string, MessageKey][] = [
   ["auto", "Auto"], ["default", "Default"], ["pointer", "Pointer"],
@@ -40,7 +58,7 @@ export function InteractionStylesPanelSection({ expsProvider }: { expsProvider: 
               }}>
               {cursors.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
             </select>
-            <DownOutlined className={styles.chevron} aria-hidden /></>}
+            <ChevronDownSvg className={styles.chevron} /></>}
           </label>
         </Tooltip>
       </StyleWrapper>

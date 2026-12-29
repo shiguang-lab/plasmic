@@ -76,7 +76,7 @@ export function restrictPublishedTemplateFrameApi(
       "exposeHostFrameApi", "registerLocationListener", "registerUiLocaleListener",
       "registerUiAppearanceListener", "getStudioUrl", "setStudioReady", "setStudioError",
       "setDocumentTitle", "setDesktopTitleBarDragRegions", "setEditorViewMenuState",
-      "setStudioModalOpen", "onFrameInteraction",
+      "setStudioModalOpen", "onFrameInteraction", "exportLayers", "cancelLayerExport", "subscribeLayerExportProgress",
       "getCurrentTeam", "canEditProjectUiConfig", "getAppConfig", "getSelfInfo",
       "getLastBundleVersion", "getSiteInfo", "getHostlessLibraryRelease",
       "getHostlessLibraryCanvas", "getStorageItem", "addStorageItem", "removeStorageItem",

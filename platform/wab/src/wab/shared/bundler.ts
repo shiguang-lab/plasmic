@@ -19,8 +19,10 @@ import { InstUtil } from "@/wab/shared/model/InstUtil";
 import * as classesModule from "@/wab/shared/model/classes";
 import { meta } from "@/wab/shared/model/classes-metas";
 import {
+  stripFieldsAddedAfter261FromRecord,
   supportsArenaFrameSizeModes,
   supportsArenaMetadata,
+  supportsExportSettings,
 } from "@/wab/shared/model/bundle-schema";
 import {
   Field,
@@ -287,7 +289,8 @@ export function checkRefsInBundle(
   });
 }
 
-// Older wire formats do not include Arena.metadata or ArenaFrame size modes.
+// Older wire formats do not include Arena.metadata, ArenaFrame size modes, or
+// optional exportSettings on ArenaFrame / TplNode.
 function arenaForBundleVersion(record: BundledInst, version: string) {
   if (
     record.__type === "Arena" &&
@@ -307,10 +310,17 @@ function arenaForBundleVersion(record: BundledInst, version: string) {
       delete record.heightMode;
     }
   }
+  if (!supportsExportSettings(version)) {
+    stripFieldsAddedAfter261FromRecord(record);
+  }
   return record;
 }
 
-export function checkBundleFields(bundle: Bundle, iidsToCheck?: string[]) {
+export function checkBundleFields(
+  bundle: Bundle,
+  iidsToCheck?: string[],
+  opts?: { allowUnknownFields?: boolean },
+) {
   const map = bundle.map || {};
 
   function checkType(value: any, tp: Type): Result<true, string> {
@@ -439,6 +449,7 @@ export function checkBundleFields(bundle: Bundle, iidsToCheck?: string[]) {
       meta.allFieldKeys(cls),
       meta.allNonRequiredFieldKeys(cls),
       obj.__type,
+      opts,
     );
 
     const fields = meta.allFields(cls);
@@ -477,6 +488,9 @@ export class Bundler {
   // Public for tests
   _uid2addr: Map<number, Addr>;
   private _uuid2root: Map<string, classesModule.ObjInst>;
+  // Preserves unknown additive optional fields across unbundle -> bundle/fastBundle
+  // so future schema additions round-trip cleanly without data loss.
+  private _unknownFieldsByAddr: Map<string, Record<string, any>>;
 
   /**
    * looseMode means skip checking of fields and ignore missing xrefs (leaving the references in place)
@@ -496,6 +510,7 @@ export class Bundler {
     this._uid2addr = new Map();
     // maps from UUID to root
     this._uuid2root = new Map();
+    this._unknownFieldsByAddr = new Map();
   }
 
   getNewIid = () => mkShortId();
@@ -710,10 +725,12 @@ export class Bundler {
           ),
         );
 
+        const unknown = this._unknownFieldsByAddr.get(addrKey({ uuid, iid }));
         return tuple(
           iid,
           arenaForBundleVersion(
             {
+              ...(unknown ?? {}),
               ...json,
               __type: this._instUtil.getInstClass(inst).name,
             },
@@ -788,14 +805,35 @@ export class Bundler {
       const key = `${uuid} ${iid}`;
       let inst = addr2inst(key);
       if (!inst) {
+        const cls = this._rt.clsByName[json.__type];
+        const knownKeys = cls ? this._rt.allFieldKeys(cls) : undefined;
+        let ctorJson = json;
+        if (knownKeys) {
+          let filtered: Record<string, any> | undefined;
+          for (const fieldKey of Object.keys(json)) {
+            if (fieldKey !== "__type" && !knownKeys.has(fieldKey)) {
+              if (!filtered) {
+                filtered = {};
+                for (const k of Object.keys(json)) {
+                  if (k === "__type" || knownKeys.has(k)) {
+                    filtered[k] = json[k];
+                  }
+                }
+              }
+            }
+          }
+          if (filtered) {
+            ctorJson = filtered;
+          }
+        }
         inst = (
           this.looseMode
             ? Object.assign(
                 Object.create(realClass.prototype),
                 { uid: Math.random() },
-                json,
+                ctorJson,
               )
-            : new realClass(json)
+            : new realClass(ctorJson)
         ) as classesModule.ObjInst;
         localAddr2inst.set(key, inst);
       } else {
@@ -921,6 +959,30 @@ export class Bundler {
           } else {
             this._rt.writeField(inst, field.name, value);
           }
+        }
+      }
+      // Capture any unknown additive optional fields so they survive round-tripping
+      // when this client edits and re-bundles the object for a newer server.
+      const cls = this._rt.clsByName[json.__type];
+      if (cls) {
+        const knownKeys = this._rt.allFieldKeys(cls);
+        let unknown: Record<string, any> | undefined;
+        for (const key of Object.keys(json)) {
+          if (key === "__type" || knownKeys.has(key)) {
+            continue;
+          }
+          if (!unknown) {
+            unknown = {};
+          }
+          unknown[key] = json[key];
+        }
+        if (unknown) {
+          const addr = `${uuid} ${iid}`;
+          const prev = this._unknownFieldsByAddr.get(addr);
+          this._unknownFieldsByAddr.set(
+            addr,
+            prev ? { ...prev, ...unknown } : unknown,
+          );
         }
       }
     };
@@ -1143,8 +1205,13 @@ export class FastBundler extends Bundler {
         }),
       );
 
+      const bundleUuid = ensure(this._uuid, "Missing bundle UUID");
+      const unknown = this._unknownFieldsByAddr.get(
+        addrKey({ uuid: bundleUuid, iid }),
+      );
       bundle.map[iid] = arenaForBundleVersion(
         {
+          ...(unknown ?? {}),
           ...(listOfFields
             ? bundle.map[iid]
             : {
@@ -1203,6 +1270,7 @@ export class FastBundler extends Bundler {
         );
         delete bundle.map[iid];
         const key = addrKey({ uuid: ensure(this._uuid, "Missing bundle UUID"), iid });
+        this._unknownFieldsByAddr.delete(key);
         const inst = this._addr2inst.get(key);
         if (inst) {
           const ref = new WeakRef(inst);

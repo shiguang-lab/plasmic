@@ -1,6 +1,7 @@
 import { isFixedSlotRoot } from "@/wab/client/components/canvas/fixed-slot-root";
 import { isLiveViewSelection } from "@/wab/client/components/studio/RightInspectorHeader";
 import { TextOnlySection } from "@/wab/client/components/sidebar-tabs/TypographySection";
+import { TplExportSection } from "@/wab/client/components/sidebar-tabs/ExportSection";
 import { useContentEditorMode } from "@/wab/client/studio-ctx/content-editor-mode-state";
 import { useTargetedStylePanelInputs, useTargetedStylePanelValue } from "@/wab/client/studio-ctx/targeted-style-panel-inputs";
 import { useStore } from "zustand";
@@ -361,6 +362,9 @@ const StyleTabBottomPanel = React.memo(function StyleTabBottomPanel(props: {
                   viewCtx={viewCtx}
                   tpl={tpl}
                 />
+                {partTab === "design" && (
+                  <TplExportSection viewCtx={viewCtx} tpls={[tpl]} />
+                )}
               </>
             ) : null}
             </SelectionInspector>

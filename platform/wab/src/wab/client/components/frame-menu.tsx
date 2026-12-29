@@ -2,6 +2,11 @@ import {
   MenuBuilder,
   MenuItemContent,
 } from "@/wab/client/components/menu-builder";
+import {
+  buildFrameExportTargets,
+  copyTargetAsPng,
+  openBatchExportDialog,
+} from "@/wab/client/components/sidebar-tabs/export-helpers";
 import { reactConfirm } from "@/wab/client/components/quick-modals";
 import { getUiLocale } from "@/wab/client/i18n";
 import { UiLabel, UiText } from "@/wab/client/i18n/UiText";
@@ -230,6 +235,37 @@ export function makeFrameMenu({
       );
     });
   }
+
+  builder.genSection(undefined, (push) => {
+    push(
+      <Menu.Item
+        key="export-frame"
+        onClick={() => {
+          const targets = buildFrameExportTargets(viewCtx.studioCtx, [frame]);
+          openBatchExportDialog(targets);
+        }}
+      >
+        <MenuItemContent shortcut={getComboForAction("EXPORT_SELECTION")}>
+          <UiText message={"Export…"} />
+        </MenuItemContent>
+      </Menu.Item>,
+    );
+    push(
+      <Menu.Item
+        key="copy-frame-as-png"
+        onClick={() => {
+          const [target] = buildFrameExportTargets(viewCtx.studioCtx, [frame]);
+          if (target) {
+            void copyTargetAsPng(viewCtx.studioCtx, target);
+          }
+        }}
+      >
+        <MenuItemContent>
+          <UiText message={"Copy as PNG"} />
+        </MenuItemContent>
+      </Menu.Item>,
+    );
+  });
 
   return builder.build({ onMenuClick, menuName: "frame-menu" });
 }

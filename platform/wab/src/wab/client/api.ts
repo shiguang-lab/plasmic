@@ -52,6 +52,10 @@ import {
   flattenInsertableIconGroups,
   flattenInsertableTemplates,
 } from "@/wab/shared/devflags";
+import {
+  CURRENT_WIRE_PROTOCOL,
+  WIRE_PROTOCOL_HEADER,
+} from "@/wab/shared/model/bundle-schema";
 import { PLEXUS_STORAGE_KEY } from "@/wab/shared/insertables";
 import * as Sentry from "@sentry/browser";
 import { ProxyMarked, proxy } from "comlink";
@@ -116,6 +120,7 @@ export const ajax = async (
       ...params,
       ...opts,
       headers: {
+        [WIRE_PROTOCOL_HEADER]: String(CURRENT_WIRE_PROTOCOL),
         ...(method === "get" ? presentationRequestHeaders() : {}),
         ...(opts as JQuery.AjaxSettings | undefined)?.headers,
       },
@@ -284,6 +289,8 @@ export class Api extends SharedApi {
       this.socket = connect({
         path: "/api/v1/socket",
         transports: ["websocket"],
+        auth: { schemaProtocol: CURRENT_WIRE_PROTOCOL },
+        query: { schemaProtocol: String(CURRENT_WIRE_PROTOCOL) },
       });
       for (const eventName of eventNames) {
         this.socket.on(eventName, (data) => {

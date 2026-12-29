@@ -19,6 +19,13 @@ import { LocalizationConfig } from "@/wab/shared/localization";
 import { Listener } from "history";
 import type { DesktopDraft, DesktopDraftSession } from "@/wab/shared/desktop-drafts";
 import type { EditorViewMenuState } from "@/wab/shared/desktop-view-menu";
+import type { LayerExportPayload, LayerExportResult } from "@/wab/shared/export-settings";
+
+export interface LayerExportProgress {
+  requestId: string;
+  completed: number;
+  total: number;
+}
 
 /**
  * API the TopFrame exposes to HostFrame.
@@ -52,6 +59,11 @@ export interface TopFrameApi {
   openDesktopBrowser(): Promise<void>;
   openDesktopPreview(url: string): Promise<void>;
   registerCanvasScript(code: string): Promise<string | null>;
+  exportLayers(payload: LayerExportPayload): Promise<LayerExportResult>;
+  cancelLayerExport(requestId: string): Promise<boolean>;
+  subscribeLayerExportProgress(
+    listener: (progress: LayerExportProgress) => void,
+  ): Promise<() => void>;
   getSavedEditorView(projectId: string): Promise<SavedEditorView | null>;
   openDesktopDrafts(userId: string, projectId: string, branchId: string | null): Promise<DesktopDraftSession | null>;
   readDesktopDraft(handle: string, id: string): Promise<DesktopDraft | null>;

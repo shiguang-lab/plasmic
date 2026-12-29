@@ -437,7 +437,10 @@ import {
   isKnownProjectDependency,
   isKnownVariantSetting,
 } from "@/wab/shared/model/classes";
-import { getBundleSchemaHash } from "@/wab/shared/model/bundle-schema";
+import {
+  BREAKING_SCHEMA_VERSION,
+  getBundleSchemaHash,
+} from "@/wab/shared/model/bundle-schema";
 import {
   ChangeSummary,
   ChangesType,
@@ -6199,9 +6202,13 @@ export class StudioCtx extends WithDbCtx {
         }
       },
       initServerInfo: (data) => {
-        const outdatedSchema = getBundleSchemaHash(data.bundleVersion) !== data.modelSchemaHash;
-        const outdatedBundle =
-          data.bundleVersion !== this.appCtx.lastBundleVersion;
+        const hasBreakingVersion = data.breakingSchemaVersion !== undefined;
+        const outdatedSchema = hasBreakingVersion
+          ? data.breakingSchemaVersion !== BREAKING_SCHEMA_VERSION
+          : getBundleSchemaHash(data.bundleVersion) !== data.modelSchemaHash;
+        const outdatedBundle = hasBreakingVersion
+          ? false
+          : data.bundleVersion !== this.appCtx.lastBundleVersion;
         this.multiplayerCtx.updateSelfId(data.selfPlayerId);
         if (outdatedSchema || outdatedBundle) {
           this.alertBannerState.set(AlertSpec.OutOfDate);
@@ -7710,6 +7717,7 @@ export class StudioCtx extends WithDbCtx {
             aiReceipt: this.aiSaveReceipt,
             data: JSON.stringify(changesBundle),
             modelSchemaHash: getBundleSchemaHash(changesBundle.version),
+            breakingSchemaVersion: BREAKING_SCHEMA_VERSION,
             modelVersion: this.dbCtx().modelVersion,
             hostlessDataVersion: this.dbCtx().hostlessDataVersion,
             incremental: incremental,
@@ -7875,7 +7883,9 @@ export class StudioCtx extends WithDbCtx {
         console.warn("No cached bundle found");
       } else {
         try {
-          checkBundleFields(cachedBundle, Object.keys(changesBundle.map));
+          checkBundleFields(cachedBundle, Object.keys(changesBundle.map), {
+            allowUnknownFields: true,
+          });
           checkRefsInBundle(cachedBundle);
         } catch (e) {
           logChangedNodes(

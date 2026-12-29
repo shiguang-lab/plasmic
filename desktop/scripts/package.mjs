@@ -95,13 +95,24 @@ const outputs = await build({
       if (actual.length !== architectures.length || !architectures.every((name) => actual.includes(name))) throw new Error("Packaged macOS architecture mismatch");
       const resources = path.join(bundle, "Resources/app.asar");
       execFileSync(path.join(bundle, "MacOS/Plasmic"), ["-e", `
-        const { createRequire } = require("node:module");
-        const packaged = createRequire(process.argv[1] + "/package.json");
-        const metadata = packaged("./package.json");
-        for (const name of Object.keys(metadata.dependencies)) {
-          packaged(name);
-        }
-        console.log("Packaged runtime dependencies verified before disabling Node launch modes");
+        (async () => {
+          const { createRequire } = require("node:module");
+          const { pathToFileURL } = require("node:url");
+          const packaged = createRequire(process.argv[1] + "/package.json");
+          const metadata = packaged("./package.json");
+          for (const name of Object.keys(metadata.dependencies)) {
+            try {
+              packaged(name);
+            } catch (error) {
+              if (error && (error.code === "ERR_REQUIRE_ASYNC_MODULE" || error.code === "ERR_REQUIRE_ESM")) {
+                await import(pathToFileURL(packaged.resolve(name)).href);
+              } else {
+                throw error;
+              }
+            }
+          }
+          console.log("Packaged runtime dependencies verified before disabling Node launch modes");
+        })();
       `, resources], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, stdio: "inherit" });
       if (arch === process.arch) {
         const helper = path.join(bundle, "Resources/mcp/plasmic-mcp");

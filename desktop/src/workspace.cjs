@@ -128,11 +128,18 @@ class DesktopWorkspace {
       const fetchStarted = performance.now();
       const requestUrl = new URL(url.href);
       const requestOptions = published
-        ? options
+        ? {
+            ...options,
+            headers: {
+              ...(options.headers || {}),
+              "x-plasmic-schema-protocol": "2",
+            },
+          }
         : {
             ...options,
             headers: {
               ...(options.headers || {}),
+              "x-plasmic-schema-protocol": "2",
               ...(activeCachedEntry?.fingerprint
                 ? { "x-plasmic-cached-rev": activeCachedEntry.fingerprint }
                 : { "x-plasmic-rev-cache": "1" }),
@@ -594,6 +601,25 @@ function fileMenu({
       },
       { type: "separator" },
       {
+        id: "desktop-export-selection",
+        label: t("Export…"),
+        accelerator: "CommandOrControl+Shift+E",
+        enabled: canExportArtboard(menuState),
+        click: run(async () => {
+          const state = await controller.state();
+          if (!state?.ready || !state.projectId) {
+            refresh();
+            return;
+          }
+          getWindow?.()?.focus?.();
+          await controller.invoke(
+            "editorFileAction",
+            { action: "exportSelection" },
+            30000,
+          );
+        }),
+      },
+      {
         id: "desktop-export",
         label: t("Export Artboard…"),
         enabled: canExportArtboard(menuState),
@@ -767,6 +793,10 @@ function updateFileMenuContext(menu, state) {
     importPen.enabled = canImportDesign;
   }
   menu.getMenuItemById("desktop-export").enabled = canExportArtboard(state);
+  const exportSelection = menu.getMenuItemById("desktop-export-selection");
+  if (exportSelection) {
+    exportSelection.enabled = !!(state?.ready && state.projectId);
+  }
   const exportPlasmic = menu.getMenuItemById("desktop-export-plasmic");
   if (exportPlasmic) {
     exportPlasmic.enabled = !!(state?.ready && state.projectId);

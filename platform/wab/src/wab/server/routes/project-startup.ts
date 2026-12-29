@@ -8,6 +8,11 @@ import {
   MainBranchId,
   ProjectId,
 } from "@/wab/shared/ApiSchema";
+import {
+  LEGACY_261_BUNDLE_VERSION,
+  WIRE_PROTOCOL_HEADER,
+  clientSupportsWireProtocol2,
+} from "@/wab/shared/model/bundle-schema";
 import { ensureString } from "@/wab/shared/common";
 import type { Request } from "express";
 
@@ -23,7 +28,11 @@ export function loadProjectStartup(req: Request, projectId: ProjectId) {
   const data = Promise.all([
     req.user ? getSelfInfo(req, personalWorkspace) : Promise.resolve(null),
     getAppCtxData(req, personalWorkspace),
-    getLastBundleVersion(),
+    getLastBundleVersion().then((version) =>
+      clientSupportsWireProtocol2(req.headers[WIRE_PROTOCOL_HEADER])
+        ? version
+        : LEGACY_261_BUNDLE_VERSION,
+    ),
     getTrustedHostsData(req),
     branchRead,
   ]).then(([selfInfo, appCtx, latestBundleVersion, hosts, branches]): Omit<ProjectStartupInfo, "projectData"> => ({

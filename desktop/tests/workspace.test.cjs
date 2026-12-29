@@ -236,6 +236,7 @@ test("native menu availability follows ready, preview, permission and frame cont
       "desktop-import-figma",
       "desktop-import-pen",
       "separator",
+      "desktop-export-selection",
       "desktop-export",
       "desktop-export-plasmic",
       "separator",

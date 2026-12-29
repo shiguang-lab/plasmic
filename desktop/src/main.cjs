@@ -609,6 +609,63 @@ async function startDesktop() {
       return studioWindow.loadURL(url.href);
     });
     ipcMain.handle("desktop:open-preview", openDesktopPreview);
+    const activeLayerExports = new Map();
+    ipcMain.handle("desktop:export-layers", async (event, payload) => {
+      if (!trustedAuthSender(event)) {
+        throw new Error("Invalid Studio page");
+      }
+      if (!payload || typeof payload !== "object" || !Array.isArray(payload.items)) {
+        throw new Error("Invalid export payload");
+      }
+      const { exportLayers } = require("./layer-export.cjs");
+      const requestId =
+        typeof payload.requestId === "string" && payload.requestId
+          ? payload.requestId
+          : undefined;
+      const abortController = new AbortController();
+      if (requestId) {
+        activeLayerExports.set(requestId, abortController);
+      }
+      try {
+        return await exportLayers({
+          studio: studioWindow,
+          dialogWindow: mainWindow,
+          items: payload.items,
+          mode: payload.mode || "save",
+          zip: Boolean(payload.zip),
+          mergePdf: Boolean(payload.mergePdf),
+          defaultName:
+            typeof payload.defaultName === "string"
+              ? payload.defaultName
+              : "Exports",
+          signal: abortController.signal,
+          onProgress: (progress) => {
+            if (requestId && !event.sender.isDestroyed()) {
+              event.sender.send("desktop:export-layers-progress", {
+                requestId,
+                ...progress,
+              });
+            }
+          },
+        });
+      } finally {
+        if (requestId) {
+          activeLayerExports.delete(requestId);
+        }
+      }
+    });
+    ipcMain.handle("desktop:export-layers-cancel", (event, requestId) => {
+      if (!trustedAuthSender(event)) {
+        throw new Error("Invalid Studio page");
+      }
+      const ac = activeLayerExports.get(requestId);
+      if (ac) {
+        ac.abort();
+        activeLayerExports.delete(requestId);
+        return true;
+      }
+      return false;
+    });
     ipcMain.handle("desktop:script-cache-register", (event, code) => {
       if (!trustedAuthSender(event)) {
         throw new Error("Invalid Studio page");

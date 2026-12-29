@@ -1,4 +1,8 @@
 import { makeVariantsController } from "@/wab/client/components/variants/VariantsController";
+import {
+  getActiveSelectionExportTargets,
+  openBatchExportDialog,
+} from "@/wab/client/components/sidebar-tabs/export-helpers";
 import { bindShortcutHandlers } from "@/wab/client/shortcuts/shortcut-handler";
 import { STUDIO_SHORTCUTS } from "@/wab/client/shortcuts/studio/studio-shortcuts";
 import { TOOLS_SHORTCUT_GROUP, VIEW_SHORTCUT_GROUP } from "@/wab/client/shortcuts/studio/studio-shortcuts";
@@ -24,7 +28,7 @@ const publishedTemplateShortcuts = new Set([
   "FOCUS_FRAME", "FOCUS_NEXT_FRAME", "FOCUS_PREV_FRAME", "OUTLINE_MODE",
   "TOGGLE_FULL_PAGE_HEIGHT", "SWITCH_TO_TREE_TAB", "SEARCH_PROJECT_ARENAS",
   "CLOSE_LEFT_PANEL", "PREV_ARENA", "NEXT_ARENA", "TOGGLE_PREVIEW_MODE",
-  "TOGGLE_INTERACTIVE_MODE",
+  "TOGGLE_INTERACTIVE_MODE", "EXPORT_SELECTION",
 ]);
 
 /** Application commands remain available; model commands require real surface focus. */
@@ -256,6 +260,12 @@ export function bindStudioShortcutHandlers(studioCtx: StudioCtx) {
       },
       SHOW_SHORTCUTS: () => {
         studioCtx.toggleShortcutsModal();
+      },
+      EXPORT_SELECTION: () => {
+        const targets = getActiveSelectionExportTargets(studioCtx);
+        if (targets.length > 0) {
+          openBatchExportDialog(targets);
+        }
       },
       OUTLINE_MODE: () => {
         const vc = studioCtx.focusedViewCtx();

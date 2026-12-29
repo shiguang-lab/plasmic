@@ -13,6 +13,10 @@ import {
 } from "@/wab/client/components/copilot/resource-mention-utils";
 import { usePreviewCtx } from "@/wab/client/components/live/PreviewCtx";
 import { subscribeModalOpen } from "@/wab/client/components/widgets/open-modals";
+import {
+  getActiveSelectionExportTargets,
+  openBatchExportDialog,
+} from "@/wab/client/components/sidebar-tabs/export-helpers";
 import { useStudioCtx } from "@/wab/client/contexts/StudioContexts";
 import {
   selectIsCopilotChatOpen,
@@ -380,6 +384,17 @@ export const TopFrameObserver = React.memo(function TopFrameObserverContent({
         return await runEditorViewMenuAction(studioCtx, action);
       },
       async runEditorFileAction(input) {
+        if (input.action === "exportSelection") {
+          if (preview || studioCtx.renderPolicy.docs) {
+            return { handled: false };
+          }
+          const targets = getActiveSelectionExportTargets(studioCtx);
+          if (targets.length === 0) {
+            return { handled: false };
+          }
+          openBatchExportDialog(targets);
+          return { handled: true };
+        }
         const uiConfig = studioCtx.getCurrentUiConfig();
         if (
           preview ||

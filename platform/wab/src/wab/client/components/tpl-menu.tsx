@@ -4,6 +4,11 @@ import { WritableClipboard } from "@/wab/client/clipboard/WritableClipboard";
 import { isStyleClip } from "@/wab/client/clipboard/local";
 import { makeFrameMenu } from "@/wab/client/components/frame-menu";
 import {
+  buildTplExportTargets,
+  copyTargetAsPng,
+  openBatchExportDialog,
+} from "@/wab/client/components/sidebar-tabs/export-helpers";
+import {
   MenuBuilder,
   MenuItemContent,
 } from "@/wab/client/components/menu-builder";
@@ -997,6 +1002,40 @@ export function makeTplMenu(
         </MenuItemContent>
       </Menu.Item>,
     );
+  });
+
+  builder.genSection(undefined, (push) => {
+    const exportTpls = tpls.includes(tpl) ? tpls : [tpl];
+    push(
+      <Menu.Item
+        key="export-layer"
+        onClick={() => {
+          const targets = buildTplExportTargets(viewCtx, exportTpls);
+          openBatchExportDialog(targets);
+        }}
+      >
+        <MenuItemContent shortcut={getComboForAction("EXPORT_SELECTION")}>
+          <UiText message={"Export…"} />
+        </MenuItemContent>
+      </Menu.Item>,
+    );
+    if (exportTpls.length === 1) {
+      push(
+        <Menu.Item
+          key="copy-as-png"
+          onClick={() => {
+            const [target] = buildTplExportTargets(viewCtx, exportTpls);
+            if (target) {
+              void copyTargetAsPng(studioCtx, target);
+            }
+          }}
+        >
+          <MenuItemContent>
+            <UiText message={"Copy as PNG"} />
+          </MenuItemContent>
+        </Menu.Item>,
+      );
+    }
   });
 
   if (studioCtx.showComments() && isTplNamable(tpl)) {

@@ -531,6 +531,8 @@ export interface InitServerInfo {
   modelSchemaHash: number;
   bundleVersion: string;
   selfPlayerId: number;
+  breakingSchemaVersion?: number;
+  wireProtocol?: number;
 }
 
 export interface ServerSessionsInfo {

@@ -44,6 +44,7 @@ import { Menu, Tooltip } from "antd";
 import L from "lodash";
 import { useStore } from "zustand";
 import { useTargetedStylePanelInputs } from "@/wab/client/studio-ctx/targeted-style-panel-inputs";
+import { FrameExportSection } from "@/wab/client/components/sidebar-tabs/ExportSection";
 import React from "react";
 
 interface FramePanelProps extends ViewComponentProps {
@@ -137,6 +138,7 @@ export const FramePanel = React.memo(function FramePanel(props: FramePanelProps)
         )
       }
       <FrameSizeSection frame={frame} viewCtx={viewCtx} />
+      <FrameExportSection studioCtx={viewCtx.studioCtx} frames={[frame]} />
     </div>
   );
 });

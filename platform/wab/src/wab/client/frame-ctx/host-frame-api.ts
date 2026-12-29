@@ -26,7 +26,8 @@ import { ExtendedKeyboardEvent } from "mousetrap";
 
 export type EditorFileActionInput =
   | { action: "importPen" }
-  | { action: "importFigma"; file: { name: string; bytes: Uint8Array } };
+  | { action: "importFigma"; file: { name: string; bytes: Uint8Array } }
+  | { action: "exportSelection" };
 
 export type HostFrameApi = {
   openCopilotChat(opts?: CopilotChatOpenOpts): Promise<void>;

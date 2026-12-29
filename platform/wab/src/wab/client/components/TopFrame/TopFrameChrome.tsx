@@ -531,6 +531,57 @@ export function useTopFrameState({
         ).desktopScriptCache;
         return bridge ? bridge.register(code) : null;
       },
+      exportLayers: async (payload) => {
+        const bridge = (
+          window as Window & {
+            desktopExport?: {
+              exportLayers(
+                p: Parameters<TopFrameApi["exportLayers"]>[0],
+              ): ReturnType<TopFrameApi["exportLayers"]>;
+            };
+          }
+        ).desktopExport;
+        if (!bridge) {
+          throw new Error("Layer export is available in the desktop app.");
+        }
+        return bridge.exportLayers(payload);
+      },
+      cancelLayerExport: async (requestId) => {
+        const bridge = (
+          window as Window & {
+            desktopExport?: {
+              cancel(id: string): Promise<boolean>;
+            };
+          }
+        ).desktopExport;
+        return bridge ? bridge.cancel(requestId) : false;
+      },
+      subscribeLayerExportProgress: async (listener) => {
+        const bridge = (
+          window as Window & {
+            desktopExport?: {
+              onProgress?(
+                cb: (progress: {
+                  requestId: string;
+                  completed: number;
+                  total: number;
+                }) => void,
+              ): () => void;
+            };
+          }
+        ).desktopExport;
+        if (!bridge?.onProgress) {
+          return Comlink.proxy(() => undefined);
+        }
+        const dispose = bridge.onProgress((progress) => {
+          listener(progress);
+        });
+        activeDisposers.current.add(dispose);
+        return Comlink.proxy(() => {
+          activeDisposers.current.delete(dispose);
+          dispose();
+        });
+      },
       pushLocation(path, query, hash) {
         validateNewLocation(path, history.location);
         // history@5 doesn't resolve missing parts like history@4 did:

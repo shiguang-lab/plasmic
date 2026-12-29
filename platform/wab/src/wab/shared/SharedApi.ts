@@ -546,6 +546,7 @@ export abstract class SharedApi {
       revisionNum: number;
       data: string;
       modelSchemaHash: number;
+      breakingSchemaVersion?: number;
       modelVersion: number;
       hostlessDataVersion: number;
       incremental: boolean;

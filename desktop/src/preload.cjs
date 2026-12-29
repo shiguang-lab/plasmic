@@ -77,6 +77,15 @@ if (window.top === window) {
   contextBridge.exposeInMainWorld("desktopScriptCache", {
     register: (code) => ipcRenderer.invoke("desktop:script-cache-register", code),
   });
+  contextBridge.exposeInMainWorld("desktopExport", {
+    exportLayers: (payload) => ipcRenderer.invoke("desktop:export-layers", payload),
+    cancel: (requestId) => ipcRenderer.invoke("desktop:export-layers-cancel", requestId),
+    onProgress: (callback) => {
+      const listener = (_event, progress) => callback(progress);
+      ipcRenderer.on("desktop:export-layers-progress", listener);
+      return () => ipcRenderer.removeListener("desktop:export-layers-progress", listener);
+    },
+  });
   contextBridge.exposeInMainWorld("desktopEditorView", {
     setMenuState: (state) => ipcRenderer.send("desktop:editor-view-menu-state", state),
   });
