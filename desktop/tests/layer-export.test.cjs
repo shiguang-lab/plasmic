@@ -46,7 +46,12 @@ test("zip-writer creates valid archives with nested UTF-8 paths", async (t) => {
       "hello-png-content-".repeat(20),
     );
   } else if (process.platform === "linux") {
-    execFileSync("unzip", ["-q", zipPath, "-d", outDir]);
+    // Info-ZIP `unzip` on Ubuntu does not reliably decode UTF-8 flag (0x0800);
+    // Python's zipfile module strictly honors UTF-8 entry names.
+    execFileSync(
+      "python3",
+      ["-c", "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])", zipPath, outDir],
+    );
     assert.equal(await fs.readFile(path.join(outDir, "raw/tiny.svg"), "utf8"), "<svg/>");
     assert.equal(await fs.readFile(path.join(outDir, "escape/file.txt"), "utf8"), "safe");
     assert.equal(

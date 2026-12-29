@@ -59,6 +59,8 @@ class UpdateManager extends EventEmitter {
   }
   async verifyBetaInstall(version) {
     if (beta.test(version) && !(await this.canInstallBeta?.(version))) {
+      this.ready = undefined;
+      this.updater.autoInstallOnAppQuit = false;
       throw new Error("Beta update is no longer available for this account");
     }
   }
