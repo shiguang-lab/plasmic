@@ -46,6 +46,8 @@ function setup() {
   const module = { exports: {} };
   vm.runInNewContext(source, {
     module,
+    setTimeout,
+    clearTimeout,
     __dirname: require("node:path").dirname(
       require.resolve("../src/mcp-settings.cjs"),
     ),
@@ -84,7 +86,9 @@ function setup() {
       subscribe: () => {},
     },
     appearance,
+    () => configured++,
   );
+  let configured = 0;
   open();
   const window = windows[0];
   window.webContents.send = (...args) => sent.push(args);
@@ -102,6 +106,7 @@ function setup() {
     windows,
     parent,
     copied: () => copied,
+    configured: () => configured,
   };
 }
 test("opens one isolated Electron modal, reuses it, and accepts IPC only from its settings page", () => {
@@ -142,6 +147,12 @@ test("settings read and update clients and copy config without exposing removed 
     s.handle(s.event, "set", { id: "codex", enabled: true }).clients,
     s.clients,
   );
+  assert.equal(s.configured(), 1);
+  assert.equal(
+    s.handle(s.event, "set", { id: "codex", enabled: false }).clients,
+    s.clients,
+  );
+  assert.equal(s.configured(), 1);
   assert.equal(s.handle(s.event, "copy"), true);
   assert.equal(s.copied(), "fixture");
   assert.throws(
@@ -194,4 +205,27 @@ test("configuration failures show concise summaries and retain full local diagno
   assert.equal(dom.window.document.getElementById("notice").textContent, "Could not update MCP configuration.");
   assert.ok(!dom.window.document.body.textContent.includes("PRIVATE_DIAGNOSTIC"));
   assert.ok(logs.some((args) => args.includes(detail)));
+});
+
+test("known configuration errors display their translated reason while initial close focus moves to the dialog", async (t) => {
+  const { JSDOM } = require("jsdom");
+  const conflict = "A different configuration with the same name already exists. It was not overwritten.";
+  const dom = new JSDOM('<div class="dialog" tabindex="-1"><h1 id="title"></h1><button id="close"></button><div id="clients"></div><div id="notice"></div><button id="copy"></button></div>', { runScripts: "outside-only" });
+  t.after(() => dom.window.close());
+  dom.window.console.error = () => {};
+  dom.window.desktopUiI18n = { t: (key) => `tr:${key}`, subscribe: () => {} };
+  dom.window.mcpSettings = {
+    get: async () => ({
+      clients: [{ id: "claude", label: "Claude", enabled: false, error: conflict }],
+    }),
+    set: async () => ({ clients: [] }),
+    close: () => {}, copy: async () => {},
+  };
+  dom.window.eval(fs.readFileSync(require.resolve("../src/mcp-settings-renderer.js"), "utf8"));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(dom.window.document.querySelector(".detail").textContent, `tr:${conflict}`);
+  dom.window.document.getElementById("close").focus();
+  assert.equal(dom.window.document.activeElement, dom.window.document.querySelector(".dialog"));
+  dom.window.document.getElementById("close").focus();
+  assert.equal(dom.window.document.activeElement, dom.window.document.getElementById("close"));
 });

@@ -834,8 +834,8 @@ to register Plasmic automatically; disable it to remove its Plasmic entry.
 Selections are saved and reapplied at startup. Restart or refresh the client
 after changing its configuration. Other servers are preserved, and conflicting
 entries are reported without being overwritten. Claude Code, Codex, Gemini,
-Antigravity 2.0, OpenCode, Kiro, DeepSeek Harness, and Claude Desktop are supported (Claude Desktop
-on macOS and Windows). The dialog also provides a copyable JSON configuration
+Antigravity 2.0, OpenCode, Kiro, DeepSeek Harness, Cursor, Windsurf, VS Code, Qoder, Qoder CN, Qwen Code CLI, WorkBuddy, Factory Droid CLI, GitHub Copilot CLI, Cline, Cline CLI, Zed, Goose CLI, and Claude Desktop are supported (Claude Desktop
+on macOS and Windows). Detected clients (as well as configured or errored ones) appear first in the dialog. The dialog also provides a copyable JSON configuration
 for other MCP clients. Start the desktop and sign in before using editor tools.
 Registered clients launch the bundled `plasmic-mcp` executable directly; it runs
 the stdio transport without Electron or a system Node installation. The GUI owns

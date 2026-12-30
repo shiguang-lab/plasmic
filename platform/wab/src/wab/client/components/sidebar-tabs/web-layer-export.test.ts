@@ -2,8 +2,10 @@ import {
   applySvgIdAttribute,
   classifyDirectAsset,
   detectImageFormatFromBytes,
+  inlineAndDedupeSvgImages,
   isSvgMimeOrUrl,
   sanitizeRelativeExportPath,
+  serializeDomElementToSvg,
 } from "@/wab/client/components/sidebar-tabs/web-layer-export";
 
 describe("web-layer-export", () => {
@@ -96,5 +98,105 @@ describe("web-layer-export", () => {
     });
     expect(withRootId).toContain('<svg id="Hero_Icon"');
     expect(withRootId).toContain('id="unused"');
+  });
+
+  it("serializes gradients, sprite crops, multi-line tspans, and skips spacer imgs", () => {
+    const root = document.createElement("div");
+    root.style.width = "200px";
+    root.style.height = "120px";
+    root.style.backgroundColor = "rgb(255, 255, 255)";
+    root.style.backgroundImage =
+      "linear-gradient(135deg, rgb(25, 61, 112) 0%, rgb(16, 45, 83) 100%)";
+    root.style.borderRadius = "8px";
+    root.style.overflow = "hidden";
+
+    const sprite = document.createElement("div");
+    sprite.style.backgroundImage = "url(https://example.test/sheet.png)";
+    sprite.style.backgroundSize = "433px 433px";
+    sprite.style.backgroundPosition = "-119px -118px";
+    root.appendChild(sprite);
+
+    const spacer = document.createElement("img");
+    spacer.className = "__wab_img-spacer-svg";
+    spacer.setAttribute("src", "data:image/svg+xml;base64,AAA");
+    root.appendChild(spacer);
+
+    const label = document.createElement("span");
+    label.style.color = "rgb(255, 255, 255)";
+    label.style.fontSize = "16px";
+    label.appendChild(document.createTextNode("第一行\n第二行"));
+    root.appendChild(label);
+    document.body.appendChild(root);
+
+    const makeRect = (left: number, top: number, width: number, height: number) => ({
+      left, top, right: left + width, bottom: top + height, width, height,
+      x: left, y: top, toJSON: () => ({}),
+    });
+    const origGetRect = Element.prototype.getBoundingClientRect;
+    const origRangeRects = Range.prototype.getClientRects;
+    const origComputed = window.getComputedStyle;
+    window.getComputedStyle = ((el: Element, pseudo?: string | null) => {
+      const cs = origComputed.call(window, el, pseudo);
+      if (el === root) {
+        return new Proxy(cs, {
+          get(target, prop) {
+            if (prop === "backgroundImage") {
+              return "linear-gradient(135deg, rgb(25, 61, 112) 0%, rgb(16, 45, 83) 100%)";
+            }
+            const val = Reflect.get(target, prop, target);
+            return typeof val === "function" ? val.bind(target) : val;
+          },
+        });
+      }
+      return cs;
+    }) as typeof window.getComputedStyle;
+    Element.prototype.getBoundingClientRect = function () {
+      if (this === root) return makeRect(0, 0, 200, 120);
+      if (this === sprite) return makeRect(100, 10, 88, 88);
+      return makeRect(12, 60, 120, 40);
+    };
+    Range.prototype.getClientRects = function () {
+      const list =
+        this.endOffset - this.startOffset === 1
+          ? [this.startOffset < 3 ? makeRect(12, 60, 16, 18) : makeRect(12, 82, 16, 18)]
+          : [makeRect(12, 60, 100, 18), makeRect(12, 82, 100, 18)];
+      return list as unknown as DOMRectList;
+    };
+    try {
+      const res = serializeDomElementToSvg(root, { win: window });
+      expect(res.width).toBe(200);
+      expect(res.height).toBe(120);
+      expect(res.svg).toContain('<linearGradient id="domgrad_0"');
+      expect(res.svg).toContain('fill="url(#domgrad_0)"');
+      expect(res.svg).toContain(
+        '<clipPath id="domclip_1"><rect x="100" y="10" width="88" height="88"/></clipPath>',
+      );
+      expect(res.svg).toContain(
+        '<image href="https://example.test/sheet.png" x="-19" y="-108" width="433" height="433" preserveAspectRatio="none"/>',
+      );
+      expect(res.svg).not.toContain("data:image/svg+xml;base64,AAA");
+      expect(res.svg).toContain('<tspan x="12" y="73.6">第一行</tspan>');
+      expect(res.svg).toContain('<tspan x="12" y="95.6">第二行</tspan>');
+    } finally {
+      window.getComputedStyle = origComputed;
+      Element.prototype.getBoundingClientRect = origGetRect;
+      Range.prototype.getClientRects = origRangeRects;
+      root.remove();
+    }
+  });
+
+  it("inlines and deduplicates repeated SVG image hrefs", async () => {
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50">' +
+      '<image href="https://example.test/a.png" x="0" y="0" width="50" height="50"/>' +
+      '<image href="https://example.test/a.png" x="50" y="0" width="50" height="50"/>' +
+      "</svg>";
+    const payload = new Uint8Array(300).fill(7);
+    const out = await inlineAndDedupeSvgImages(svg, {
+      fetchAsset: async () => ({ bytes: payload, mime: "image/png" }),
+    });
+    expect(out).not.toContain("https://example.test/a.png");
+    expect(out).toContain('id="domimg_0"');
+    expect((out.match(/<use href="#domimg_0"/g) ?? []).length).toBe(2);
   });
 });

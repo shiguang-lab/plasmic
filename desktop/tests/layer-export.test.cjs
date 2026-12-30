@@ -20,6 +20,7 @@ const {
   resolveInsideRoot,
   mergePdfBuffers,
   pdfBufferToSvg,
+  serializeDomToSvg,
   applySvgIdAttribute,
   encodeRaster,
 } = require("../src/layer-export.cjs");
@@ -94,7 +95,7 @@ test("mergePdfBuffers merges multiple single-page PDFs in order", async () => {
   assert.deepEqual(merged.getPage(1).getSize(), { width: 500, height: 600 });
 });
 
-test("pdfBufferToSvg converts PDF pages into pixel-scaled SVG output via mupdf", async () => {
+test("pdfBufferToSvg converts PDF pages into pixel-scaled outlined SVG via hayro-svg WASM", async () => {
   const doc = await PDFDocument.create();
   const page = doc.addPage([(240 * 72) / 96, (120 * 72) / 96]);
   page.drawRectangle({ x: 8, y: 8, width: 100, height: 60, color: rgb(0.2, 0.5, 0.9) });
@@ -106,6 +107,7 @@ test("pdfBufferToSvg converts PDF pages into pixel-scaled SVG output via mupdf",
   assert.match(svg, /width="240"/);
   assert.match(svg, /height="120"/);
   assert.match(svg, /viewBox="0 0 240 120"/);
+  assert.doesNotMatch(svg, /<clipPath[^>]*clip-path="url\(/);
 
   // Oversized PDF page (e.g. US Letter fallback) crops cleanly to expected pixel bounds.
   const letterDoc = await PDFDocument.create();
@@ -116,25 +118,72 @@ test("pdfBufferToSvg converts PDF pages into pixel-scaled SVG output via mupdf",
   assert.match(croppedSvg, /height="812"/);
   assert.match(croppedSvg, /viewBox="0 0 375 812"/);
 
-  // Respects svgOutlineText (path vs text) and svgIdAttribute options.
+  // Outlines text as vector paths and supports svgIdAttribute.
   const textDoc = await PDFDocument.create();
   const textPage = textDoc.addPage([200, 100]);
   textPage.drawText("Hello", { x: 10, y: 50, size: 20, color: rgb(0, 0, 0) });
   const textPdf = Buffer.from(await textDoc.save());
 
-  const outlined = (await pdfBufferToSvg(textPdf, 0, 0, { svgOutlineText: true })).toString("utf8");
-  assert.match(outlined, /<path\b/);
-  assert.doesNotMatch(outlined, /<text\b/);
-
-  const editable = (
+  const outlined = (
     await pdfBufferToSvg(textPdf, 0, 0, {
-      svgOutlineText: false,
+      svgOutlineText: true,
       svgIdAttribute: true,
       layerName: "Card Header",
     })
   ).toString("utf8");
-  assert.match(editable, /<text\b/);
-  assert.match(editable, /^<svg id="Card_Header"/);
+  assert.match(outlined, /<path\b/);
+  assert.doesNotMatch(outlined, /<text\b/);
+  assert.match(outlined, /^<svg id="Card_Header"/);
+
+  await assert.rejects(
+    () => pdfBufferToSvg(textPdf, 0, 0, { svgOutlineText: false }),
+    /DOM serialization/,
+  );
+});
+
+test("serializeDomToSvg emits editable <text> elements with styles, gradients, bg urls, multi-line tspans, and clipping", () => {
+  const { JSDOM } = require("jsdom");
+  const dom = new JSDOM(
+    '<div id="card" style="width:200px;height:120px;background-color:rgb(255, 255, 255);background-image:linear-gradient(135deg, rgb(25, 61, 112) 0%, rgb(16, 45, 83) 100%);border:1px solid rgb(20, 30, 40);border-radius:8px;overflow:hidden;"><div id="hero" style="width:80px;height:40px;background-image:url(https://example.test/hero.png);background-size:cover;"></div><div id="sprite" style="width:88px;height:88px;background-image:url(https://example.test/sheet.png);background-size:433px 433px;background-position:-119px -118px;"></div><span id="txt" style="color:rgb(255, 255, 255);font-size:16px;font-weight:700;">第一行\n第二行</span><img class="__wab_img-spacer-svg" src="data:image/svg+xml;base64,AAA" /></div>',
+  );
+  const origDoc = global.document;
+  const origWin = global.window;
+  global.document = dom.window.document;
+  global.window = dom.window;
+  const rect = (left, top, width, height) => ({
+    left, top, right: left + width, bottom: top + height, width, height,
+  });
+  dom.window.Element.prototype.getBoundingClientRect = function () {
+    if (this.id === "card") return rect(0, 0, 200, 120);
+    if (this.id === "hero") return rect(10, 10, 80, 40);
+    if (this.id === "sprite") return rect(100, 10, 88, 88);
+    return rect(12, 60, 120, 40);
+  };
+  dom.window.Range.prototype.getClientRects = function () {
+    if (this.endOffset - this.startOffset === 1) {
+      return this.startOffset < 3 ? [rect(12, 60, 16, 18)] : [rect(12, 82, 16, 18)];
+    }
+    return [rect(12, 60, 100, 18), rect(12, 82, 100, 18)];
+  };
+  dom.window.Range.prototype.getBoundingClientRect = () => rect(12, 60, 100, 40);
+  try {
+    const out = serializeDomToSvg({ elementUuid: "card" });
+    assert.equal(out.width, 200);
+    assert.equal(out.height, 120);
+    assert.match(out.svg, /<clipPath id="domclip_0">/);
+    assert.match(out.svg, /<linearGradient id="domgrad_0"/);
+    assert.match(out.svg, /fill="url\(#domgrad_0\)"/);
+    assert.match(out.svg, /<image href="https:\/\/example\.test\/hero\.png"[^>]*preserveAspectRatio="xMidYMid slice"/);
+    assert.match(out.svg, /<clipPath id="domclip_1"><rect x="100" y="10" width="88" height="88"\/><\/clipPath>/);
+    assert.match(out.svg, /<image href="https:\/\/example\.test\/sheet\.png" x="-19" y="-108" width="433" height="433" preserveAspectRatio="none"/);
+    assert.doesNotMatch(out.svg, /data:image\/svg\+xml;base64,AAA/);
+    assert.match(out.svg, /<tspan x="12" y="73\.6">第一行<\/tspan>/);
+    assert.match(out.svg, /<tspan x="12" y="95\.6">第二行<\/tspan>/);
+  } finally {
+    global.document = origDoc;
+    global.window = origWin;
+    dom.window.close();
+  }
 });
 
 test("applySvgIdAttribute strips unreferenced ids while preserving defs references", () => {

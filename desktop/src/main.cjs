@@ -40,6 +40,7 @@ const { startRpc } = require("./local-rpc.cjs");
 const { McpIntegrations } = require("./mcp-integrations.cjs");
 const { mcpLaunch } = require("./mcp-launch.cjs");
 const { createMcpSettings } = require("./mcp-settings.cjs");
+const { createMcpGuide } = require("./mcp-guide.cjs");
 const { createDesktopAppearance } = require("./ui-appearance.cjs");
 const { createIsland, MODES, CLOSE_ACTIONS } = require("./island.cjs");
 const desktopAppearance = createDesktopAppearance(
@@ -63,7 +64,7 @@ const { createLifecycleLog, lifecycleError } = require("./lifecycle-log.cjs");
 const { createProjectOpenLog } = require("./project-open-log.cjs");
 let lifecycleLog = () => {};
 let projectOpenLog;
-let controller, stopRpc, openMcpSettings, updates, openUpdates, workspace, presentation;
+let controller, stopRpc, openMcpSettings, mcpGuide, updates, openUpdates, workspace, presentation;
 let quitting = false;
 
 let mainWindow;
@@ -286,6 +287,7 @@ async function startDesktop() {
         authPagePath: path.join(__dirname, "unified-login.html"),
         updateUiPath: path.join(__dirname, "update-ui.js"),
         updateDialogPath: path.join(__dirname, "update-dialog.js"),
+        mcpGuideUiPath: path.join(__dirname, "mcp-guide-ui.js"),
         rendererI18nPath: path.join(__dirname, "renderer-i18n.js"),
         bundledFontCss: fs
           .readdirSync(path.join(root, "static/desktop-fonts"))
@@ -401,10 +403,19 @@ async function startDesktop() {
       setEditorViewState(DEFAULT_EDITOR_VIEW_MENU_STATE);
     }
   });
+  mainWindow.on("show", () => {
+    void mcpGuide?.refresh();
+  });
+  studio.on("contents-created", (contents) => {
+    contents.on("did-finish-load", () => {
+      void mcpGuide?.refresh(contents);
+    });
+  });
   studio.on("contents-activated", (contents) => {
     if (contents !== studio.editor?.webContents) {
       setEditorViewState(DEFAULT_EDITOR_VIEW_MENU_STATE);
     }
+    void mcpGuide?.refresh(contents);
   });
   studio.on("contents-released", contents => {
     controller?.cancelPending(contents, "Desktop view closed");
@@ -464,6 +475,7 @@ async function startDesktop() {
     isActive: () => desktopLogin.isActive(),
   });
   const userActivity = () => {
+    void mcpGuide?.refresh();
     void desktopLogin.noteActivity().catch((error) => {
       console.warn("Cannot restore desktop session:", error.message);
     });
@@ -480,7 +492,36 @@ async function startDesktop() {
       () => mainWindow,
       desktopI18n,
       desktopAppearance,
+      () => mcpGuide?.markConfigured(),
     );
+    mcpGuide = createMcpGuide({
+      userData: app.getPath("userData"),
+      integrations,
+      identity: desktopIdentity,
+      getStudio: () => studioWindow,
+      getWindow: () => mainWindow,
+      getMode: () => presentation?.mode ?? "window",
+      openMcpSettings,
+      studioOrigin: config.studioOrigin,
+    });
+    ipcMain.handle("desktop:mcp-guide", (event, command) => {
+      if (!trustedViewSender(event)) {
+        throw new Error("Invalid Studio page");
+      }
+      if (command === "status") {
+        return mcpGuide.refresh(event.sender);
+      }
+      if (command === "open") {
+        return mcpGuide.open();
+      }
+      if (command === "dismiss") {
+        return mcpGuide.dismiss();
+      }
+      throw new Error("Invalid MCP guide command");
+    });
+    desktopIdentity.on("changed", () => {
+      void mcpGuide?.refresh();
+    });
     ipcMain.handle("desktop:ui-appearance", (event, value) => {
       if (!trustedViewSender(event)) {
         throw new Error("Invalid Studio page");
@@ -584,6 +625,7 @@ async function startDesktop() {
         const activeCloseAction = menu?.getMenuItemById(`close-action-${presentation.closeAction}`);
         if (activeMode) {activeMode.checked = true;}
         if (activeCloseAction) {activeCloseAction.checked = true;}
+        void mcpGuide?.refresh();
       },
     });
     controller.browser = new ReferenceBrowser({
@@ -1018,10 +1060,19 @@ async function startDesktop() {
       ...(process.platform !== "darwin"
         ? [{ label: t("Updates"), submenu: [checkForUpdatesItem] }]
         : []),
-      {
-        label: t("AI"),
-        submenu: [{ label: t("MCP"), click: () => openMcpSettings() }],
-      },
+      ...(process.platform === "darwin"
+        ? [
+            {
+              label: t("MCP"),
+              submenu: [
+                {
+                  label: t("MCP connections"),
+                  click: () => openMcpSettings(),
+                },
+              ],
+            },
+          ]
+        : [{ label: t("MCP"), click: () => openMcpSettings() }]),
     ]);
     if (process.platform === "darwin") {
       menu.items[0].submenu.insert(1, new MenuItem(checkForUpdatesItem));
@@ -1099,6 +1150,7 @@ async function startDesktop() {
     if (restoringProject === restore) restoringProject = undefined;
   }
   await presentation.setMode(presentation.mode);
+  void mcpGuide?.refresh();
   if (process.platform === "darwin") {
     await acknowledgeMacUpdate(app);
   }
@@ -1169,6 +1221,7 @@ function bootstrap() {
       await app.whenReady();
       const win = startingDesktop ? await startingDesktop : mainWindow || (await ensureDesktop());
       await presentation.setMode(presentation.mode);
+      void mcpGuide?.refresh();
       return win;
     };
     const handleAppCallback = async (url) => {

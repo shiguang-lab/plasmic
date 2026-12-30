@@ -1,0 +1,14 @@
+pdf-to-svg WASM bundle
+
+Built from desktop/pdf-to-svg using wasm-pack (--target nodejs --release).
+Key crates:
+- pdf-to-svg: Apache-2.0 OR MIT
+- hayro-svg 0.10.0: Apache-2.0 OR MIT
+- hayro-interpret 0.10.0: Apache-2.0 OR MIT
+- hayro-syntax 0.10.0: Apache-2.0 OR MIT
+- wasm-bindgen 0.2: Apache-2.0 OR MIT
+
+Rebuilds require Rust (wasm32-unknown-unknown target) and wasm-pack:
+  cd desktop/pdf-to-svg
+  wasm-pack build --target nodejs --release --out-dir ../src/vendor/pdf-to-svg --no-pack
+  rm -f ../src/vendor/pdf-to-svg/.gitignore

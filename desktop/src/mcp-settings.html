@@ -59,6 +59,12 @@
         background: var(--ui-bg);
         border-radius: 8px;
       }
+      .dialog:focus {
+        outline: none;
+      }
+      :root:not([data-ui-i18n-ready="true"]) .dialog > * {
+        visibility: hidden;
+      }
       .header {
         flex: none;
         position: relative;
@@ -86,6 +92,78 @@
       }
       #settings-scroll .scroll-content {
         padding: 0 24px 24px;
+      }
+      #settings-scroll[data-load-state="loading"] .note,
+      #settings-scroll[data-load-state="loading"] .custom,
+      #settings-scroll[data-load-state="loading"] #notice {
+        display: none;
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
+      }
+      .skeleton-group + .skeleton-group {
+        margin-top: 20px;
+      }
+      .skeleton-bar {
+        display: block;
+        border-radius: 4px;
+        background: linear-gradient(
+          90deg,
+          color-mix(in srgb, var(--ui-border) 50%, transparent) 25%,
+          color-mix(in srgb, var(--ui-border) 95%, transparent) 50%,
+          color-mix(in srgb, var(--ui-border) 50%, transparent) 75%
+        );
+        background-size: 200% 100%;
+        animation: mcp-skeleton-shimmer 1.4s ease-in-out infinite;
+      }
+      .skeleton-title {
+        width: 58px;
+        height: 14px;
+      }
+      .skeleton-count {
+        width: 22px;
+        height: 16px;
+        border-radius: 999px;
+      }
+      .skeleton-text {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .skeleton-name {
+        height: 14px;
+      }
+      .skeleton-detail {
+        width: 68px;
+        height: 11px;
+      }
+      .skeleton-switch {
+        flex: none;
+        width: 44px;
+        height: 22px;
+        border-radius: 16px;
+      }
+      @keyframes mcp-skeleton-shimmer {
+        0% {
+          background-position: 200% 0;
+        }
+        100% {
+          background-position: -200% 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .skeleton-bar {
+          animation: none;
+          background: color-mix(in srgb, var(--ui-border) 65%, transparent);
+        }
       }
       [data-overlayscrollbars] {
         --os-handle-bg: var(--ui-border);
@@ -126,13 +204,53 @@
         margin: 8px 0 0;
         color: var(--ui-muted);
       }
+      #clients {
+        margin-top: 4px;
+      }
+      .client-group + .client-group {
+        margin-top: 20px;
+      }
+      .group-header {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin: 0 0 8px;
+        padding: 0 2px;
+      }
+      .group-title {
+        margin: 0;
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 600;
+        color: var(--ui-muted);
+      }
+      .group-count {
+        font-size: 11px;
+        line-height: 16px;
+        font-weight: 500;
+        color: var(--ui-muted);
+        background: var(--ui-fill);
+        border: 1px solid var(--ui-border);
+        border-radius: 999px;
+        padding: 0 6px;
+        font-variant-numeric: tabular-nums;
+      }
+      .group-list {
+        background: color-mix(in srgb, var(--ui-fill) 60%, var(--ui-bg));
+        border: 1px solid var(--ui-border);
+        border-radius: 8px;
+        overflow: hidden;
+      }
       .client {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 16px;
-        padding: 6px 0;
-        min-height: 44px;
+        padding: 10px 14px;
+        min-height: 52px;
+      }
+      .group-list .client + .client {
+        border-top: 1px solid color-mix(in srgb, var(--ui-border) 65%, transparent);
       }
       .name {
         font-size: 14px;
@@ -185,7 +303,8 @@
         color: var(--ui-muted);
       }
       .custom {
-        padding-top: 8px;
+        padding-top: 16px;
+        border-top: 1px solid var(--ui-border);
       }
       .custom-head {
         display: flex;
@@ -207,6 +326,11 @@
         width: 16px;
         height: 16px;
         color: var(--ui-muted);
+      }
+      .copy-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
       }
       .copy {
         min-height: 32px;
@@ -235,7 +359,7 @@
     </style>
   </head>
   <body>
-    <div class="dialog">
+    <div class="dialog" tabindex="-1">
       <header class="header">
         <div class="heading">
           <h1 id="title" data-ui-message="MCP connections">
@@ -272,15 +396,14 @@
         data-ui-attribute="aria-label"
         aria-label="MCP settings"
       >
-        <div id="settings-scroll">
+        <div id="settings-scroll" data-load-state="loading">
         <div
           id="clients"
+          aria-busy="true"
           data-ui-message="MCP clients"
           data-ui-attribute="aria-label"
           aria-label="MCP clients"
-        >
-          Loading configuration…
-        </div>
+        ></div>
         <p
           class="note"
           data-ui-message="These switches configure AI clients automatically; they do not stop the MCP service. Restart the client or refresh its MCP configuration after making changes."
@@ -304,9 +427,18 @@
                 >Custom MCP Server Configuration</span
               >
             </h2>
-            <button class="copy" id="copy" data-ui-message="Copy MCP config">
-              Copy MCP config
-            </button>
+            <div class="copy-actions">
+              <button
+                class="copy"
+                id="copy-prompt"
+                data-ui-message="Copy test prompt"
+              >
+                Copy test prompt
+              </button>
+              <button class="copy" id="copy" data-ui-message="Copy MCP config">
+                Copy MCP config
+              </button>
+            </div>
           </div>
           <p
             data-ui-message="If you want to use Plasmic in tools that we don't support out of the box, you can manually configure them by copying the config and pasting it into their MCP servers section, usually JSON."

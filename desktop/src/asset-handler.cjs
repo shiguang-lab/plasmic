@@ -35,6 +35,7 @@ function createAssetHandler({
   authPagePath,
   updateUiPath,
   updateDialogPath,
+  mcpGuideUiPath,
   rendererI18nPath,
   bundledFontCss = "",
 }) {
@@ -211,6 +212,13 @@ function createAssetHandler({
       return fileResponse(updateUiPath);
     }
     if (
+      mcpGuideUiPath &&
+      studio &&
+      pathname === "/static/desktop/mcp-guide-ui.js"
+    ) {
+      return fileResponse(mcpGuideUiPath);
+    }
+    if (
       updateDialogPath &&
       studio &&
       pathname === "/static/desktop/update-dialog.js"
@@ -241,6 +249,8 @@ function createAssetHandler({
     }
     async function fileResponse(file, { cacheControl = "no-cache" } = {}) {
       const injectDialog = studio && file === path.join(root, "index.html");
+      const injectMcpGuideUi =
+        mcpGuideUiPath && studio && file === path.join(root, "index.html");
       const injectBridge = bridgePath && path.basename(file) === "index.html";
       const injectUpdateUi =
         updateUiPath &&
@@ -251,7 +261,8 @@ function createAssetHandler({
           (url.origin === canvasOrigin &&
             path.dirname(file) === path.join(root, "static") &&
             /^studio(?:\.[\w-]+)?\.html$/.test(path.basename(file))));
-      const needsTransform = injectDialog || injectBridge || injectUpdateUi;
+      const needsTransform =
+        injectDialog || injectMcpGuideUi || injectBridge || injectUpdateUi;
       const transform = needsTransform
         ? (raw) => {
             let html = raw.toString();
@@ -270,6 +281,12 @@ function createAssetHandler({
                 `${!studio && rendererI18nPath ? `<script defer src="${studioOrigin}/static/desktop/renderer-i18n.js"></script>` : ""}<script defer src="${studioOrigin}/static/desktop/update-ui.js" data-studio-origin="${studioOrigin}" data-canvas-origin="${canvasOrigin}"></script></head>`,
               );
             }
+            if (injectMcpGuideUi) {
+              html = html.replace(
+                "</head>",
+                `<script defer src="${studioOrigin}/static/desktop/mcp-guide-ui.js"></script></head>`,
+              );
+            }
             return Buffer.from(html);
           }
         : undefined;
@@ -277,7 +294,7 @@ function createAssetHandler({
         file,
         transform,
         needsTransform
-          ? `${injectDialog ? 1 : 0}${injectBridge ? 1 : 0}${injectUpdateUi ? (studio ? 2 : 1) : 0}`
+          ? `${injectDialog ? 1 : 0}${injectMcpGuideUi ? 1 : 0}${injectBridge ? 1 : 0}${injectUpdateUi ? (studio ? 2 : 1) : 0}`
           : "",
       );
       return new Response(request.method === "HEAD" ? null : data, {

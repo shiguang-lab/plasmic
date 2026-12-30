@@ -140,6 +140,15 @@ if (window.top === window) {
         ipcRenderer.removeListener("desktop:update-status", listener);
     },
   });
+  contextBridge.exposeInMainWorld("desktopMcpGuide", {
+    command: (command) => ipcRenderer.invoke("desktop:mcp-guide", command),
+    onStatus: (callback) => {
+      const listener = (_event, status) => callback(status);
+      ipcRenderer.on("desktop:mcp-guide-status", listener);
+      return () =>
+        ipcRenderer.removeListener("desktop:mcp-guide-status", listener);
+    },
+  });
 }
 const pending = new Map();
 ipcRenderer.on("desktop:caller-disconnected", (_event, { callerId }) => {

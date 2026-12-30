@@ -358,7 +358,8 @@ func run() (err error) {
 	rpc := &desktopRPC{profile: profile, ctx: ctx, log: log}
 	b := &bridge{data: data, rpc: rpc, results: newResultStore(), validators: map[string]*jsonschema.Schema{}}
 	defer func() { cancel(); rpc.close(); b.results.close() }()
-	server := mcp.NewServer(&mcp.Implementation{Name: "plasmic-desktop", Version: data.Version}, &mcp.ServerOptions{Instructions: data.Instructions, Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}}, SupportedProtocolVersions: []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}})
+	server := mcp.NewServer(&mcp.Implementation{Name: "plasmic-desktop", Version: data.Version}, &mcp.ServerOptions{Instructions: data.Instructions, Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}, Prompts: &mcp.PromptCapabilities{}}, SupportedProtocolVersions: []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}})
+	registerPrompts(server)
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			switch method {
@@ -380,7 +381,7 @@ func run() (err error) {
 				}
 				return result, e
 			default:
-				if method == "ping" || strings.HasPrefix(method, "notifications/") {
+				if method == "ping" || method == "prompts/list" || method == "prompts/get" || strings.HasPrefix(method, "notifications/") {
 					return next(ctx, method, req)
 				}
 				// The SDK also implements discovery APIs outside this bridge's contract.

@@ -19,6 +19,7 @@
   function setSnapshot(value) {
     snapshot = value;
     document.documentElement.lang = snapshot.locale;
+    document.documentElement.dataset.uiI18nReady = "true";
     apply(document);
     for (const listener of listeners) listener();
   }
@@ -39,8 +40,13 @@
       receivedLocale = true;
       setSnapshot(value);
     });
-    void api.getUiMessages().then((value) => {
-      if (!receivedLocale) setSnapshot(value);
-    });
+    void api.getUiMessages().then(
+      (value) => {
+        if (!receivedLocale) setSnapshot(value);
+      },
+      () => {
+        document.documentElement.dataset.uiI18nReady = "true";
+      },
+    );
   }
 })();

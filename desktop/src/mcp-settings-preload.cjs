@@ -20,5 +20,6 @@ contextBridge.exposeInMainWorld("mcpSettings", {
   set: (id, enabled) =>
     ipcRenderer.invoke("desktop:mcp-settings", "set", { id, enabled }),
   copy: () => ipcRenderer.invoke("desktop:mcp-settings", "copy"),
+  copyPrompt: () => ipcRenderer.invoke("desktop:mcp-settings", "copy-prompt"),
   close: () => ipcRenderer.invoke("desktop:mcp-settings", "close"),
 });

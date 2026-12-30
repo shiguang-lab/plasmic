@@ -32,22 +32,42 @@ for (const id of [
   "opencode",
   "kiro",
   "claude-desktop",
+  "cursor",
+  "windsurf",
+  "vscode",
+  "qoder",
+  "qoder-cn",
+  "qwen",
+  "workbuddy",
+  "factory",
+  "copilot",
+  "cline",
+  "cline-cli",
+  "zed",
 ]) {
   test(`${id}: register, restore with moved executable, and remove only Plasmic`, (t) => {
     const { manager, options } = fixture(t);
     const file = manager.clients.find((c) => c.id === id).file;
+    const key =
+      id === "codex"
+        ? "mcp_servers"
+        : id === "opencode"
+          ? "mcp"
+          : id === "vscode"
+            ? "servers"
+            : id === "zed"
+              ? "context_servers"
+              : "mcpServers";
     const original =
       id === "codex"
         ? '# Keep this comment\nmodel = "example"\n[mcp_servers.other]\ncommand = "other"\n'
         : '{\n// Keep this comment\n"theme":"dark", "' +
-          (id === "opencode" ? "mcp" : "mcpServers") +
+          key +
           '":{"other":{"command":"other"}}\n}';
     save(file, original);
     manager.set(id, true);
     const parse = (text) =>
       id === "codex" ? toml.parse(text) : jsonc.parse(text);
-    const key =
-      id === "codex" ? "mcp_servers" : id === "opencode" ? "mcp" : "mcpServers";
     let content = fs.readFileSync(file, "utf8");
     assert.match(content, /Keep this comment/);
     assert.deepEqual({ ...parse(content)[key][NAME] }, manager.entry(id));
@@ -154,8 +174,70 @@ test("platform-specific paths and documented environment overrides", (t) => {
     manager.clients[6].file,
     path.join("/roaming", "Claude", "claude_desktop_config.json"),
   );
-  const linux = fixture(t, { platform: "linux" }).manager;
+  assert.equal(
+    manager.clients.find((c) => c.id === "cursor").file,
+    path.join(manager.clients.find((c) => c.id === "claude").file, "..", ".cursor/mcp.json"),
+  );
+  assert.equal(
+    manager.clients.find((c) => c.id === "windsurf").file,
+    path.join(manager.clients.find((c) => c.id === "claude").file, "..", ".codeium/windsurf/mcp_config.json"),
+  );
+  assert.equal(
+    manager.clients.find((c) => c.id === "vscode").file,
+    path.join("/roaming", "Code", "User", "mcp.json"),
+  );
+  const winExtra = fixture(t, {
+    platform: "win32",
+    env: {
+      APPDATA: "/roaming",
+      COPILOT_HOME: "/copilot-home",
+      CLINE_MCP_SETTINGS_PATH: "/custom-cline/mcp.json",
+    },
+  }).manager;
+  assert.equal(
+    winExtra.clients.find((c) => c.id === "copilot").file,
+    path.join("/copilot-home", "mcp-config.json"),
+  );
+  assert.equal(
+    winExtra.clients.find((c) => c.id === "cline").file,
+    path.join(
+      "/roaming",
+      "Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json",
+    ),
+  );
+  assert.equal(
+    winExtra.clients.find((c) => c.id === "cline-cli").file,
+    path.resolve("/custom-cline/mcp.json"),
+  );
+  assert.equal(
+    winExtra.clients.find((c) => c.id === "zed").file,
+    path.join("/roaming", "Zed/settings.json"),
+  );
+  assert.equal(
+    winExtra.clients.find((c) => c.id === "goose").file,
+    path.join("/roaming", "Block/goose/config/config.yaml"),
+  );
+  const linux = fixture(t, { platform: "linux", env: { XDG_CONFIG_HOME: "/xdg" } }).manager;
   assert.throws(() => linux.set("claude-desktop", true), /Linux/);
+  assert.equal(
+    linux.clients.find((c) => c.id === "vscode").file,
+    path.join("/xdg", "Code/User/mcp.json"),
+  );
+  assert.equal(
+    linux.clients.find((c) => c.id === "cline").file,
+    path.join(
+      "/xdg",
+      "Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json",
+    ),
+  );
+  assert.equal(
+    linux.clients.find((c) => c.id === "zed").file,
+    path.join("/xdg", "zed/settings.json"),
+  );
+  assert.equal(
+    linux.clients.find((c) => c.id === "goose").file,
+    path.join("/xdg", "goose/config.yaml"),
+  );
 });
 test("startup reports a failed restoration instead of marking it successful", (t) => {
   const { manager, options } = fixture(t);
@@ -256,4 +338,126 @@ test("DSH rejects malformed, duplicate, disabled and conflicting profile entries
     assert.equal(fs.readFileSync(file, "utf8"), original);
     assert.ok(manager.status().find((item) => item.id === "dsh").error);
   }
+});
+
+test("Goose YAML config registers, preserves comments/other extensions, restores, and rejects conflicts", (t) => {
+  const YAML = require("yaml");
+  const { manager, options } = fixture(t);
+  const client = manager.clients.find((item) => item.id === "goose");
+  const original = `# Goose settings
+GOOSE_MODEL: gpt-4o
+extensions:
+  other:
+    name: Other
+    type: stdio
+    cmd: other
+    args: []
+    enabled: true
+`;
+  save(client.file, original);
+  manager.set("goose", true);
+  let doc = YAML.parse(fs.readFileSync(client.file, "utf8"));
+  assert.match(fs.readFileSync(client.file, "utf8"), /# Goose settings/);
+  assert.deepEqual(doc.extensions[NAME], manager.entry("goose"));
+  assert.equal(doc.extensions.other.cmd, "other");
+  assert.equal(manager.status().find((item) => item.id === "goose").enabled, true);
+  const moved = new McpIntegrations({ ...options, command: "/moved/Plasmic" });
+  moved.restore();
+  doc = YAML.parse(fs.readFileSync(client.file, "utf8"));
+  assert.equal(doc.extensions[NAME].cmd, "/moved/Plasmic");
+  moved.set("goose", false);
+  doc = YAML.parse(fs.readFileSync(client.file, "utf8"));
+  assert.equal(doc.extensions[NAME], undefined);
+  assert.equal(doc.extensions.other.cmd, "other");
+  const conflict = YAML.stringify({
+    extensions: { [NAME]: { name: "Manual", type: "stdio", cmd: "custom", args: [], enabled: true } },
+  });
+  save(client.file, conflict);
+  assert.throws(() => manager.set("goose", true));
+  assert.throws(() => manager.set("goose", false));
+  assert.equal(fs.readFileSync(client.file, "utf8"), conflict);
+  assert.ok(manager.status().find((item) => item.id === "goose").error);
+  const invalid = "extensions: []\n";
+  save(client.file, invalid);
+  assert.throws(() => manager.set("goose", true));
+  assert.equal(fs.readFileSync(client.file, "utf8"), invalid);
+});
+
+test("detect reports installed clients without modifying files", (t) => {
+  const { manager, options } = fixture(t);
+  assert.equal(manager.status().every((item) => item.detected === false), true);
+  fs.mkdirSync(path.join(options.home, ".cursor"), { recursive: true });
+  fs.mkdirSync(path.join(options.home, ".claude"), { recursive: true });
+  fs.mkdirSync(path.join(options.home, ".cline"), { recursive: true });
+  fs.mkdirSync(path.join(options.home, ".dsh"), { recursive: true });
+  const statuses = Object.fromEntries(
+    manager.status().map((item) => [item.id, item.detected]),
+  );
+  assert.equal(statuses.cursor, true);
+  assert.equal(statuses.claude, true);
+  assert.equal(statuses["cline-cli"], true);
+  assert.equal(statuses.dsh, true);
+  assert.equal(statuses.windsurf, false);
+  assert.equal(statuses.qoder, false);
+  assert.equal(
+    fs.existsSync(path.join(options.home, ".cursor/mcp.json")),
+    false,
+  );
+  const linux = fixture(t, { platform: "linux", home: options.home }).manager;
+  assert.equal(
+    linux.status().find((item) => item.id === "claude-desktop").detected,
+    false,
+  );
+});
+
+test("legacy macOS --mcp entries from the same app bundle are recognized without allowing unrelated commands", (t) => {
+  const { manager } = fixture(t, {
+    command: "/Applications/Plasmic.app/Contents/Resources/mcp/plasmic-mcp",
+    args: [],
+  });
+  const legacy = {
+    command: "/Applications/Plasmic.app/Contents/MacOS/Plasmic",
+    args: ["--mcp"],
+  };
+  save(
+    manager.clients.find((c) => c.id === "claude").file,
+    JSON.stringify({ mcpServers: { [NAME]: legacy } }),
+  );
+  save(
+    manager.clients.find((c) => c.id === "antigravity").file,
+    JSON.stringify({ mcpServers: { [NAME]: legacy } }),
+  );
+  save(
+    manager.clients.find((c) => c.id === "cursor").file,
+    JSON.stringify({ mcpServers: { [NAME]: legacy } }),
+  );
+  save(
+    manager.clients.find((c) => c.id === "dsh").file,
+    require("yaml").stringify([
+      {
+        insert: [
+          {
+            id: NAME,
+            name: "@deepseek-ai/dsh-mcp-client",
+            config: { transport: "stdio", serverName: NAME, ...legacy },
+          },
+        ],
+      },
+    ]),
+  );
+  save(
+    manager.clients.find((c) => c.id === "gemini").file,
+    JSON.stringify({
+      mcpServers: {
+        [NAME]: { command: "/Other/Plasmic.app/Contents/MacOS/Plasmic", args: ["--mcp"] },
+      },
+    }),
+  );
+  const statuses = new Map(manager.status().map((item) => [item.id, item]));
+  for (const id of ["claude", "antigravity", "cursor", "dsh"]) {
+    assert.equal(statuses.get(id).enabled, true, `${id} legacy entry should be recognized`);
+    assert.equal(statuses.get(id).error, "", `${id} legacy entry should not error`);
+  }
+  assert.equal(statuses.get("gemini").enabled, false);
+  assert.match(statuses.get("gemini").error, /different configuration/);
 });

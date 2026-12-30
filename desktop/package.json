@@ -1,6 +1,6 @@
 {
   "name": "@shiguang-lab/plasmic-desktop",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "private": true,
   "description": "Locally bundled Plasmic Studio with the NAS backend",
   "main": "src/entry.cjs",
@@ -63,7 +63,6 @@
     "electron-updater": "6.8.9",
     "imagetracerjs": "1.2.6",
     "jsonc-parser": "^3.3.1",
-    "mupdf": "^1.28.6",
     "paper": "0.12.18",
     "pdf-lib": "1.17.1",
     "pngjs": "7.0.0",

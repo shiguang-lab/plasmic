@@ -809,6 +809,28 @@ async function renderJobBuffers(win, items, signal, onProgress, options = {}) {
                     const data = Buffer.from(svgText, "utf8");
                     const size = measureSvgSize(svgText, item.baseWidth, item.baseHeight);
                     results.push({ item, ok: true, data, width: size.width, height: size.height });
+                  } else if (item.svgOutlineText === false) {
+                    const domSvg = await preview.webContents.executeJavaScript(
+                      js(serializeDomToSvg, {
+                        elementUuid: item.elementUuid || null,
+                        backgroundColor: item.backgroundColor || null,
+                        contentsOnly: item.contentsOnly !== false,
+                        includeBoundingBox: Boolean(item.includeBoundingBox),
+                      }),
+                    );
+                    const inlined = await inlineSvgImageHrefs(
+                      domSvg.svg,
+                      win.webContents.session,
+                      selected.frame.url,
+                    );
+                    const svgText = applySvgIdAttribute(inlined, svgIdOpts);
+                    const data = Buffer.from(svgText, "utf8");
+                    const size = measureSvgSize(
+                      svgText,
+                      domSvg.width || item.baseWidth,
+                      domSvg.height || item.baseHeight,
+                    );
+                    results.push({ item, ok: true, data, width: size.width, height: size.height });
                   } else {
                     const { preview: pdfPreview } = await getSession(false);
                     const { pdf, width, height } = await renderPdfBuffer(pdfPreview, {
@@ -816,7 +838,7 @@ async function renderJobBuffers(win, items, signal, onProgress, options = {}) {
                       constraint: { type: "scale", value: 1 },
                     });
                     const data = await pdfBufferToSvg(pdf, width, height, {
-                      svgOutlineText: item.svgOutlineText !== false,
+                      svgOutlineText: true,
                       svgIdAttribute: Boolean(item.svgIdAttribute),
                       layerName: item.name,
                     });
@@ -952,65 +974,518 @@ async function renderJobBuffers(win, items, signal, onProgress, options = {}) {
   return results;
 }
 
-let mupdfModulePromise = null;
-async function loadMuPdf() {
-  if (!mupdfModulePromise) {
-    mupdfModulePromise = import("mupdf");
+let pdfToSvgModule = null;
+function loadPdfToSvg() {
+  if (!pdfToSvgModule) {
+    pdfToSvgModule = require("./vendor/pdf-to-svg/pdf_to_svg.js");
   }
-  return mupdfModulePromise;
+  return pdfToSvgModule;
 }
 
 async function pdfBufferToSvg(pdfBuffer, expectedW, expectedH, options = {}) {
-  const mupdf = await loadMuPdf();
-  const bytes = Buffer.isBuffer(pdfBuffer) ? pdfBuffer : Buffer.from(pdfBuffer);
-  const doc = mupdf.Document.openDocument(bytes, "application/pdf");
-  let page;
-  let buf;
-  let writer;
-  try {
-    page = doc.loadPage(0);
-    const scale = 96 / 72;
-    const [x0, y0, x1, y1] = page.getBounds();
-    const rawW = (x1 - x0) * scale;
-    const rawH = (y1 - y0) * scale;
-    const hasExpected =
-      Number.isFinite(expectedW) &&
-      expectedW > 0 &&
-      Number.isFinite(expectedH) &&
-      expectedH > 0;
-    const outW = hasExpected ? Math.min(rawW, expectedW) : rawW;
-    const outH = hasExpected ? Math.min(rawH, expectedH) : rawH;
-    const targetBounds = [0, 0, outW, outH];
-    const textMode = options.svgOutlineText === false ? "text=text" : "text=path";
-    buf = new mupdf.Buffer();
-    writer = new mupdf.DocumentWriter(buf, "svg", textMode);
-    const dev = writer.beginPage(targetBounds);
-    page.run(dev, mupdf.Matrix.scale(scale, scale));
-    dev.close();
-    writer.endPage();
-    writer.close();
-    let svgText = Buffer.from(buf.asUint8Array()).toString("utf8");
-    if (options.svgIdAttribute) {
-      svgText = applySvgIdAttribute(svgText, {
-        includeId: true,
-        layerName: options.layerName || "",
-      });
-    }
-    return Buffer.from(svgText, "utf8");
-  } finally {
-    try {
-      writer?.destroy?.();
-    } catch {}
-    try {
-      buf?.destroy?.();
-    } catch {}
-    try {
-      page?.destroy?.();
-    } catch {}
-    try {
-      doc?.destroy?.();
-    } catch {}
+  if (options.svgOutlineText === false) {
+    throw new Error(
+      "Editable text SVG export requires DOM serialization; pdfBufferToSvg only outputs outlined vector paths.",
+    );
   }
+  const { pdf_to_svg } = loadPdfToSvg();
+  const bytes = Buffer.isBuffer(pdfBuffer) ? pdfBuffer : Buffer.from(pdfBuffer);
+  const hasExpected =
+    Number.isFinite(expectedW) &&
+    expectedW > 0 &&
+    Number.isFinite(expectedH) &&
+    expectedH > 0;
+  let svgText = pdf_to_svg(
+    bytes,
+    hasExpected ? expectedW : undefined,
+    hasExpected ? expectedH : undefined,
+  );
+  if (options.svgIdAttribute) {
+    svgText = applySvgIdAttribute(svgText, {
+      includeId: true,
+      layerName: options.layerName || "",
+    });
+  }
+  return Buffer.from(svgText, "utf8");
+}
+
+async function inlineSvgImageHrefs(svgText, session, baseUrl) {
+  const matches = [...svgText.matchAll(/(<image\b[^>]*\bhref=")(https?:\/\/[^"]+)(")/g)];
+  if (!matches.length) return svgText;
+  const uniqueUrls = [...new Set(matches.map((m) => m[2]))];
+  const resolved = new Map();
+  let sharpMod = null;
+  await Promise.all(
+    uniqueUrls.map(async (rawUrl) => {
+      const decodedUrl = rawUrl
+        .replace(/&amp;/g, "&")
+        .replace(/&quot;/g, '"')
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">");
+      try {
+        const asset = await fetchRawAssetBuffer(decodedUrl, session, baseUrl);
+        if (!asset?.bytes?.length) return;
+        let bytes = asset.bytes;
+        let mime = asset.mime || (decodedUrl.toLowerCase().includes(".svg") ? "image/svg+xml" : "image/png");
+        if (mime === "image/webp" || /^webp$/i.test(mime)) {
+          if (!sharpMod) sharpMod = require("sharp");
+          bytes = await sharpMod(bytes).png({ compressionLevel: 9 }).toBuffer();
+          mime = "image/png";
+        }
+        resolved.set(rawUrl, `data:${mime};base64,${bytes.toString("base64")}`);
+      } catch {
+        // Keep the original URL if the asset cannot be fetched.
+      }
+    }),
+  );
+  if (!resolved.size) return svgText;
+  const replaced = svgText.replace(
+    /(<image\b[^>]*\bhref=")(https?:\/\/[^"]+)(")/g,
+    (full, pre, url, post) => (resolved.has(url) ? `${pre}${resolved.get(url)}${post}` : full),
+  );
+  // Deduplicate repeated large data: URIs into <defs> via <use href="#domimg_N"/>.
+  const counts = new Map();
+  for (const m of replaced.matchAll(/<image\b[^>]*\bhref="(data:[^"]{256,})"/g)) {
+    counts.set(m[1], (counts.get(m[1]) || 0) + 1);
+  }
+  const shared = new Map();
+  const defs = [];
+  let idx = 0;
+  for (const [uri, count] of counts.entries()) {
+    if (count > 1) {
+      const id = `domimg_${idx++}`;
+      shared.set(uri, id);
+      defs.push(`<image id="${id}" href="${uri}" width="1" height="1" preserveAspectRatio="none"/>`);
+    }
+  }
+  if (!shared.size) return replaced;
+  const body = replaced.replace(
+    /<image\b([^>]*)\bhref="(data:[^"]{256,})"([^>]*)\/>/g,
+    (full, pre, uri, post) => {
+      const id = shared.get(uri);
+      if (!id) return full;
+      const attrs = `${pre} ${post}`.replace(/\s*preserveAspectRatio="[^"]*"/g, "");
+      const xm = attrs.match(/\bx="([^"]+)"/);
+      const ym = attrs.match(/\by="([^"]+)"/);
+      const wm = attrs.match(/\bwidth="([^"]+)"/);
+      const hm = attrs.match(/\bheight="([^"]+)"/);
+      const tx = xm ? Number(xm[1]) : 0;
+      const ty = ym ? Number(ym[1]) : 0;
+      const tw = wm ? Number(wm[1]) : 1;
+      const th = hm ? Number(hm[1]) : 1;
+      return `<use href="#${id}" transform="translate(${tx} ${ty}) scale(${tw} ${th})"/>`;
+    },
+  );
+  return body.includes("<defs>")
+    ? body.replace("<defs>", `<defs>${defs.join("")}`)
+    : body.replace(/^(<svg\b[^>]*>)/, `$1<defs>${defs.join("")}</defs>`);
+}
+
+function serializeDomToSvg({
+  elementUuid,
+  backgroundColor,
+}) {
+  const esc = (s) =>
+    String(s ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  const parseRgba = (color) => {
+    const raw = String(color || "").trim();
+    if (!raw || raw === "transparent") return { hex: "#000000", a: 0 };
+    const hexMatch = raw.match(/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
+    if (hexMatch) {
+      let h = hexMatch[1];
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      const hex = `#${h.slice(0, 6).toLowerCase()}`;
+      const a = h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1;
+      return { hex, a };
+    }
+    const m = raw.match(
+      /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?\s*\)$/i,
+    );
+    if (!m) return null;
+    const r = Math.max(0, Math.min(255, Math.round(Number(m[1]))));
+    const g = Math.max(0, Math.min(255, Math.round(Number(m[2]))));
+    const b = Math.max(0, Math.min(255, Math.round(Number(m[3]))));
+    const a = m[4] === undefined ? 1 : Math.max(0, Math.min(1, Number(m[4])));
+    const hex =
+      "#" +
+      [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
+    return { hex, a };
+  };
+  const splitTopLevel = (input) => {
+    const items = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i < input.length; i++) {
+      const ch = input[i];
+      if (ch === "(") depth++;
+      else if (ch === ")") depth = Math.max(0, depth - 1);
+      else if (ch === "," && depth === 0) {
+        items.push(input.slice(start, i).trim());
+        start = i + 1;
+      }
+    }
+    const tail = input.slice(start).trim();
+    if (tail) items.push(tail);
+    return items;
+  };
+  const parseLinearGradient = (bgImage) => {
+    const str = String(bgImage || "");
+    const idx = str.indexOf("linear-gradient(");
+    if (idx < 0) return null;
+    let depth = 0;
+    let end = -1;
+    for (let i = idx + "linear-gradient(".length - 1; i < str.length; i++) {
+      if (str[i] === "(") depth++;
+      else if (str[i] === ")") {
+        depth--;
+        if (depth === 0) {
+          end = i;
+          break;
+        }
+      }
+    }
+    if (end < 0) return null;
+    const args = splitTopLevel(str.slice(idx + "linear-gradient(".length, end));
+    if (args.length < 2) return null;
+    let deg = 180;
+    let stopStart = 0;
+    const first = args[0].toLowerCase();
+    const degMatch = first.match(/^(-?[\d.]+)deg$/);
+    if (degMatch) {
+      deg = parseFloat(degMatch[1]);
+      stopStart = 1;
+    } else if (first.startsWith("to ")) {
+      const dir = first.slice(3).trim();
+      const dirs = {
+        top: 0,
+        right: 90,
+        bottom: 180,
+        left: 270,
+        "top right": 45,
+        "right top": 45,
+        "bottom right": 135,
+        "right bottom": 135,
+        "bottom left": 225,
+        "left bottom": 225,
+        "top left": 315,
+        "left top": 315,
+      };
+      if (dir in dirs) deg = dirs[dir];
+      stopStart = 1;
+    }
+    const rawStops = args.slice(stopStart);
+    if (rawStops.length < 2) return null;
+    const stops = rawStops
+      .map((entry, idx2) => {
+        const m = entry.match(/^(rgba?\([^)]+\)|#[0-9a-f]+|transparent)(?:\s+(-?[\d.]+)%)?$/i);
+        if (!m) return null;
+        const col = parseRgba(m[1]);
+        if (!col) return null;
+        const offset =
+          m[2] !== undefined
+            ? Math.max(0, Math.min(100, parseFloat(m[2])))
+            : rawStops.length === 1
+              ? 0
+              : (idx2 / (rawStops.length - 1)) * 100;
+        return { offset: +offset.toFixed(2), hex: col.hex, a: col.a };
+      })
+      .filter(Boolean);
+    if (stops.length < 2) return null;
+    const rad = ((deg - 90) * Math.PI) / 180;
+    const x1 = +(50 - Math.cos(rad) * 50).toFixed(2);
+    const y1 = +(50 - Math.sin(rad) * 50).toFixed(2);
+    const x2 = +(50 + Math.cos(rad) * 50).toFixed(2);
+    const y2 = +(50 + Math.sin(rad) * 50).toFixed(2);
+    return { x1, y1, x2, y2, stops };
+  };
+  const extractBackgroundUrl = (bgImage) => {
+    const str = String(bgImage || "");
+    const m = str.match(/url\(\s*["']?([^"')]+)["']?\s*\)/i);
+    return m ? m[1] : null;
+  };
+  const collectTextLines = (node, rootRect, fontSize) => {
+    const text = node.nodeValue || "";
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const fullRects = [...range.getClientRects()].filter((r) => r.width > 0 || r.height > 0);
+    if (!fullRects.length) return [];
+    const hasNewline = text.includes("\n");
+    const multiRect =
+      fullRects.length > 1 &&
+      fullRects.some((r) => Math.abs(r.top - fullRects[0].top) > fontSize * 0.4);
+    if (!hasNewline && !multiRect) {
+      const trimmed = text.replace(/\s+/g, " ");
+      if (!trimmed.trim()) return [];
+      const first = fullRects[0];
+      return [
+        {
+          text: trimmed,
+          x: +(first.left - rootRect.left).toFixed(2),
+          y: +(first.top - rootRect.top + fontSize * 0.85).toFixed(2),
+        },
+      ];
+    }
+    const lines = [];
+    let current = null;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (ch === "\n") {
+        if (current && current.text.trim()) lines.push(current);
+        current = null;
+        continue;
+      }
+      if (ch === "\r") continue;
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      const r = [...range.getClientRects()].find((item) => item.width > 0 || item.height > 0);
+      if (!r) {
+        if (current) current.text += ch;
+        continue;
+      }
+      const lx = +(r.left - rootRect.left).toFixed(2);
+      const ly = +(r.top - rootRect.top + fontSize * 0.85).toFixed(2);
+      if (!current || Math.abs(r.top - current.top) > fontSize * 0.4) {
+        if (current && current.text.trim()) lines.push(current);
+        current = { text: ch, x: lx, y: ly, top: r.top };
+      } else {
+        current.text += ch;
+      }
+    }
+    if (current && current.text.trim()) lines.push(current);
+    return lines.map((line) => ({
+      text: line.text.trimEnd(),
+      x: line.x,
+      y: line.y,
+    }));
+  };
+
+  const target = elementUuid
+    ? document.querySelector(`[data-plasmic-uuid="${elementUuid}"]`) ||
+      document.getElementById(elementUuid)
+    : document.body.firstElementChild || document.body;
+  if (!target) {
+    throw new Error("Target element not found for editable SVG export");
+  }
+  const rootRect = target.getBoundingClientRect();
+  const rootW = Math.max(1, Math.round(rootRect.width || target.scrollWidth || 1));
+  const rootH = Math.max(1, Math.round(rootRect.height || target.scrollHeight || 1));
+  const defs = [];
+  const parts = [];
+  let clipCounter = 0;
+  let gradCounter = 0;
+
+  if (backgroundColor) {
+    parts.push(
+      `<rect x="0" y="0" width="${rootW}" height="${rootH}" fill="${esc(backgroundColor)}"/>`,
+    );
+  }
+
+  const walk = (node, out) => {
+    if (!node) return;
+    if (node.nodeType === 3) {
+      const text = node.nodeValue;
+      if (!text || !text.trim()) return;
+      const parent = node.parentElement;
+      if (!parent) return;
+      const cs = window.getComputedStyle(parent);
+      const col = parseRgba(cs.color) || { hex: "#000000", a: 1 };
+      if (col.a <= 0) return;
+      const fontSize = parseFloat(cs.fontSize) || 14;
+      const lines = collectTextLines(node, rootRect, fontSize);
+      if (!lines.length) return;
+      const textAttrs = [
+        `fill="${col.hex}"`,
+        col.a < 1 ? `fill-opacity="${+col.a.toFixed(3)}"` : "",
+        cs.fontFamily ? `font-family="${esc(cs.fontFamily)}"` : "",
+        `font-size="${+fontSize.toFixed(2)}"`,
+        cs.fontWeight && cs.fontWeight !== "400" && cs.fontWeight !== "normal"
+          ? `font-weight="${esc(cs.fontWeight)}"`
+          : "",
+        cs.fontStyle && cs.fontStyle !== "normal"
+          ? `font-style="${esc(cs.fontStyle)}"`
+          : "",
+        cs.letterSpacing && cs.letterSpacing !== "normal" && cs.letterSpacing !== "0px"
+          ? `letter-spacing="${esc(cs.letterSpacing)}"`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      if (lines.length === 1) {
+        out.push(`<text x="${lines[0].x}" y="${lines[0].y}" ${textAttrs}>${esc(lines[0].text)}</text>`);
+      } else {
+        const tspans = lines
+          .map((line) => `<tspan x="${line.x}" y="${line.y}">${esc(line.text)}</tspan>`)
+          .join("");
+        out.push(`<text ${textAttrs}>${tspans}</text>`);
+      }
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const tag = node.tagName.toLowerCase();
+    if (tag === "img" && node.classList?.contains("__wab_img-spacer-svg")) {
+      return;
+    }
+    const cs = window.getComputedStyle(node);
+    if (cs.display === "none" || cs.visibility === "hidden") return;
+    const opacity = parseFloat(cs.opacity);
+    if (Number.isFinite(opacity) && opacity <= 0) return;
+
+    let r = node.getBoundingClientRect();
+    if (tag === "img" && (r.width <= 0 || r.height <= 0)) {
+      const box = node.closest("picture")?.getBoundingClientRect() || node.parentElement?.getBoundingClientRect();
+      if (box && box.width > 0 && box.height > 0) r = box;
+    }
+    const x = +(r.left - rootRect.left).toFixed(2);
+    const y = +(r.top - rootRect.top).toFixed(2);
+    const w = +r.width.toFixed(2);
+    const h = +r.height.toFixed(2);
+    if (w <= 0 || h <= 0) return;
+
+    const needsOpacity = Number.isFinite(opacity) && opacity < 0.999;
+    const rx = parseFloat(cs.borderTopLeftRadius) || 0;
+    const clip =
+      cs.overflow === "hidden" || cs.overflowX === "hidden" || cs.overflowY === "hidden" ||
+      cs.overflow === "clip" || cs.overflowX === "clip" || cs.overflowY === "clip";
+    let clipId = "";
+    if (clip) {
+      clipId = `domclip_${clipCounter++}`;
+      defs.push(
+        `<clipPath id="${clipId}"><rect x="${x}" y="${y}" width="${w}" height="${h}"${rx > 0 ? ` rx="${+rx.toFixed(2)}"` : ""}/></clipPath>`,
+      );
+    }
+
+    const groupAttrs = [
+      needsOpacity ? `opacity="${+opacity.toFixed(3)}"` : "",
+      clipId ? `clip-path="url(#${clipId})"` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const targetOut = groupAttrs ? [] : out;
+
+    if (tag === "svg") {
+      const cloned = node.cloneNode(true);
+      cloned.setAttribute("x", String(x));
+      cloned.setAttribute("y", String(y));
+      cloned.setAttribute("width", String(w));
+      cloned.setAttribute("height", String(h));
+      targetOut.push(cloned.outerHTML);
+    } else if (tag === "img") {
+      const src = node.currentSrc || node.getAttribute("src") || "";
+      if (src) {
+        const aspect =
+          cs.objectFit === "cover"
+            ? "xMidYMid slice"
+            : cs.objectFit === "fill"
+              ? "none"
+              : "xMidYMid meet";
+        targetOut.push(
+          `<image href="${esc(src)}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="${aspect}"/>`,
+        );
+      }
+    } else {
+      const bg = parseRgba(cs.backgroundColor);
+      const bw = parseFloat(cs.borderTopWidth) || 0;
+      const bc = bw > 0 ? parseRgba(cs.borderTopColor) : null;
+      const bgImage = cs.backgroundImage && cs.backgroundImage !== "none" ? cs.backgroundImage : "";
+      const grad = bgImage ? parseLinearGradient(bgImage) : null;
+      const bgUrl = bgImage && !grad ? extractBackgroundUrl(bgImage) : null;
+      if ((bg && bg.a > 0) || (bc && bc.a > 0) || grad) {
+        let fillAttr = `fill="none"`;
+        if (bg && bg.a > 0) {
+          fillAttr = `fill="${bg.hex}"` + (bg.a < 1 ? ` fill-opacity="${+bg.a.toFixed(3)}"` : "");
+        }
+        if (grad) {
+          const gid = `domgrad_${gradCounter++}`;
+          const stopsXml = grad.stops
+            .map(
+              (st) =>
+                `<stop offset="${st.offset}%" stop-color="${st.hex}"${st.a < 1 ? ` stop-opacity="${+st.a.toFixed(3)}"` : ""}/>`,
+            )
+            .join("");
+          defs.push(
+            `<linearGradient id="${gid}" x1="${grad.x1}%" y1="${grad.y1}%" x2="${grad.x2}%" y2="${grad.y2}%">${stopsXml}</linearGradient>`,
+          );
+          if (bg && bg.a > 0) {
+            targetOut.push(
+              `<rect x="${x}" y="${y}" width="${w}" height="${h}"${rx > 0 ? ` rx="${+rx.toFixed(2)}"` : ""} ${fillAttr}/>`,
+            );
+          }
+          fillAttr = `fill="url(#${gid})"`;
+        }
+        const rectAttrs = [
+          `x="${x}"`,
+          `y="${y}"`,
+          `width="${w}"`,
+          `height="${h}"`,
+          rx > 0 ? `rx="${+rx.toFixed(2)}"` : "",
+          fillAttr,
+          bc && bc.a > 0 ? `stroke="${bc.hex}" stroke-width="${+bw.toFixed(2)}"` : "",
+          bc && bc.a > 0 && bc.a < 1 ? `stroke-opacity="${+bc.a.toFixed(3)}"` : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+        targetOut.push(`<rect ${rectAttrs}/>`);
+      }
+      if (bgUrl) {
+        const sizeParts = String(cs.backgroundSize || "").trim().split(/\s+/);
+        const parseDim = (token, base) => {
+          if (!token) return null;
+          if (token.endsWith("px")) return parseFloat(token);
+          if (token.endsWith("%")) return (parseFloat(token) / 100) * base;
+          return null;
+        };
+        const parsePos = (token, boxSize, imgSize) => {
+          const t = String(token || "").trim().toLowerCase();
+          if (!t || t === "left" || t === "top") return 0;
+          if (t === "center") return imgSize !== null ? (boxSize - imgSize) / 2 : 0;
+          if (t === "right" || t === "bottom") return imgSize !== null ? boxSize - imgSize : 0;
+          if (t.endsWith("px")) return parseFloat(t);
+          if (t.endsWith("%")) return imgSize !== null ? (parseFloat(t) / 100) * (boxSize - imgSize) : 0;
+          return 0;
+        };
+        const sw = parseDim(sizeParts[0], w);
+        const sh = parseDim(sizeParts[1] || sizeParts[0], h);
+        if (Number.isFinite(sw) && sw > 0 && Number.isFinite(sh) && sh > 0) {
+          const posParts = String(cs.backgroundPosition || "").trim().split(/\s+/);
+          const px = parsePos(cs.backgroundPositionX || posParts[0], w, sw);
+          const py = parsePos(cs.backgroundPositionY || posParts[1], h, sh);
+          const bgClipId = `domclip_${clipCounter++}`;
+          defs.push(
+            `<clipPath id="${bgClipId}"><rect x="${x}" y="${y}" width="${w}" height="${h}"${rx > 0 ? ` rx="${+rx.toFixed(2)}"` : ""}/></clipPath>`,
+          );
+          targetOut.push(
+            `<g clip-path="url(#${bgClipId})"><image href="${esc(bgUrl)}" x="${+(x + px).toFixed(2)}" y="${+(y + py).toFixed(2)}" width="${+sw.toFixed(2)}" height="${+sh.toFixed(2)}" preserveAspectRatio="none"/></g>`,
+          );
+        } else {
+          const aspect =
+            cs.backgroundSize === "cover"
+              ? "xMidYMid slice"
+              : cs.backgroundSize === "100% 100%"
+                ? "none"
+                : "xMidYMid meet";
+          targetOut.push(
+            `<image href="${esc(bgUrl)}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="${aspect}"/>`,
+          );
+        }
+      }
+      for (const child of node.childNodes) {
+        walk(child, targetOut);
+      }
+    }
+
+    if (groupAttrs) {
+      out.push(`<g ${groupAttrs}>${targetOut.join("")}</g>`);
+    }
+  };
+
+  walk(target, parts);
+  const defsXml = defs.length ? `<defs>${defs.join("")}</defs>` : "";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${rootW}" height="${rootH}" viewBox="0 0 ${rootW} ${rootH}">${defsXml}${parts.join("")}</svg>`;
+  return { svg, width: rootW, height: rootH };
 }
 
 async function renderPdfBuffer(preview, item) {
@@ -1308,6 +1783,7 @@ module.exports = {
   parseColorRgba,
   mergePdfBuffers,
   pdfBufferToSvg,
+  serializeDomToSvg,
   applySvgIdAttribute,
   measureSvgSize,
   encodeRaster,

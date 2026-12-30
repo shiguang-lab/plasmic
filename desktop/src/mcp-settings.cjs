@@ -1,8 +1,33 @@
 const { app, BrowserWindow, ipcMain, clipboard } = require("electron");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
-function createMcpSettings(integrations, getParent, i18n, appearance) {
+function createMcpSettings(
+  integrations,
+  getParent,
+  i18n,
+  appearance,
+  onConfigured = () => {},
+) {
   let window;
+  let readyToShow = false;
+  let initialLocaleSent = false;
+  let initialDataSent = false;
+  let shown = false;
+  let showFallback;
+  const showWindow = () => {
+    if (shown || !window || window.isDestroyed()) return;
+    shown = true;
+    if (showFallback !== undefined) {
+      clearTimeout(showFallback);
+      showFallback = undefined;
+    }
+    window.show();
+  };
+  const maybeShow = () => {
+    if (readyToShow && initialLocaleSent && initialDataSent) {
+      showWindow();
+    }
+  };
   const page = pathToFileURL(path.join(__dirname, "mcp-settings.html")).href;
   ipcMain.handle("desktop:mcp-settings", (event, command, input) => {
     if (
@@ -17,22 +42,40 @@ function createMcpSettings(integrations, getParent, i18n, appearance) {
       return appearance.snapshot();
     }
     if (command === "locale") {
+      initialLocaleSent = true;
+      setTimeout(maybeShow, 0);
       return i18n.snapshot();
     }
     if (command === "get") {
+      initialDataSent = true;
+      setTimeout(maybeShow, 0);
       return {
         clients: integrations.status(),
       };
     }
     if (command === "set") {
       try {
-        return { clients: integrations.set(input?.id, input?.enabled) };
+        const clients = integrations.set(input?.id, input?.enabled);
+        if (input?.enabled === true) {
+          onConfigured();
+        }
+        return { clients };
       } catch (error) {
         return { clients: integrations.status(), error: error.message };
       }
     }
     if (command === "copy") {
       clipboard.writeText(integrations.customConfig());
+      return true;
+    }
+    if (command === "copy-prompt") {
+      const promptKey =
+        "Use the plasmic-desktop MCP server to inspect my currently open design page.";
+      const text =
+        typeof i18n.t === "function"
+          ? i18n.t(promptKey)
+          : (i18n.snapshot()?.messages?.[promptKey] ?? promptKey);
+      clipboard.writeText(text);
       return true;
     }
     if (command === "close") {
@@ -56,6 +99,10 @@ function createMcpSettings(integrations, getParent, i18n, appearance) {
       window.focus();
       return;
     }
+    readyToShow = false;
+    initialLocaleSent = false;
+    initialDataSent = false;
+    shown = false;
     window = new BrowserWindow({
       parent: getParent(),
       modal: true,
@@ -87,8 +134,18 @@ function createMcpSettings(integrations, getParent, i18n, appearance) {
     window.webContents.on("will-attach-webview", (event) =>
       event.preventDefault(),
     );
-    window.once("ready-to-show", () => window.show());
+    window.once("ready-to-show", () => {
+      readyToShow = true;
+      maybeShow();
+      if (!shown && showFallback === undefined) {
+        showFallback = setTimeout(showWindow, 300);
+      }
+    });
     window.once("closed", () => {
+      if (showFallback !== undefined) {
+        clearTimeout(showFallback);
+        showFallback = undefined;
+      }
       window = undefined;
     });
     void window.loadURL(page);
