@@ -77,13 +77,18 @@ app
     const firstCheck = Promise.withResolvers();
     const sessionFetch = ses.fetch.bind(ses);
     ses.fetch = async (request, options) => {
+      const url = new URL(typeof request === "string" ? request : request.url);
       if (!options?.bypassCustomProtocolHandlers) {
-        requestStarted = performance.now();
+        if (url.pathname !== "/api/v1/auth/self") {
+          requestStarted = performance.now();
+        }
         return sessionFetch(request, options);
       }
-      const url = new URL(typeof request === "string" ? request : request.url);
       if (url.pathname === "/api/auth/session") {
         return Response.json({ authenticated: true });
+      }
+      if (url.pathname === "/api/v1/auth/self") {
+        return Response.json({});
       }
       if (url.pathname === "/api/v1/projects/header-fixture") {
         assert.deepEqual(Object.fromEntries(url.searchParams), { includeStartup: "true", branchName: '"main"' });

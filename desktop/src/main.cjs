@@ -403,19 +403,24 @@ async function startDesktop() {
       setEditorViewState(DEFAULT_EDITOR_VIEW_MENU_STATE);
     }
   });
+  const refreshMcpGuide = (targetContents) => {
+    if (!restoringProject) {
+      void mcpGuide?.refresh(targetContents);
+    }
+  };
   mainWindow.on("show", () => {
-    void mcpGuide?.refresh();
+    refreshMcpGuide();
   });
   studio.on("contents-created", (contents) => {
     contents.on("did-finish-load", () => {
-      void mcpGuide?.refresh(contents);
+      refreshMcpGuide(contents);
     });
   });
   studio.on("contents-activated", (contents) => {
     if (contents !== studio.editor?.webContents) {
       setEditorViewState(DEFAULT_EDITOR_VIEW_MENU_STATE);
     }
-    void mcpGuide?.refresh(contents);
+    refreshMcpGuide(contents);
   });
   studio.on("contents-released", contents => {
     controller?.cancelPending(contents, "Desktop view closed");
@@ -475,7 +480,7 @@ async function startDesktop() {
     isActive: () => desktopLogin.isActive(),
   });
   const userActivity = () => {
-    void mcpGuide?.refresh();
+    refreshMcpGuide();
     void desktopLogin.noteActivity().catch((error) => {
       console.warn("Cannot restore desktop session:", error.message);
     });
@@ -520,7 +525,7 @@ async function startDesktop() {
       throw new Error("Invalid MCP guide command");
     });
     desktopIdentity.on("changed", () => {
-      void mcpGuide?.refresh();
+      refreshMcpGuide();
     });
     ipcMain.handle("desktop:ui-appearance", (event, value) => {
       if (!trustedViewSender(event)) {
@@ -625,7 +630,7 @@ async function startDesktop() {
         const activeCloseAction = menu?.getMenuItemById(`close-action-${presentation.closeAction}`);
         if (activeMode) {activeMode.checked = true;}
         if (activeCloseAction) {activeCloseAction.checked = true;}
-        void mcpGuide?.refresh();
+        refreshMcpGuide();
       },
     });
     controller.browser = new ReferenceBrowser({
